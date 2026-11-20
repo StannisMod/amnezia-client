@@ -13,6 +13,10 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- App service removal plans (full Linux build/35 CTest passed): bind stop requests to saved
+  original service plans, persist before SSH, and strictly verify completion.
+  Worker completion does not itself acknowledge the cross-host journal.
+
 - Public deployment journal (full Linux build/35 CTest passed): stores reviewed literal SSH
   endpoints/key fingerprints, topology, operation and bounded digest-only
   acknowledgement history. Loading replays legal transitions; stale snapshots

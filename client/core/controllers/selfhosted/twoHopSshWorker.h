@@ -183,9 +183,31 @@ private:
     QJsonObject m_entryRequest;
 };
 
+class TwoHopServiceRemovalPlan
+{
+public:
+    static std::optional<TwoHopServiceRemovalPlan> create(const TwoHopOperation &operation,
+        const TwoHopEntryPlan &entry);
+    static std::optional<TwoHopServiceRemovalPlan> create(const TwoHopOperation &operation,
+        const TwoHopExitServicePlan &exit);
+    QJsonObject request() const { return m_request; }
+    QJsonObject serviceRequest() const { return m_serviceRequest; }
+    QString requestDigest() const;
+    QString pairId() const { return m_request.value("pairId").toString(); }
+    QString bundleDigest() const { return m_request.value("workerBundle").toString(); }
+    bool isEntry() const { return m_request.value("step") == "remove-entry"; }
+private:
+    static std::optional<TwoHopServiceRemovalPlan> build(const TwoHopOperation &operation,
+        const QJsonObject &service, bool entry);
+    QJsonObject m_request;
+    QJsonObject m_serviceRequest;
+};
+
 class TwoHopSshWorker
 {
 public:
+    static TwoHopWorkerResult removeServicePersisted(const TwoHopOperation &operation,
+        const TwoHopServiceRemovalPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static TwoHopWorkerResult activateEntryPersisted(const TwoHopOperation &operation,
         const TwoHopEntryActivationPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static std::optional<TwoHopEntryActivationPlan> pendingEntryActivation(const QString &pairId,

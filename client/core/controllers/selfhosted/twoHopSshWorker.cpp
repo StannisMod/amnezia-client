@@ -618,6 +618,85 @@ TwoHopWorkerResult TwoHopSshWorker::initializeExitMaterialPersisted(const TwoHop
     return error == ErrorCode::NoError ? materialReceipt(plan, object(output)) : failed(error);
 }
 
+std::optional<TwoHopServiceRemovalPlan> TwoHopServiceRemovalPlan::build(
+    const TwoHopOperation &operation, const QJsonObject &service, bool entry)
+{
+    if (!operation.isValid() || !operation.pending
+        || operation.step != (entry ? TwoHopOperation::Step::RemoveEntry : TwoHopOperation::Step::RemoveExit))
+        return std::nullopt;
+    auto prepared = operation;
+    prepared.step = entry ? TwoHopOperation::Step::PrepareEntry : TwoHopOperation::Step::PrepareExit;
+    bool ok = false;
+    prepared.revision = service.value("revision").toString().toULongLong(&ok);
+    if (!ok || prepared.revision >= operation.revision
+        || (entry ? !TwoHopEntryPlan::resume(prepared, service).has_value()
+                  : !TwoHopExitServicePlan::resume(prepared, service).has_value()))
+        return std::nullopt;
+    TwoHopServiceRemovalPlan plan;
+    plan.m_serviceRequest = service;
+    for (const auto &field : {"version", "pairId", "operationId", "workerBundle", "topologyDigest"})
+        plan.m_request.insert(field, service.value(field));
+    plan.m_request.insert("step", TwoHopOperation::stepName(operation.step));
+    plan.m_request.insert("revision", QString::number(operation.revision));
+    plan.m_request.insert("planDigest", hash(QJsonDocument(service).toJson(QJsonDocument::Compact)));
+    return plan;
+}
+
+std::optional<TwoHopServiceRemovalPlan> TwoHopServiceRemovalPlan::create(
+    const TwoHopOperation &operation, const TwoHopEntryPlan &entry)
+{
+    return build(operation, entry.request(), true);
+}
+
+std::optional<TwoHopServiceRemovalPlan> TwoHopServiceRemovalPlan::create(
+    const TwoHopOperation &operation, const TwoHopExitServicePlan &exit)
+{
+    return build(operation, exit.request(), false);
+}
+
+QString TwoHopServiceRemovalPlan::requestDigest() const
+{
+    return hash(QJsonDocument(m_request).toJson(QJsonDocument::Compact));
+}
+
+TwoHopWorkerResult TwoHopSshWorker::removeServicePersisted(const TwoHopOperation &operation,
+    const TwoHopServiceRemovalPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    std::optional<TwoHopServiceRemovalPlan> validated;
+    if (plan.isEntry()) {
+        const auto parent = pendingEntry(plan.pairId(), settings);
+        if (parent && parent->request() == plan.serviceRequest())
+            validated = TwoHopServiceRemovalPlan::create(operation, *parent);
+    } else {
+        const auto parent = pendingExitService(plan.pairId(), settings);
+        if (parent && parent->request() == plan.serviceRequest())
+            validated = TwoHopServiceRemovalPlan::create(operation, *parent);
+    }
+    if (!validated || validated->request() != plan.request()
+        || !persistPending(settings, "Conf/twoHopPendingRemoval/" + plan.pairId()
+            + (plan.isEntry() ? "/entry" : "/exit"), operation, plan.request()))
+        return failed();
+    const auto request = plan.request();
+    const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
+    QByteArray output;
+    const auto error = transport.runPublicCommand(
+        "sudo -n python3 -B -E -s " + quote(base + "/workers/" + request.value("workerBundle").toString()
+            + "/host_service.py") + (plan.isEntry() ? " --entry" : "")
+        + " --stop --state-dir " + quote(base + "/state") + " --request-base64 "
+        + quote(QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())), output);
+    if (error != ErrorCode::NoError)
+        return failed(error);
+    const auto receipt = object(output);
+    if (receipt.size() != 7 || !receipt.value("complete").isBool()
+        || receipt.value("requestDigest").toString() != plan.requestDigest())
+        return failed();
+    for (const auto &field : {"version", "pairId", "operationId", "revision", "step"}) {
+        if (receipt.value(field) != request.value(field))
+            return failed();
+    }
+    return {ErrorCode::NoError, receipt.value("complete").toBool(), receipt};
+}
+
 std::optional<TwoHopEntryActivationPlan> TwoHopEntryActivationPlan::create(
     const TwoHopOperation &operation, const TwoHopEntryPlan &preparedEntry)
 {

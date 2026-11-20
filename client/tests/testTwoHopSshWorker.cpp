@@ -132,7 +132,7 @@ public:
                        {"bytes", privatePayload.size()}, {"sha256", digest(privatePayload)}};
             if (corrupt == "export-path")
                 receipt.insert("path", "/etc/shadow");
-        } else if (command.contains("--activate")) {
+        } else if (command.contains("--activate") || command.contains("--stop")) {
             const auto request = plan.request();
             for (const auto &field : {"version", "pairId", "operationId", "revision", "step"})
                 receipt.insert(field, request.value(field));
@@ -356,6 +356,30 @@ private slots:
             initialized.receipt, activationTransport, privateOutput) != ErrorCode::NoError);
         QCOMPARE(activationTransport.commands.size(), commandsBefore);
         QVERIFY(!activate.canIssueProfiles());
+        auto removing = activate;
+        removing.pending = false;
+        removing.step = TwoHopOperation::Step::Complete;
+        QVERIFY(removing.requestRemoval());
+        QVERIFY(removing.begin());
+        const auto removal = TwoHopServiceRemovalPlan::create(removing, *entry);
+        QVERIFY(removal);
+        Transport removalTransport(*removal);
+        removalTransport.complete = true;
+        removalTransport.onCommand = [&] {
+            const auto stored = QJsonDocument::fromJson(settings.value(
+                "Conf/twoHopPendingRemoval/" + removal->pairId() + "/entry").toByteArray()).object();
+            QCOMPARE(stored.value("request").toObject(), removal->request());
+        };
+        const auto removed = TwoHopSshWorker::removeServicePersisted(removing, *removal, settings, removalTransport);
+        QCOMPARE(removed.error, ErrorCode::NoError);
+        QVERIFY(removed.complete);
+        QCOMPARE(removing.step, TwoHopOperation::Step::RemoveEntry); // no implicit journal ack
+        removalTransport.corrupt = "digest";
+        QVERIFY(TwoHopSshWorker::removeServicePersisted(removing, *removal, settings,
+            removalTransport).error != ErrorCode::NoError);
+        auto wrongRemoval = removing;
+        wrongRemoval.step = TwoHopOperation::Step::RemoveExit;
+        QVERIFY(!TwoHopServiceRemovalPlan::create(wrongRemoval, *entry));
     }
 
     void persistsExitMaterialBeforeEffectsAndRestoresBoundRequest()
