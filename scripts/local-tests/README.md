@@ -32,6 +32,11 @@ own L2 bridge, not forwarding through the hardened exit. It also checks that
 signed private health is unavailable over that underlay and that graceful exit
 shutdown removes its own interface/private runtime files. This still does not
 exercise a host-installed service or the two-host installer.
+For focused installed-owner testing, `AMNEZIA_TWO_HOP_IMAGE_BUILD_ONLY=1 bash
+scripts/local-tests/two-hop-image.sh` builds the runtime without running the
+baseline matrix. Run the relevant acceptance launcher afterwards; a build-only
+success is not runtime verification. Without that flag the baseline matrix
+remains enabled.
 The exit-identity check requires the source-labelled runtime from the image check.
 It runs the installed identity job and real native key initializer in disposable
 DinD; its completed-image journal is synthetic. It verifies pin stability,

@@ -114,6 +114,9 @@ def _serve(spec, identity_path, directory):
     require(os.environ.get("AMNEZIA_TWO_HOP_EXIT_NAMESPACE") == spec.pair,
             "dedicated_exit_namespace_required")
     check_directory(directory, os.geteuid())
+    instance = os.environ.get("AMNEZIA_TWO_HOP_EXIT_INSTANCE", str(uuid.uuid4()))
+    require(str(uuid.UUID(instance)) == instance and uuid.UUID(instance).int,
+            "invalid_exit_runtime_instance")
     identity = private_record(identity_path)
     require(identity.get("pairId") == spec.pair, "exit_runtime_identity_pair_mismatch")
     public = json.loads(run(["/usr/local/bin/amnezia-two-hop-health", "--initialize-identity",
@@ -183,6 +186,7 @@ def _serve(spec, identity_path, directory):
             publish_record(directory / "status.json", {
                 "version": 1, "pairId": spec.pair, "binding": spec.binding,
                 "materialDigest": spec.digest, "processesRunning": True,
+                "instanceId": instance,
                 "observedMonotonicMs": int(time.monotonic() * 1000),
             })
             time.sleep(0.5)
@@ -231,5 +235,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
+    except ValueError as error:
+        category = str(error)
+        raise SystemExit("two_hop_exit_runtime_failed"
+                         + (":" + category if re.fullmatch(r"[a-z_]+", category) else ""))
+    except (OSError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
         raise SystemExit("two_hop_exit_runtime_failed")

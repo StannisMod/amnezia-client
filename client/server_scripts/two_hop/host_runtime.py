@@ -8,6 +8,7 @@ adopted. Docker restart policies alone cannot reconcile shared network namespace
 """
 import json
 import fcntl
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -212,3 +213,217 @@ class EntryRuntime:
             self.docker.call(["container", "start", self.entry_name])
             return False
         return True
+
+
+class ExitRuntime:
+    """Reconcile an already authorized/staged exit, not readiness or admission."""
+    CONFIG_LABEL = "org.amnezia.two-hop.exit-config"
+    INSTANCE_LABEL = "org.amnezia.two-hop.exit-instance"
+
+    def __init__(self, directory, image, config, docker=None, clock=time.monotonic):
+        # Runtime schema is shared with the container; importing here avoids a
+        # module initialization cycle with the staging/host-job utilities.
+        from exit_runtime import Spec
+        from exit_protocol_data import canonical, private_record, publish_record
+        from exit_material_job import validate as validate_material
+        from import_staged import check_directory
+        self.directory = Path(directory)
+        check_directory(self.directory, os.geteuid())
+        require(not any(c in str(self.directory) for c in (",", "\n", "\r", "\x00")),
+                "unsafe_exit_host_mount")
+        for name in ("exit-material", "exit-identity"):
+            check_directory(self.directory / name, os.geteuid())
+        require(isinstance(image, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image),
+                "unpinned_exit_host_image")
+        material_job = private_record(self.directory / "exit-material-job.json")
+        require(material_job.get("complete") is True, "exit_host_material_not_complete")
+        request = material_job["request"]
+        binding, identity_request = validate_material(request)
+        material = private_record(self.directory / "exit-material/material.json")
+        spec = Spec(config, material)
+        require(spec.wan == "eth0", "exit_host_requires_bridge_wan")
+        identity_job = private_record(self.directory / "exit-identity-job.json")
+        require(request["pairId"] == spec.pair and request["imageId"] == image
+                and binding == spec.binding and material_job["materialDigest"] == spec.digest
+                and material["spec"] == request["protocolSpec"]
+                and identity_job.get("complete") is True and identity_job.get("request") == identity_request
+                and identity_job.get("publicKey") == spec.pin, "exit_host_prerequisite_mismatch")
+        # Presence/ownership is checked here; the native runtime also verifies
+        # actual key consistency against the public pin before networking.
+        private_record(self.directory / "exit-identity/identity.json")
+        self.pair_id, self.image, self.config, self.spec = spec.pair, image, config, spec
+        self.docker, self.clock = docker or Docker(), clock
+        self.name = "amnezia-two-hop-" + self.pair_id + "-exit"
+        self.config_digest = hashlib.sha256(canonical(config)).hexdigest()
+        inspected = json.loads(self.docker.call(["image", "inspect", image]))
+        require(isinstance(inspected, list) and len(inspected) == 1 and inspected[0].get("Id") == image
+                and (inspected[0].get("Config", {}).get("Labels") or {}).get("org.amnezia.two-hop.source")
+                    == request["sourceDigest"], "exit_host_image_source_mismatch")
+        self.config_path = self.directory / "exit-runtime.json"
+        if os.path.lexists(self.config_path):
+            require(private_record(self.config_path) == config, "exit_host_config_conflict")
+        else:
+            publish_record(self.config_path, config)
+        self.work = self.directory / "exit-runtime-state"
+        try:
+            self.work.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        check_directory(self.work, os.geteuid())
+        self.mounts = {
+            "/etc/amnezia-exit.json": (str(self.config_path), False),
+            "/material": (str(self.directory / "exit-material"), False),
+            "/identity": (str(self.directory / "exit-identity"), False),
+            "/runtime": (str(self.work), True),
+        }
+        self.command = ["/opt/amnezia/two_hop/exit_runtime.py", "--config", "/etc/amnezia-exit.json",
+                        "--material", "/material/material.json", "--identity", "/identity/identity.json",
+                        "--state-dir", "/runtime"]
+
+    def owned(self):
+        container = self.docker.inspect(self.name)
+        if container is None:
+            return None
+        config, host = container.get("Config", {}), container.get("HostConfig", {})
+        labels = config.get("Labels") or {}
+        require(labels.get(PAIR_LABEL) == self.pair_id and labels.get(ROLE_LABEL) == "exit"
+                and labels.get(self.CONFIG_LABEL) == self.config_digest, "foreign_exit_host_container")
+        instance = labels.get(self.INSTANCE_LABEL)
+        require(isinstance(instance, str) and str(uuid.UUID(instance)) == instance and uuid.UUID(instance).int,
+                "invalid_exit_host_instance")
+        env = config.get("Env") or []
+        require(config.get("Image") == self.image and config.get("Entrypoint") == ["python3"]
+                and config.get("Cmd") == self.command and config.get("User") == "0:0"
+                and env.count("AMNEZIA_TWO_HOP_EXIT_NAMESPACE=" + self.pair_id) == 1
+                and env.count("AMNEZIA_TWO_HOP_EXIT_INSTANCE=" + instance) == 1,
+                "exit_host_container_config_changed")
+        caps = host.get("CapAdd") or []
+        require(isinstance(caps, list) and all(isinstance(cap, str) for cap in caps),
+                "exit_host_container_security_changed")
+        # Docker stores capabilities with CAP_ on newer daemons, even when the
+        # CLI was passed NET_ADMIN. Normalize the name, never broaden the set.
+        caps = {cap[4:] if cap.startswith("CAP_") else cap for cap in caps}
+        require(host.get("Privileged") is False and host.get("ReadonlyRootfs") is True
+                and host.get("NetworkMode") == "bridge"
+                and (host.get("RestartPolicy") or {}).get("Name") == "no"
+                and set(host.get("CapDrop") or []) == {"ALL"}
+                and caps == {"NET_ADMIN", "NET_BIND_SERVICE"}
+                and "no-new-privileges" in (host.get("SecurityOpt") or [])
+                and host.get("PidMode", "") == "" and host.get("IpcMode") == "private",
+                "exit_host_container_security_changed")
+        require(host.get("Sysctls") == {"net.ipv4.ip_forward": "1", "net.ipv4.conf.all.rp_filter": "0"}
+                and host.get("Memory") == 512 * 1024**2 and host.get("MemorySwap") == 512 * 1024**2
+                and host.get("NanoCpus") == 2000000000 and host.get("PidsLimit") == 128,
+                "exit_host_container_limits_changed")
+        tmpfs = host.get("Tmpfs") or {}
+        require(set(tmpfs) == {"/run", "/tmp"}
+                and set(tmpfs["/run"].split(",")) == {
+                    "rw", "nosuid", "nodev", "noexec", "size=16m", "mode=755"}
+                and set(tmpfs["/tmp"].split(",")) == {
+                    "rw", "nosuid", "nodev", "noexec", "size=16m", "mode=1777"},
+                "exit_host_container_tmpfs_changed")
+        devices = host.get("Devices") or []
+        require(len(devices) == 1 and devices[0].get("PathOnHost") == "/dev/net/tun"
+                and devices[0].get("PathInContainer") == "/dev/net/tun"
+                and devices[0].get("CgroupPermissions") == "rwm", "exit_host_devices_changed")
+        mounts = container.get("Mounts") or []
+        require(len(mounts) == len(self.mounts)
+                and {item.get("Destination") for item in mounts} == set(self.mounts)
+                and all(item.get("Type") == "bind" and item.get("Destination") in self.mounts
+                        and item.get("Propagation") == "rprivate"
+                        and (item.get("Source"), item.get("RW")) == self.mounts[item["Destination"]]
+                        for item in mounts), "exit_host_mounts_changed")
+        ports = host.get("PortBindings") or {}
+        require(set(ports) == {str(self.spec.port) + "/udp"}
+                and ports[str(self.spec.port) + "/udp"] == [{"HostIp": "", "HostPort": str(self.spec.port)}],
+                "exit_host_ports_changed")
+        return container
+
+    def status(self, container):
+        try:
+            from exit_protocol_data import private_record
+            value = private_record(self.work / "status.json")
+            observed = value.get("observedMonotonicMs")
+            return value if set(value) == {
+                "version", "pairId", "binding", "materialDigest", "instanceId",
+                "processesRunning", "observedMonotonicMs"
+            } and type(value["version"]) is int and value["version"] == 1 \
+                and value["pairId"] == self.pair_id and value["binding"] == self.spec.binding \
+                and value["materialDigest"] == self.spec.digest \
+                and value["instanceId"] == container["Config"]["Labels"][self.INSTANCE_LABEL] \
+                and value["processesRunning"] is True and type(observed) is int \
+                and 0 <= self.clock() * 1000 - observed < 5000 else None
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+
+    def _remove(self):
+        container = self.owned()
+        if container is not None and container["State"]["Running"]:
+            self.docker.call(["container", "stop", "--time", "10", self.name])
+            container = self.owned()
+            require(container is None or not container["State"]["Running"], "exit_host_stop_unacknowledged")
+        if container is not None:
+            self.docker.call(["container", "rm", self.name])
+            require(self.owned() is None, "exit_host_removal_unacknowledged")
+        # No volumes/identity/material/export files are removed here.
+
+    def _lock(self):
+        fd = os.open(self.directory / "exit-host-runtime.lock",
+                     os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                    and info.st_nlink == 1 and info.st_mode & 0o7777 == 0o600, "unsafe_exit_host_lock")
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def remove(self):
+        fd = self._lock()
+        try:
+            self._remove()
+        finally:
+            os.close(fd)
+
+    def reconcile_processes(self):
+        from exit_protocol_data import private_record
+        fd = self._lock()
+        try:
+            container = self.owned()
+            if container is not None and container["State"]["Running"]:
+                return self.status(container) is not None
+            self._remove()
+            if os.path.lexists(self.work / "status.json"):
+                stale = private_record(self.work / "status.json")
+                require(stale.get("pairId") == self.pair_id and stale.get("binding") == self.spec.binding,
+                        "foreign_exit_host_status")
+                (self.work / "status.json").unlink()
+            instance = str(uuid.uuid4())
+            arguments = [
+                "container", "create", "--name", self.name, "--restart", "no",
+                "--label", PAIR_LABEL + "=" + self.pair_id, "--label", ROLE_LABEL + "=exit",
+                "--label", self.CONFIG_LABEL + "=" + self.config_digest,
+                "--label", self.INSTANCE_LABEL + "=" + instance,
+                "--env", "AMNEZIA_TWO_HOP_EXIT_NAMESPACE=" + self.pair_id,
+                "--env", "AMNEZIA_TWO_HOP_EXIT_INSTANCE=" + instance,
+                "--read-only", "--user", "0:0", "--network", "bridge", "--ipc", "private",
+                "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_BIND_SERVICE",
+                "--security-opt", "no-new-privileges", "--device", "/dev/net/tun",
+                "--cpus", "2", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
+                "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",
+                "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
+                "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777",
+                "--publish", f"{self.spec.port}:{self.spec.port}/udp", "--entrypoint", "python3",
+            ]
+            for target, (source, writable) in self.mounts.items():
+                arguments += ["--mount", f"type=bind,source={source},target={target}"
+                              + ("" if writable else ",readonly")]
+            self.docker.call([*arguments, self.image, *self.command])
+            # Reinspect immutable ownership/security before starting anything.
+            require(self.owned() is not None, "exit_host_create_unacknowledged")
+            self.docker.call(["container", "start", self.name])
+            return False
+        finally:
+            os.close(fd)

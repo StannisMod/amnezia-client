@@ -13,6 +13,23 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Host `ExitRuntime` validates completed material/
+  identity/image-source binding, creates a resource-bounded read-only exit
+  container with separate private state and read-only identity/material mounts,
+  and refuses changed command/security/network/mount settings. Reconciliation
+  recreates a stopped container with a fresh instance ID without rotating keys.
+  Fresh process observation is instance-bound and is not readiness/admission.
+  Python discovery passed 110 tests. Actual installed-worker/Docker acceptance
+  passed hardened startup, SIGKILL/recreation with unchanged keys, removal and
+  refusal to adopt/delete a foreign container. Both production-exit traffic
+  suites passed too. Docker CAP_ name normalization preserves an exact
+  capability allowlist; CAP_SYS_ADMIN is explicitly rejected.
+  The host worker bundle now has thirteen
+  modules, sharing the container-side schema validation; runtime archive has ten.
+  Persistent host service installation and app lifecycle orchestration remain
+  unfinished. Updated full Linux app/service build, all 35 CTest suites,
+  real SFTP/bootstrap and image-job SIGKILL/inherited-lock regressions passed.
+
 - `exit_runtime.py`: namespace-owned WG/AWG2 exit
   listener and private signed/HMAC health, bound to saved material and public
   identity. Exact peer forwarding/NAT, private-WAN destination guard and IPv6

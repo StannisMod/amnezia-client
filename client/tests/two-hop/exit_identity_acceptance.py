@@ -146,6 +146,78 @@ def main():
                 "request": material_request, "complete": False, "materialDigest": None,
             })
             assert call(*material_command) == material_raw and material_path.read_bytes() == material_bytes
+            host_config = {
+                "version": 1, "pairId": pair, "binding": material_receipt["requestDigest"],
+                "materialDigest": material_receipt["materialDigest"], "publicKey": receipt["publicKey"],
+                "wan": "eth0", "health": {"address": "172.30.255.1", "adminPort": 62000,
+                                         "clientPort": 62001, "resolvers": ["198.18.0.2"]},
+            }
+            driver = """
+import base64,json,pathlib,re,subprocess,sys
+sys.path.insert(0,sys.argv[1])
+from host_runtime import ExitRuntime
+try:
+    owner=ExitRuntime(pathlib.Path(sys.argv[2]),sys.argv[3],json.loads(base64.b64decode(sys.argv[4])))
+    if sys.argv[5]=='remove':
+        owner.remove()
+        print(json.dumps({'removed':True}))
+    else:
+        previous=owner.owned()
+        if previous and not previous['State']['Running'] and previous['State'].get('ExitCode') not in (0,137):
+            logs=subprocess.run(['docker','logs','--tail','1',owner.name],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            text=(logs.stdout+logs.stderr).decode().strip()
+            category=text if re.fullmatch('two_hop_exit_runtime_failed(?::[a-z_]+)?',text) else 'exit_runtime_boot_failed'
+            print(json.dumps({'error':category}))
+            raise SystemExit(0)
+        running=owner.reconcile_processes()
+        current=owner.owned()
+        print(json.dumps({'processesRunning':running,'containerId':current['Id'],
+                          'instanceId':current['Config']['Labels'][owner.INSTANCE_LABEL]}))
+except (OSError,ValueError,TypeError,KeyError,RuntimeError) as error:
+    text=str(error)
+    result={'error':text if re.fullmatch('[a-z_]+',text) else type(error).__name__}
+    if text=='exit_host_container_security_changed':
+        current=owner.docker.inspect(owner.name)
+        settings=current.get('HostConfig',{})
+        result['security']={key:settings.get(key) for key in
+            ('Privileged','ReadonlyRootfs','NetworkMode','RestartPolicy','CapDrop','CapAdd',
+             'SecurityOpt','PidMode','IpcMode')}
+    print(json.dumps(result))
+"""
+            def host(action="poll"):
+                return json.loads(call("python3", "-I", "-c", driver, installed["workersDirectory"],
+                    str(state), image["Id"], base64.b64encode(json.dumps(host_config).encode()).decode(), action))
+
+            def running():
+                value = host()
+                assert "error" not in value, "installed exit host owner failed: " + json.dumps(value, sort_keys=True)
+                return value if value["processesRunning"] else None
+
+            deadline = time.monotonic() + 30
+            first_host = None
+            while not first_host:
+                first_host = running()
+                assert time.monotonic() < deadline, "installed exit host startup timeout"
+                time.sleep(0.1)
+            assert set(first_host) == {"processesRunning", "containerId", "instanceId"}
+            call("docker", "container", "kill", first_host["containerId"])
+            deadline = time.monotonic() + 30
+            restored_host = None
+            while not restored_host:
+                restored_host = running()
+                assert time.monotonic() < deadline, "installed exit host recreation timeout"
+                time.sleep(0.1)
+            assert restored_host["containerId"] != first_host["containerId"]
+            assert restored_host["instanceId"] != first_host["instanceId"]
+            assert material_path.read_bytes() == material_bytes and identity_path.read_bytes() == private_bytes
+            assert host("remove") == {"removed": True}
+            assert material_path.read_bytes() == material_bytes and identity_path.read_bytes() == private_bytes
+            foreign_name = "amnezia-two-hop-" + pair + "-exit"
+            foreign_id = call("docker", "container", "create", "--name", foreign_name,
+                              "--entrypoint", "sleep", image["Id"], "60").strip().decode()
+            assert host().get("error") == "foreign_exit_host_container"
+            assert json.loads(call("docker", "inspect", foreign_name))[0]["Id"] == foreign_id
+            call("docker", "container", "rm", foreign_name)
             material_path.unlink()
             missing_material = subprocess.run(material_command, stdout=subprocess.PIPE,
                                                stderr=subprocess.PIPE, timeout=60)
@@ -160,7 +232,8 @@ def main():
             print("PASS: installed exit identity job, real native key generation, private seed stays on exit,"
                   " stable public pin, bound installed WG material job, native service-client keys,"
                   " private export without signing/server keys, pending replay"
-                  " and no regeneration after completed-key loss", flush=True)
+                  " no completed-key regeneration, installed hardened exit host owner,"
+                  " SIGKILL/recreation with unchanged keys and foreign-container rejection", flush=True)
     finally:
         daemon.terminate()
         try:
