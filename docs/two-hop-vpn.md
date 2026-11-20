@@ -13,6 +13,11 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Exit preparation coordinator (full Linux build/35 CTest passed): reconciles saved image
+  jobs then idempotent identity/material/service operations. Validated public
+  receipts are flushed before PrepareExit acknowledgement. Incomplete services
+  leave the parent pending; no current readiness/profile authority is inferred.
+
 - Removal coordinator (full Linux build/35 CTest passed): executes at most one ordered
   removal action, persists journal intent before SSH, reconciles pending replay,
   and advances only after strict worker completion. Entry failure never invokes

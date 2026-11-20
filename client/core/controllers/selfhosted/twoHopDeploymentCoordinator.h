@@ -8,6 +8,11 @@ namespace amnezia {
 class TwoHopDeploymentCoordinator
 {
 public:
+    // Reconciles image -> identity -> material -> persistent exit service.
+    // Completion advances PrepareExit only; it is never current path proof.
+    static TwoHopWorkerResult prepareExit(TwoHopDeploymentJournal &journal,
+        const QJsonObject &protocolSpec, const QJsonObject &health,
+        SecureQSettings &settings, TwoHopSshTransport &exit);
     // Runs at most one removal action. Caller supplies the corresponding
     // reviewed/pinned transport; never opens a fallback management connection.
     static TwoHopWorkerResult removeNext(TwoHopDeploymentJournal &journal,

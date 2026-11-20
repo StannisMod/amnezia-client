@@ -426,6 +426,7 @@ private slots:
         QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
         auto op = operation();
         op.step = TwoHopOperation::Step::PrepareExit;
+        op.revision = 2;
         op.topology.exitProtocol = DockerContainer::WireGuard;
         const auto image = TwoHopImagePlan::create(op);
         QVERIFY(image);
@@ -496,6 +497,52 @@ private slots:
         QVERIFY(!observedService.receipt.value("processesRunning").toBool());
         QVERIFY(!op.canIssueProfiles());
         QVERIFY(!settings.backupAppConfig().contains("twoHopPendingExitService"));
+        const QJsonObject reviewed {
+            {"hostName", "entry.test"}, {"userName", "root"}, {"port", 22}, {"address", "192.0.2.2"},
+            {"fingerprint", "SHA256:" + QString::fromLatin1(
+                QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals))}, {"algorithm", "ssh-ed25519"}
+        };
+        auto reviewedExit = reviewed;
+        reviewedExit.insert("address", "192.0.2.100");
+        const QJsonObject journalRecord {
+            {"version", 1}, {"operation", op.toJson()}, {"entryReview", reviewed}, {"exitReview", reviewedExit},
+            {"history", QJsonArray {QJsonObject {{"step", "preflight"}, {"revision", "1"},
+                {"requestDigest", QString(64, 'a')}, {"receiptDigest", QString(64, 'b')}}}}
+        };
+        auto journal = TwoHopDeploymentJournal::fromJson(journalRecord);
+        QVERIFY(journal);
+        settings.setValue("Conf/twoHopDeployment/" + op.topology.id,
+            QJsonDocument(journalRecord).toJson(QJsonDocument::Compact));
+        settings.setValue("Conf/twoHopPendingImage/" + op.topology.id + "/exit",
+            QJsonDocument(QJsonObject {{"version", 1}, {"operation", op.toJson()}, {"request", image->request()}})
+                .toJson(QJsonDocument::Compact));
+        QVERIFY(settings.sync());
+        struct RoutedTransport final : TwoHopSshTransport {
+            std::function<ErrorCode(const QString &, QByteArray &)> command;
+            ErrorCode runPublicCommand(const QString &value, QByteArray &output) override { return command(value, output); }
+            ErrorCode uploadPrivate(const QString &, const QByteArray &) override { return ErrorCode::SshInternalError; }
+        } routed;
+        routed.command = [&](const QString &command, QByteArray &output) {
+            if (command.contains("/image_job.py"))
+                return imageTransport.runPublicCommand(command, output);
+            if (command.contains("/exit_identity_job.py"))
+                return identityTransport.runPublicCommand(command, output);
+            if (command.contains("/exit_material_job.py"))
+                return transport.runPublicCommand(command, output);
+            return serviceTransport.runPublicCommand(command, output);
+        };
+        serviceTransport.complete = false;
+        const auto preparing = TwoHopDeploymentCoordinator::prepareExit(*journal, spec, health, settings, routed);
+        QCOMPARE(preparing.error, ErrorCode::NoError);
+        QVERIFY(!preparing.complete);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::PrepareExit);
+        serviceTransport.complete = true;
+        const auto prepared = TwoHopDeploymentCoordinator::prepareExit(*journal, spec, health, settings, routed);
+        QCOMPARE(prepared.error, ErrorCode::NoError);
+        QVERIFY(prepared.complete);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::PrepareEntry);
+        QVERIFY(!journal->operation().canIssueProfiles());
+        QVERIFY(!settings.backupAppConfig().contains("twoHopExitPreparation"));
         serviceTransport.corrupt = "digest";
         QVERIFY(TwoHopSshWorker::pollExitService(*service, serviceTransport).error != ErrorCode::NoError);
         serviceTransport.corrupt = "readiness";

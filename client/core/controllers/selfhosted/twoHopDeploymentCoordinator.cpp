@@ -2,8 +2,72 @@
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
+#include "secureQSettings.h"
 
 namespace amnezia {
+TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareExit(TwoHopDeploymentJournal &journal,
+    const QJsonObject &protocolSpec, const QJsonObject &health,
+    SecureQSettings &settings, TwoHopSshTransport &exit)
+{
+    const auto failed = [] { return TwoHopWorkerResult {ErrorCode::SshInternalError, false, {}}; };
+    auto operation = journal.operation();
+    if (operation.step != TwoHopOperation::Step::PrepareExit)
+        return failed();
+    if (!operation.pending) {
+        if (!journal.begin(settings))
+            return failed();
+        operation = journal.operation();
+    }
+    TwoHopOperation saved;
+    auto image = TwoHopSshWorker::pendingImage(operation.topology.id, "exit", settings, &saved);
+    TwoHopWorkerResult built;
+    if (image) {
+        if (saved.toJson() != operation.toJson())
+            return failed();
+        built = TwoHopSshWorker::pollImage(*image, exit);
+    } else {
+        image = TwoHopImagePlan::create(operation);
+        if (!image)
+            return failed();
+        built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, exit);
+    }
+    if (built.error != ErrorCode::NoError || !built.complete)
+        return built;
+    const auto identity = TwoHopExitIdentityPlan::create(operation, built.receipt);
+    if (!identity)
+        return failed();
+    const auto initialized = TwoHopSshWorker::initializeExitIdentityPersisted(operation, *identity, settings, exit);
+    if (initialized.error != ErrorCode::NoError || !initialized.complete)
+        return initialized;
+    const auto material = TwoHopExitMaterialPlan::create(operation, initialized.receipt, protocolSpec);
+    if (!material)
+        return failed();
+    const auto generated = TwoHopSshWorker::initializeExitMaterialPersisted(operation, *material, settings, exit);
+    if (generated.error != ErrorCode::NoError || !generated.complete)
+        return generated;
+    const auto service = TwoHopExitServicePlan::create(operation, *material, generated.receipt,
+                                                       initialized.receipt, health);
+    if (!service)
+        return failed();
+    const auto result = TwoHopSshWorker::prepareExitServicePersisted(operation, *service, settings, exit);
+    if (result.error != ErrorCode::NoError || !result.complete)
+        return result;
+    // Public bindings are retained before advancing the parent. No private
+    // snapshot/admin/signing keys cross this persistence boundary.
+    const QJsonObject receipts {{"operation", operation.toJson()}, {"image", built.receipt},
+        {"identity", initialized.receipt}, {"material", generated.receipt}, {"service", result.receipt}};
+    const auto encoded = QJsonDocument(receipts).toJson(QJsonDocument::Compact);
+    const auto key = "Conf/twoHopExitPreparation/" + operation.topology.id;
+    settings.setValue(key, encoded);
+    if (!settings.sync() || settings.value(key).toByteArray() != encoded)
+        return failed();
+    const auto digest = QString::fromLatin1(QCryptographicHash::hash(
+        encoded, QCryptographicHash::Sha256).toHex());
+    if (!journal.acknowledge(operation, service->requestDigest(), digest, settings))
+        return failed();
+    return result;
+}
+
 TwoHopWorkerResult TwoHopDeploymentCoordinator::removeNext(TwoHopDeploymentJournal &journal,
     SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit)
 {
