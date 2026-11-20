@@ -13,6 +13,11 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Entry preparation coordinator (full Linux build/35 CTest passed): chains entry image and
+  material with private exit-client fetch/staging, persistent service install,
+  public receipt flush and exact-hash snapshot cleanup. Advances only to Verify;
+  incomplete services remain pending and no device profile is issued.
+
 - Exit preparation coordinator (full Linux build/35 CTest passed): reconciles saved image
   jobs then idempotent identity/material/service operations. Validated public
   receipts are flushed before PrepareExit acknowledgement. Incomplete services

@@ -519,8 +519,10 @@ private slots:
         QVERIFY(settings.sync());
         struct RoutedTransport final : TwoHopSshTransport {
             std::function<ErrorCode(const QString &, QByteArray &)> command;
+            std::function<ErrorCode(const QString &, const QByteArray &)> upload;
             ErrorCode runPublicCommand(const QString &value, QByteArray &output) override { return command(value, output); }
-            ErrorCode uploadPrivate(const QString &, const QByteArray &) override { return ErrorCode::SshInternalError; }
+            ErrorCode uploadPrivate(const QString &path, const QByteArray &bytes) override
+            { return upload ? upload(path, bytes) : ErrorCode::SshInternalError; }
         } routed;
         routed.command = [&](const QString &command, QByteArray &output) {
             if (command.contains("/image_job.py"))
@@ -589,6 +591,58 @@ private slots:
         QVERIFY(!entryOperation.canIssueProfiles());
         QCOMPARE(TwoHopSshWorker::cleanExitServiceClient(op, *plan, result.receipt, privateOutput, transport),
                  ErrorCode::NoError);
+        SecureQSettings coordinated("TwoHopWorkerTest", "entry-coordinator", nullptr, false);
+        for (const auto &key : {
+                 "Conf/twoHopDeployment/" + op.topology.id,
+                 "Conf/twoHopExitPreparation/" + op.topology.id,
+                 "Conf/twoHopPendingExitMaterial/" + op.topology.id})
+            coordinated.setValue(key, settings.value(key));
+        const auto entryImage = TwoHopImagePlan::create(entryOperation);
+        QVERIFY(entryImage);
+        Transport entryImageTransport(*entryImage);
+        entryImageTransport.complete = true;
+        const auto entryBuilt = TwoHopSshWorker::pollImage(*entryImage, entryImageTransport);
+        auto entrySpec = spec;
+        entrySpec.insert("endpoint", "192.0.2.2");
+        entrySpec.insert("network", "10.201.0.0/24");
+        const auto entryMaterial = TwoHopEntryMaterialPlan::create(entryOperation, entryBuilt.receipt, entrySpec);
+        QVERIFY(entryMaterial);
+        Transport entryMaterialTransport(*entryMaterial);
+        auto boundRuntime = runtime();
+        boundRuntime.insert("entryImage", entryBuilt.receipt.value("imageId"));
+        boundRuntime.insert("gatewayImage", entryBuilt.receipt.value("imageId"));
+        const auto coordinatedEntry = TwoHopSshWorker::entryFromServiceClient(
+            entryOperation, op, *plan, result.receipt, privateOutput, network, boundRuntime);
+        QVERIFY(coordinatedEntry);
+        Transport coordinatedEntryTransport(*coordinatedEntry);
+        RoutedTransport entryRoute;
+        entryRoute.command = [&](const QString &command, QByteArray &output) {
+            if (command.contains("/image_job.py"))
+                return entryImageTransport.runPublicCommand(command, output);
+            if (command.contains("/entry_material_job.py"))
+                return entryMaterialTransport.runPublicCommand(command, output);
+            return coordinatedEntryTransport.runPublicCommand(command, output);
+        };
+        entryRoute.upload = [&](const QString &path, const QByteArray &bytes) {
+            return coordinatedEntryTransport.uploadPrivate(path, bytes);
+        };
+        coordinated.setValue("Conf/twoHopPendingImage/" + op.topology.id + "/entry",
+            QJsonDocument(QJsonObject {{"version", 1}, {"operation", entryOperation.toJson()},
+                {"request", entryImage->request()}}).toJson(QJsonDocument::Compact));
+        QVERIFY(coordinated.sync());
+        const auto entryPending = TwoHopDeploymentCoordinator::prepareEntry(
+            *journal, entrySpec, network, runtime(), coordinated, entryRoute, transport);
+        QCOMPARE(entryPending.error, ErrorCode::NoError);
+        QVERIFY(!entryPending.complete);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::PrepareEntry);
+        coordinatedEntryTransport.complete = true;
+        const auto entryComplete = TwoHopDeploymentCoordinator::prepareEntry(
+            *journal, entrySpec, network, runtime(), coordinated, entryRoute, transport);
+        QCOMPARE(entryComplete.error, ErrorCode::NoError);
+        QVERIFY(entryComplete.complete);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::Verify);
+        QVERIFY(!journal->operation().canIssueProfiles());
+        QVERIFY(!coordinated.backupAppConfig().contains("twoHopEntryPreparation"));
         auto wrongEntry = entryOperation;
         wrongEntry.revision++;
         QVERIFY(!TwoHopSshWorker::entryFromServiceClient(

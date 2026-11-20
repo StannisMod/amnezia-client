@@ -5,6 +5,82 @@
 #include "secureQSettings.h"
 
 namespace amnezia {
+TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJournal &journal,
+    const QJsonObject &protocolSpec, const QJsonObject &network, const QJsonObject &runtime,
+    SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit)
+{
+    const auto failed = [] { return TwoHopWorkerResult {ErrorCode::SshInternalError, false, {}}; };
+    auto operation = journal.operation();
+    if (operation.step != TwoHopOperation::Step::PrepareEntry || operation.revision < 2)
+        return failed();
+    if (!operation.pending) {
+        if (!journal.begin(settings))
+            return failed();
+        operation = journal.operation();
+    }
+    auto exitOperation = operation;
+    exitOperation.step = TwoHopOperation::Step::PrepareExit;
+    --exitOperation.revision;
+    const auto exitReceipts = QJsonDocument::fromJson(settings.value(
+        "Conf/twoHopExitPreparation/" + operation.topology.id).toByteArray()).object();
+    TwoHopOperation savedExit;
+    const auto exitMaterial = TwoHopSshWorker::pendingExitMaterial(operation.topology.id, settings, &savedExit);
+    if (!exitMaterial || savedExit.toJson() != exitOperation.toJson()
+        || exitReceipts.size() != 5 || exitReceipts.value("operation").toObject() != exitOperation.toJson())
+        return failed();
+    TwoHopOperation savedImage;
+    auto image = TwoHopSshWorker::pendingImage(operation.topology.id, "entry", settings, &savedImage);
+    TwoHopWorkerResult built;
+    if (image) {
+        if (savedImage.toJson() != operation.toJson())
+            return failed();
+        built = TwoHopSshWorker::pollImage(*image, entry);
+    } else {
+        image = TwoHopImagePlan::create(operation);
+        if (!image)
+            return failed();
+        built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, entry);
+    }
+    if (built.error != ErrorCode::NoError || !built.complete)
+        return built;
+    const auto material = TwoHopEntryMaterialPlan::create(operation, built.receipt, protocolSpec);
+    if (!material)
+        return failed();
+    const auto generated = TwoHopSshWorker::initializeEntryMaterialPersisted(operation, *material, settings, entry);
+    if (generated.error != ErrorCode::NoError || !generated.complete)
+        return generated;
+    auto boundRuntime = runtime;
+    boundRuntime.insert("entryImage", built.receipt.value("imageId"));
+    boundRuntime.insert("gatewayImage", built.receipt.value("imageId"));
+    QByteArray snapshot;
+    auto error = TwoHopSshWorker::fetchExitServiceClient(exitOperation, *exitMaterial,
+        exitReceipts.value("material").toObject(), exit, snapshot);
+    if (error != ErrorCode::NoError)
+        return {error, false, {}};
+    const auto plan = TwoHopSshWorker::entryFromServiceClient(operation, exitOperation, *exitMaterial,
+        exitReceipts.value("material").toObject(), snapshot, network, boundRuntime);
+    if (!plan)
+        return failed();
+    const auto result = TwoHopSshWorker::installEntryServicePersisted(operation, *plan, settings, entry);
+    if (result.error != ErrorCode::NoError || !result.complete)
+        return result;
+    const QJsonObject receipts {{"operation", operation.toJson()}, {"image", built.receipt},
+        {"material", generated.receipt}, {"service", result.receipt}};
+    const auto encoded = QJsonDocument(receipts).toJson(QJsonDocument::Compact);
+    const auto key = "Conf/twoHopEntryPreparation/" + operation.topology.id;
+    settings.setValue(key, encoded);
+    if (!settings.sync() || settings.value(key).toByteArray() != encoded)
+        return failed();
+    error = TwoHopSshWorker::cleanExitServiceClient(exitOperation, *exitMaterial,
+        exitReceipts.value("material").toObject(), snapshot, exit);
+    if (error != ErrorCode::NoError)
+        return {error, false, {}};
+    const auto digest = QString::fromLatin1(QCryptographicHash::hash(encoded, QCryptographicHash::Sha256).toHex());
+    if (!journal.acknowledge(operation, plan->requestDigest(), digest, settings))
+        return failed();
+    return result;
+}
+
 TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareExit(TwoHopDeploymentJournal &journal,
     const QJsonObject &protocolSpec, const QJsonObject &health,
     SecureQSettings &settings, TwoHopSshTransport &exit)

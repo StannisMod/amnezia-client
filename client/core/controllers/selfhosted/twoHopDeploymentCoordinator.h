@@ -13,6 +13,9 @@ public:
     static TwoHopWorkerResult prepareExit(TwoHopDeploymentJournal &journal,
         const QJsonObject &protocolSpec, const QJsonObject &health,
         SecureQSettings &settings, TwoHopSshTransport &exit);
+    static TwoHopWorkerResult prepareEntry(TwoHopDeploymentJournal &journal,
+        const QJsonObject &protocolSpec, const QJsonObject &network, const QJsonObject &runtime,
+        SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit);
     // Runs at most one removal action. Caller supplies the corresponding
     // reviewed/pinned transport; never opens a fallback management connection.
     static TwoHopWorkerResult removeNext(TwoHopDeploymentJournal &journal,
