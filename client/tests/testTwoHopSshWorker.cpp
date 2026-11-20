@@ -9,6 +9,7 @@
 #include <functional>
 #include "secureQSettings.h"
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
+#include "core/controllers/selfhosted/twoHopDeploymentJournal.h"
 
 using namespace amnezia;
 
@@ -192,6 +193,64 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void durablePublicCrossHostJournalPinsReviewsAndRejectsStaleTransitions()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        SecureQSettings settings("TwoHopWorkerTest", "deployment-journal", nullptr, false);
+        const ServerCredentials entry {"entry.test", "root", "SYNTHETIC-ENTRY-SSH-SECRET", 22};
+        const ServerCredentials exit {"exit.test", "admin", "SYNTHETIC-EXIT-SSH-SECRET", 2222};
+        const SshIdentity entryPin {"192.0.2.2",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        const SshIdentity exitPin {"192.0.2.100",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'b').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        auto journal = TwoHopDeploymentJournal::create(operation().topology, entry, entryPin, exit, exitPin);
+        QVERIFY(journal);
+        QVERIFY(journal->persistInitial(settings));
+        auto stale = *journal;
+        QVERIFY(journal->begin(settings));
+        QVERIFY(journal->operation().pending);
+        QCOMPARE(journal->operation().revision, quint64(1));
+        QVERIFY(!stale.begin(settings));
+        QVERIFY(!journal->requestRemoval(settings));
+        auto recovered = TwoHopDeploymentJournal::load(operation().topology.id, settings);
+        QVERIFY(recovered);
+        QCOMPARE(recovered->operation().toJson(), journal->operation().toJson());
+        auto credentials = entry;
+        credentials.secretData = "ROTATED-SSH-SECRET";
+        QVERIFY(recovered->reviewedIdentity(false, credentials).valid());
+        credentials.userName = "other";
+        QVERIFY(!recovered->reviewedIdentity(false, credentials).valid());
+        auto incorrect = recovered->operation();
+        ++incorrect.revision;
+        QVERIFY(!recovered->acknowledge(incorrect, QString(64, 'a'), QString(64, 'b'), settings));
+        QVERIFY(recovered->acknowledge(recovered->operation(), QString(64, 'a'), QString(64, 'b'), settings));
+        while (recovered->operation().step != TwoHopOperation::Step::Complete) {
+            QVERIFY(recovered->begin(settings));
+            QVERIFY(recovered->acknowledge(recovered->operation(), QString(64, 'a'), QString(64, 'b'), settings));
+        }
+        QVERIFY(recovered->operation().canIssueProfiles()); // ledger, not native verification
+        auto corrupt = recovered->toJson();
+        auto review = corrupt.value("entryReview").toObject();
+        review.insert("secretData", "must-never-persist");
+        corrupt.insert("entryReview", review);
+        QVERIFY(!TwoHopDeploymentJournal::fromJson(corrupt));
+        auto encoded = QJsonDocument(recovered->toJson()).toJson(QJsonDocument::Compact);
+        QVERIFY(!encoded.contains("SYNTHETIC-ENTRY-SSH-SECRET"));
+        QVERIFY(!encoded.contains("SYNTHETIC-EXIT-SSH-SECRET"));
+        QVERIFY(!settings.backupAppConfig().contains("twoHopDeployment"));
+        QVERIFY(recovered->requestRemoval(settings));
+        QVERIFY(recovered->begin(settings));
+        QCOMPARE(recovered->operation().step, TwoHopOperation::Step::RemoveEntry);
+        QVERIFY(recovered->acknowledge(recovered->operation(), QString(64, 'a'), QString(64, 'b'), settings));
+        QVERIFY(recovered->begin(settings));
+        QCOMPARE(recovered->operation().step, TwoHopOperation::Step::RemoveExit);
+        QVERIFY(recovered->acknowledge(recovered->operation(), QString(64, 'a'), QString(64, 'b'), settings));
+        QCOMPARE(recovered->operation().step, TwoHopOperation::Step::Removed);
+        QVERIFY(TwoHopDeploymentJournal::load(operation().topology.id, settings));
+    }
+
     void persistsEntryMaterialAndInstallsServiceWithoutManualStaging()
     {
         QTemporaryDir directory;

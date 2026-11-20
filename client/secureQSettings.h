@@ -59,6 +59,7 @@ private:
         "Conf/twoHopPendingExitService/",
         "Conf/twoHopPendingEntryMaterial/",
         "Conf/twoHopPendingEntryActivation/",
+        "Conf/twoHopDeployment/",
     };
 
     mutable QByteArray m_key;

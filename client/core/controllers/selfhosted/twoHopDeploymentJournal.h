@@ -1,0 +1,42 @@
+#ifndef TWOHOPDEPLOYMENTJOURNAL_H
+#define TWOHOPDEPLOYMENTJOURNAL_H
+
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <optional>
+#include "core/models/selfhosted/twoHopConfig.h"
+#include "core/utils/selfhosted/pinnedSshSession.h"
+
+class SecureQSettings;
+
+namespace amnezia {
+// Public cross-host journal. Never accepts profiles, passwords or admin keys.
+// One application coordinator owns it; compare-before-write rejects stale
+// in-process snapshots. Remote workers independently serialize their effects.
+class TwoHopDeploymentJournal
+{
+public:
+    static std::optional<TwoHopDeploymentJournal> create(const TwoHopConfig &topology,
+        const ServerCredentials &entry, const SshIdentity &reviewedEntry,
+        const ServerCredentials &exit, const SshIdentity &reviewedExit);
+    static std::optional<TwoHopDeploymentJournal> fromJson(const QJsonObject &record);
+    static std::optional<TwoHopDeploymentJournal> load(const QString &pairId, SecureQSettings &settings);
+    QJsonObject toJson() const;
+    TwoHopOperation operation() const { return m_operation; }
+    SshIdentity reviewedIdentity(bool exit, const ServerCredentials &credentials) const;
+    bool begin(SecureQSettings &settings);
+    bool acknowledge(const TwoHopOperation &expected, const QString &requestDigest,
+        const QString &receiptDigest, SecureQSettings &settings);
+    bool requestRemoval(SecureQSettings &settings);
+    bool persistInitial(SecureQSettings &settings);
+private:
+    bool replace(const TwoHopDeploymentJournal &next, SecureQSettings &settings);
+    QByteArray bytes() const;
+    TwoHopOperation m_operation;
+    QJsonObject m_entry;
+    QJsonObject m_exit;
+    QJsonArray m_history;
+};
+}
+#endif

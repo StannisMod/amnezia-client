@@ -13,6 +13,13 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Public deployment journal (full Linux build/35 CTest passed): stores reviewed literal SSH
+  endpoints/key fingerprints, topology, operation and bounded digest-only
+  acknowledgement history. Loading replays legal transitions; stale snapshots
+  cannot overwrite newer in-process state. No credentials/private profiles are
+  accepted, and the journal is excluded from backup. This is bookkeeping, not
+  proof of current path readiness; coordinator/UI integration remains pending.
+
 - App activation/device-fetch integration (full Linux build/35 CTest passed):
   `TwoHopEntryActivationPlan` derives exact prepare+2 activation from the saved
   public entry request, persists before SSH and resumes against that same parent.
