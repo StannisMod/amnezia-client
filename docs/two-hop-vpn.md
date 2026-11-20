@@ -13,6 +13,17 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Material-backed gateway isolation (actual systemd/Docker acceptance passed):
+  the gateway now has a read-only root and config, a separate writable runtime
+  directory, dropped capabilities with an exact allowlist, bounded resources and
+  strict security/device/port/mount inspection. It cannot mount entry material
+  or host journals. Current gateway image must match the source-verified entry
+  runtime image. Health observations are bound to the running container's
+  instance label/environment. Python133 passed.
+  Real installed entry/exit systemd recovery and WG→AWG2/WG traffic regressions
+  passed; full Linux build, 35/35 CTest, SFTP/bootstrap and image-job recovery
+  regressions passed.
+
 - App entry material/service integration (full Linux build/35 CTest passed):
   `TwoHopEntryMaterialPlan` binds the completed entry image and public protocol
   spec, persists pending before SSH and recovers the exact request. Pending entry

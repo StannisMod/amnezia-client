@@ -157,13 +157,13 @@ print(json.dumps({'running':container is not None and container['State']['Runnin
                 gateway_name = "amnezia-two-hop-" + entry_pair + "-gateway"
                 deadline = time.monotonic() + 40
                 while True:
-                    if (entry_state / "status.json").exists():
-                        observed_entry = private_json(entry_state / "status.json")
+                    if (entry_state / "gateway-runtime-state/status.json").exists():
+                        observed_entry = private_json(entry_state / "gateway-runtime-state/status.json")
                         if observed_entry.get("hopHealthy") is False and observed_entry.get("admitted") is False:
                             break
                     assert time.monotonic() < deadline, "entry supervisor did not reach closed unhealthy state"
                     time.sleep(0.2)
-                assert not private_json(entry_state / "control.json")["admit"]
+                assert not private_json(entry_state / "gateway-runtime-state/control.json")["admit"]
                 assert not call("docker", "ps", "-a", "--filter", "name=" + entry_name, "--format", "{{.ID}}").strip()
                 gateway_before = json.loads(call("docker", "inspect", gateway_name))[0]
                 call("docker", "kill", gateway_name)
@@ -184,7 +184,7 @@ print(json.dumps({'running':container is not None and container['State']['Runnin
                         break
                     assert time.monotonic() < deadline, "entry supervisor restart timeout"
                     time.sleep(0.2)
-                assert not private_json(entry_state / "control.json")["admit"]
+                assert not private_json(entry_state / "gateway-runtime-state/control.json")["admit"]
                 entry_removal = {key: entry_host_request[key] for key in (
                     "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
                 entry_removal.update(step="remove-entry", revision="7", planDigest=hashlib.sha256(

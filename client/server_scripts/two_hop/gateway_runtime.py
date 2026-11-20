@@ -228,7 +228,9 @@ class Gateway:
         self.health_check = health_check or (
             lambda: probe(spec.pair_id, spec.health_key, spec.health_address, spec.health_port))
         self.stop_event = threading.Event()
-        self.instance_id = str(uuid.uuid4())
+        self.instance_id = os.environ.get("AMNEZIA_TWO_HOP_GATEWAY_INSTANCE", str(uuid.uuid4()))
+        require(str(uuid.UUID(self.instance_id)) == self.instance_id and uuid.UUID(self.instance_id).int,
+                "invalid_gateway_instance")
         self.adapter_generation = 0
 
     def status(self, healthy, admitted):

@@ -73,6 +73,7 @@ class EntryRuntime:
         if protocol in ("amnezia-wireguard", "amnezia-awg", "amnezia-awg2"):
             require(transport == "udp", "invalid_entry_transport")
         self.pair_id, self.directory = pair_id, Path(directory)
+        self.gateway_state = self.directory
         require(self.directory.is_absolute() and self.directory == self.directory.resolve(),
                 "unsafe_host_runtime_path")
         require(not any(character in str(self.directory) for character in (",", "\n", "\r", "\x00")),
@@ -99,7 +100,7 @@ class EntryRuntime:
         return container
 
     def close_control(self):
-        save_private(self.directory / "control.json", {
+        save_private(self.gateway_state / "control.json", {
             "version": 1, "pairId": self.pair_id, "admit": False,
         })
 
@@ -123,7 +124,7 @@ class EntryRuntime:
 
     def status(self):
         try:
-            value = private_json(self.directory / "status.json", maximum=4096)
+            value = private_json(self.gateway_state / "status.json", maximum=4096)
             observed = value.get("observedMonotonicMs")
             fresh = type(observed) is int and 0 <= self.clock() * 1000 - observed < 5000
             return value if fresh and value.get("pairId") == self.pair_id \
@@ -186,7 +187,7 @@ class EntryRuntime:
             self.remove_entry()
             if gateway is None:
                 self.create_gateway()
-            (self.directory / "status.json").unlink(missing_ok=True)
+            (self.gateway_state / "status.json").unlink(missing_ok=True)
             self.docker.call(["container", "start", self.gateway_name])
             return False
         if entry is not None:
@@ -217,7 +218,7 @@ class EntryRuntime:
             self.close_control()
             return False
         if desired_admit:
-            save_private(self.directory / "control.json", {"version": 1, "pairId": self.pair_id, "admit": True})
+            save_private(self.gateway_state / "control.json", {"version": 1, "pairId": self.pair_id, "admit": True})
             return status["admitted"] is True
         return True
 
@@ -243,15 +244,31 @@ class MaterialEntryRuntime(EntryRuntime):
     """Closed preparation using bound entry material, never a device export."""
     CONFIG_LABEL = "org.amnezia.two-hop.entry-config"
     INSTANCE_LABEL = "org.amnezia.two-hop.entry-instance"
+    GATEWAY_CONFIG_LABEL = "org.amnezia.two-hop.gateway-config"
+    GATEWAY_INSTANCE_LABEL = "org.amnezia.two-hop.gateway-instance"
 
     def __init__(self, request, directory, docker=None, clock=time.monotonic):
         from entry_material_job import EntryMaterialJob, validate
         from exit_protocol_data import canonical, private_record, validate_wireguard
-        from gateway_runtime import Spec
+        from gateway_runtime import Spec, private_bytes
         from import_staged import check_directory
         settings = request["runtime"]
         super().__init__(request["pairId"], directory, settings["gatewayImage"], settings["entryImage"],
                          settings["entryProtocol"], settings["entryPort"], settings["entryTransport"], docker, clock)
+        require(self.gateway_image == self.entry_image, "entry_gateway_image_source_mismatch")
+        self.gateway_config_path = self.directory / "gateway.json"
+        require(hashlib.sha256(private_bytes(self.gateway_config_path)).hexdigest() == request["gatewayDigest"],
+                "entry_gateway_config_changed")
+        self.gateway_digest = request["gatewayDigest"]
+        self.gateway_state = self.directory / "gateway-runtime-state"
+        if os.path.lexists(self.gateway_state):
+            check_directory(self.gateway_state, os.geteuid())
+        self.gateway_command = ["/opt/amnezia/two_hop/gateway_runtime.py", "--config", "/etc/amnezia-gateway.json",
+                                "--state-dir", "/run/amnezia-two-hop"]
+        self.gateway_mounts = {
+            "/etc/amnezia-gateway.json": (str(self.gateway_config_path), False),
+            "/run/amnezia-two-hop": (str(self.gateway_state), True),
+        }
         journal = private_record(self.directory / "entry-material-job.json")
         binding, _ = validate(journal["request"])
         material_request = journal["request"]
@@ -294,18 +311,25 @@ class MaterialEntryRuntime(EntryRuntime):
 
     def owned(self, name, role):
         container = super().owned(name, role)
-        if container is None or role != "entry":
+        if container is None:
             return container
+        require(role in ("entry", "gateway"), "invalid_material_entry_role")
+        is_gateway = role == "gateway"
         config, host = container["Config"], container["HostConfig"]
         labels = config.get("Labels") or {}
-        instance = labels.get(self.INSTANCE_LABEL)
-        require(labels.get(self.CONFIG_LABEL) == self.listener_digest
+        instance = labels.get(self.GATEWAY_INSTANCE_LABEL if is_gateway else self.INSTANCE_LABEL)
+        config_label = self.GATEWAY_CONFIG_LABEL if is_gateway else self.CONFIG_LABEL
+        config_digest = self.gateway_digest if is_gateway else self.listener_digest
+        expected_command = self.gateway_command if is_gateway else self.listener_command
+        namespace_env = "AMNEZIA_TWO_HOP_NAMESPACE" if is_gateway else "AMNEZIA_TWO_HOP_ENTRY_NAMESPACE"
+        instance_env = "AMNEZIA_TWO_HOP_GATEWAY_INSTANCE" if is_gateway else "AMNEZIA_TWO_HOP_ENTRY_INSTANCE"
+        require(labels.get(config_label) == config_digest
                 and isinstance(instance, str) and str(uuid.UUID(instance)) == instance
                 and uuid.UUID(instance).int, "entry_listener_owner_changed")
         require(config.get("Image") == self.entry_image and config.get("Entrypoint") == ["python3"]
-                and config.get("Cmd") == self.listener_command and config.get("User") == "0:0"
-                and (config.get("Env") or []).count("AMNEZIA_TWO_HOP_ENTRY_NAMESPACE=" + self.pair_id) == 1
-                and (config.get("Env") or []).count("AMNEZIA_TWO_HOP_ENTRY_INSTANCE=" + instance) == 1,
+                and config.get("Cmd") == expected_command and config.get("User") == "0:0"
+                and (config.get("Env") or []).count(namespace_env + "=" + self.pair_id) == 1
+                and (config.get("Env") or []).count(instance_env + "=" + instance) == 1,
                 "entry_listener_container_changed")
         caps = host.get("CapAdd") or []
         require(isinstance(caps, list) and all(isinstance(cap, str) for cap in caps),
@@ -316,13 +340,18 @@ class MaterialEntryRuntime(EntryRuntime):
                 and "no-new-privileges" in (host.get("SecurityOpt") or [])
                 and (host.get("RestartPolicy") or {}).get("Name") == "no"
                 and host.get("PidMode", "") == "" and host.get("IpcMode") == "private"
-                and not host.get("PortBindings") and not host.get("Sysctls")
                 and host.get("Memory") == 512 * 1024**2 and host.get("MemorySwap") == 512 * 1024**2
                 and host.get("NanoCpus") == 2000000000 and host.get("PidsLimit") == 128,
                 "entry_listener_security_changed")
         mode = host.get("NetworkMode", "")
-        require(isinstance(mode, str) and re.fullmatch(r"container:[0-9a-f]{64}", mode),
+        require(mode == "bridge" if is_gateway else
+                isinstance(mode, str) and re.fullmatch(r"container:[0-9a-f]{64}", mode),
                 "entry_listener_namespace_changed")
+        require(host.get("Sysctls") == {"net.ipv4.ip_forward": "1", "net.ipv4.conf.all.rp_filter": "0"}
+                if is_gateway else not host.get("Sysctls"), "entry_gateway_sysctls_changed")
+        require(host.get("PortBindings") == {
+            str(self.port) + "/udp": [{"HostIp": "", "HostPort": str(self.port)}]}
+                if is_gateway else not host.get("PortBindings"), "entry_gateway_publication_changed")
         devices = host.get("Devices") or []
         require(len(devices) == 1 and devices[0].get("PathOnHost") == "/dev/net/tun"
                 and devices[0].get("PathInContainer") == "/dev/net/tun"
@@ -335,12 +364,51 @@ class MaterialEntryRuntime(EntryRuntime):
                     "rw", "nosuid", "nodev", "noexec", "size=16m", "mode=1777"},
                 "entry_listener_tmpfs_changed")
         mounts = container.get("Mounts") or []
-        require(len(mounts) == len(self.listener_mounts)
-                and {mount.get("Destination") for mount in mounts} == set(self.listener_mounts)
+        expected_mounts = self.gateway_mounts if is_gateway else self.listener_mounts
+        require(len(mounts) == len(expected_mounts)
+                and {mount.get("Destination") for mount in mounts} == set(expected_mounts)
                 and all(mount.get("Type") == "bind" and mount.get("Propagation") == "rprivate"
-                        and (mount.get("Source"), mount.get("RW")) == self.listener_mounts[mount["Destination"]]
+                        and (mount.get("Source"), mount.get("RW")) == expected_mounts[mount["Destination"]]
                         for mount in mounts), "entry_listener_mounts_changed")
         return container
+
+    def close_control(self):
+        from import_staged import check_directory
+        self.gateway_state.mkdir(mode=0o700, exist_ok=True)
+        check_directory(self.gateway_state, os.geteuid())
+        super().close_control()
+
+    def status(self):
+        status = super().status()
+        if status is None:
+            return None
+        gateway = self.owned(self.gateway_name, "gateway")
+        return status if gateway is not None and gateway["State"]["Running"] \
+            and status["instanceId"] == gateway["Config"]["Labels"][self.GATEWAY_INSTANCE_LABEL] \
+            and set(status) == {"version", "pairId", "instanceId", "observedMonotonicMs",
+                                "adapterGeneration", "hopHealthy", "admitted"} \
+            and type(status["adapterGeneration"]) is int and status["adapterGeneration"] >= 0 else None
+
+    def create_gateway(self):
+        instance = str(uuid.uuid4())
+        arguments = [
+            "container", "create", "--name", self.gateway_name, "--restart", "no",
+            *self.labels("gateway"), "--label", self.GATEWAY_CONFIG_LABEL + "=" + self.gateway_digest,
+            "--label", self.GATEWAY_INSTANCE_LABEL + "=" + instance,
+            "--env", "AMNEZIA_TWO_HOP_NAMESPACE=" + self.pair_id,
+            "--env", "AMNEZIA_TWO_HOP_GATEWAY_INSTANCE=" + instance,
+            "--read-only", "--user", "0:0", "--network", "bridge", "--ipc", "private",
+            "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_BIND_SERVICE",
+            "--security-opt", "no-new-privileges", "--device", "/dev/net/tun",
+            "--cpus", "2", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
+            "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",
+            "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777",
+            "--publish", f"{self.port}:{self.port}/udp", "--entrypoint", "python3",
+        ]
+        for target, (source, writable) in self.gateway_mounts.items():
+            arguments += ["--mount", f"type=bind,source={source},target={target}" + ("" if writable else ",readonly")]
+        self.docker.call([*arguments, self.gateway_image, *self.gateway_command])
 
     def listener_running(self, entry):
         from exit_protocol_data import private_record
