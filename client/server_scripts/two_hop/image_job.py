@@ -26,12 +26,13 @@ from import_staged import check_directory, read_private
 
 SOURCE_LABEL = "org.amnezia.two-hop.source"
 LIMIT = 2 * 1024 * 1024
+REQUEST_FIELDS = frozenset({
+    "version", "pairId", "operationId", "revision", "sourceDigest", "workerBundle", "role", "topologyDigest",
+})
 
 
 def validate(request):
-    require(isinstance(request, dict) and set(request) == {
-        "version", "pairId", "operationId", "revision", "sourceDigest", "workerBundle", "role", "topologyDigest",
-    }, "invalid_image_job")
+    require(isinstance(request, dict) and set(request) == REQUEST_FIELDS, "invalid_image_job")
     require(type(request["version"]) is int and request["version"] == 1, "invalid_image_version")
     require(canonical_id(request["pairId"]) and canonical_id(request["operationId"]),
             "invalid_image_identity")

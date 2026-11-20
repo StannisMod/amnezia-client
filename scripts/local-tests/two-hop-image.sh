@@ -7,7 +7,10 @@ temporary=$(mktemp -d /tmp/opencode/two-hop-image.XXXXXXXX)
 trap 'rm -f "$temporary/context.tar.gz"; rmdir "$temporary"' EXIT
 python3 "$repo/scripts/package-two-hop-runtime.py" \
     --repository "$repo" --output "$temporary/context.tar.gz"
+digest=$(sha256sum "$temporary/context.tar.gz")
+digest=${digest%% *}
 bash "$repo/scripts/local-tests/build-two-hop-image.sh" \
+    --label "org.amnezia.two-hop.source=$digest" \
     -t amnezia-two-hop-server-runtime - < "$temporary/context.tar.gz"
 docker run --rm --privileged --network none --cpus 2 --memory 4g --memory-swap 4g \
     --entrypoint python3 -e AMNEZIA_DISPOSABLE_NETWORK_TEST=1 \

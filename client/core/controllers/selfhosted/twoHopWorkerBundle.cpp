@@ -34,7 +34,8 @@ std::optional<TwoHopWorkerBundle> TwoHopWorkerBundle::packaged()
 {
     TwoHopWorkerBundle bundle;
     const QStringList modules {"client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
-        "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py", "image_job.py"};
+        "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py", "image_job.py",
+        "exit_identity_job.py"};
     QJsonObject manifest;
     for (const auto &name : modules) {
         QFile resource(":/server_scripts/two_hop/" + name);
@@ -68,7 +69,7 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
     static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
     static const QRegularExpression pair(QStringLiteral(
         "\\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z"));
-    if (m_modules.size() != 9 || !digest.match(requestDigest).hasMatch() || !pair.match(pairId).hasMatch()
+    if (m_modules.isEmpty() || m_digest.isEmpty() || !digest.match(requestDigest).hasMatch() || !pair.match(pairId).hasMatch()
         || pairId == "00000000-0000-0000-0000-000000000000")
         return result;
     const QStringList payloadNames = payloads.keys();

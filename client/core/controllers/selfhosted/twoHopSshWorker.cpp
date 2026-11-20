@@ -99,6 +99,23 @@ TwoHopWorkerResult imageReceipt(const TwoHopImagePlan &plan, const QByteArray &o
         return failed();
     return {buildFailed ? ErrorCode::SshInternalError : ErrorCode::NoError, complete, receipt};
 }
+
+std::optional<QJsonObject> pendingRequest(SecureQSettings &settings, const QString &key,
+    const QString &pairId, TwoHopOperation &operation)
+{
+    const auto document = QJsonDocument::fromJson(settings.value(key).toByteArray());
+    if (!document.isObject())
+        return std::nullopt;
+    const auto record = document.object();
+    if (record.size() != 3 || !versionOne(record) || !record.value("operation").isObject()
+        || !record.value("request").isObject())
+        return std::nullopt;
+    const auto parsed = TwoHopOperation::fromJson(record.value("operation").toObject());
+    if (!parsed || parsed->topology.id != pairId)
+        return std::nullopt;
+    operation = *parsed;
+    return record.value("request").toObject();
+}
 }
 
 TwoHopSessionTransport::TwoHopSessionTransport(SshSession &session, const ServerCredentials &credentials)
@@ -140,20 +157,13 @@ TwoHopWorkerResult TwoHopSshWorker::prepareEntryPersisted(const TwoHopOperation 
 std::optional<TwoHopEntryPlan> TwoHopSshWorker::pendingEntry(const QString &pairId,
     SecureQSettings &settings, TwoHopOperation *operation)
 {
-    const auto document = QJsonDocument::fromJson(
-        settings.value("Conf/twoHopPendingEntry/" + pairId).toByteArray());
-    if (!document.isObject())
+    TwoHopOperation op;
+    const auto request = pendingRequest(settings, "Conf/twoHopPendingEntry/" + pairId, pairId, op);
+    if (!request)
         return std::nullopt;
-    const auto record = document.object();
-    if (record.size() != 3 || !versionOne(record) || !record.value("operation").isObject()
-        || !record.value("request").isObject())
-        return std::nullopt;
-    const auto op = TwoHopOperation::fromJson(record.value("operation").toObject());
-    if (!op || op->topology.id != pairId)
-        return std::nullopt;
-    auto plan = TwoHopEntryPlan::resume(*op, record.value("request").toObject());
+    auto plan = TwoHopEntryPlan::resume(op, *request);
     if (plan && operation)
-        *operation = *op;
+        *operation = op;
     return plan;
 }
 
@@ -306,20 +316,13 @@ std::optional<TwoHopImagePlan> TwoHopSshWorker::pendingImage(const QString &pair
 {
     if (role != "entry" && role != "exit")
         return std::nullopt;
-    const auto document = QJsonDocument::fromJson(
-        settings.value("Conf/twoHopPendingImage/" + pairId + "/" + role).toByteArray());
-    if (!document.isObject())
+    TwoHopOperation op;
+    const auto request = pendingRequest(settings, "Conf/twoHopPendingImage/" + pairId + "/" + role, pairId, op);
+    if (!request || request->value("role").toString() != role)
         return std::nullopt;
-    const auto record = document.object();
-    if (record.size() != 3 || !versionOne(record) || !record.value("operation").isObject()
-        || !record.value("request").isObject())
-        return std::nullopt;
-    const auto op = TwoHopOperation::fromJson(record.value("operation").toObject());
-    if (!op || op->topology.id != pairId || record.value("request").toObject().value("role").toString() != role)
-        return std::nullopt;
-    auto plan = TwoHopImagePlan::resume(*op, record.value("request").toObject());
+    auto plan = TwoHopImagePlan::resume(op, *request);
     if (plan && operation)
-        *operation = *op;
+        *operation = op;
     return plan;
 }
 
@@ -333,6 +336,88 @@ TwoHopWorkerResult TwoHopSshWorker::pollImage(const TwoHopImagePlan &plan, TwoHo
         "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/image_job.py")
         + " --state-dir " + quote(base + "/state") + " --poll", output);
     return error == ErrorCode::NoError ? imageReceipt(plan, output) : failed(error);
+}
+
+std::optional<TwoHopExitIdentityPlan> TwoHopExitIdentityPlan::create(
+    const TwoHopOperation &operation, const QJsonObject &completedImageReceipt)
+{
+    auto request = completedImageReceipt;
+    for (const auto &field : {"requestDigest", "complete", "failed", "imageId"})
+        request.remove(field);
+    const auto image = TwoHopImagePlan::resume(operation, request);
+    if (!image || image->role() != "exit")
+        return std::nullopt;
+    const auto checked = imageReceipt(*image, QJsonDocument(completedImageReceipt).toJson(QJsonDocument::Compact));
+    if (checked.error != ErrorCode::NoError || !checked.complete)
+        return std::nullopt;
+    request.insert("imageId", completedImageReceipt.value("imageId"));
+    return resume(operation, request);
+}
+
+std::optional<TwoHopExitIdentityPlan> TwoHopExitIdentityPlan::resume(
+    const TwoHopOperation &operation, const QJsonObject &request)
+{
+    auto imageRequest = request;
+    imageRequest.remove("imageId");
+    const auto image = TwoHopImagePlan::resume(operation, imageRequest);
+    static const QRegularExpression imageId(QStringLiteral("\\Asha256:[0-9a-f]{64}\\z"));
+    if (request.size() != 9 || !image || image->role() != "exit"
+        || !imageId.match(request.value("imageId").toString()).hasMatch())
+        return std::nullopt;
+    TwoHopExitIdentityPlan plan;
+    plan.m_request = request;
+    plan.m_requestBytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    return plan;
+}
+
+QString TwoHopExitIdentityPlan::requestDigest() const
+{
+    return hash(m_requestBytes);
+}
+
+TwoHopWorkerResult TwoHopSshWorker::initializeExitIdentityPersisted(const TwoHopOperation &operation,
+    const TwoHopExitIdentityPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    if (!TwoHopExitIdentityPlan::resume(operation, plan.request())
+        || !persistPending(settings, "Conf/twoHopPendingExitIdentity/" + plan.pairId(), operation, plan.request()))
+        return failed();
+    const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
+    QByteArray output;
+    const auto error = transport.runPublicCommand(
+        "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/exit_identity_job.py")
+        + " --state-dir " + quote(base + "/state")
+        + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64())), output);
+    if (error != ErrorCode::NoError)
+        return failed(error);
+    const auto receipt = object(output);
+    if (receipt.size() != 12 || !versionOne(receipt) || !receipt.value("complete").isBool()
+        || !receipt.value("complete").toBool() || receipt.value("requestDigest").toString() != plan.requestDigest())
+        return failed();
+    const auto request = plan.request();
+    for (auto field = request.begin(); field != request.end(); ++field) {
+        if (receipt.value(field.key()) != field.value())
+            return failed();
+    }
+    const auto encoded = receipt.value("publicKey").toString().toLatin1();
+    const auto decoded = QByteArray::fromBase64(encoded);
+    if (decoded.size() != 32 || decoded.toBase64() != encoded)
+        return failed();
+    // The operation remains pending. Identity completion is not exit
+    // preparation, entry admission, or authorization to issue device profiles.
+    return {ErrorCode::NoError, true, receipt};
+}
+
+std::optional<TwoHopExitIdentityPlan> TwoHopSshWorker::pendingExitIdentity(const QString &pairId,
+    SecureQSettings &settings, TwoHopOperation *operation)
+{
+    TwoHopOperation op;
+    const auto request = pendingRequest(settings, "Conf/twoHopPendingExitIdentity/" + pairId, pairId, op);
+    if (!request)
+        return std::nullopt;
+    auto plan = TwoHopExitIdentityPlan::resume(op, *request);
+    if (plan && operation)
+        *operation = op;
+    return plan;
 }
 
 TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)

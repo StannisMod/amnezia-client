@@ -97,6 +97,14 @@ public:
                        {"sha256", digest(bytes)}, {"bytes", bytes.size()}};
             if (corrupt == "import")
                 receipt.insert("sha256", QString(64, '0'));
+        } else if (command.contains("/exit_identity_job.py")) {
+            receipt = plan.request();
+            receipt.insert("requestDigest", corrupt == "digest" ? QString(64, '0') : plan.requestDigest());
+            receipt.insert("complete", true);
+            receipt.insert("publicKey", corrupt == "pin" ? QString("not-a-key")
+                : QString::fromLatin1(QByteArray(32, 'p').toBase64()));
+            if (corrupt == "image")
+                receipt.insert("imageId", "runtime:latest");
         } else if (command.contains("/image_job.py")) {
             receipt = plan.request();
             receipt.insert("requestDigest", corrupt == "digest" ? QString(64, '0') : plan.requestDigest());
@@ -127,6 +135,74 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void persistsExitIdentityRequestAndRecoversWithoutPrivateKeyTransfer()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        auto op = operation();
+        op.step = TwoHopOperation::Step::PrepareExit;
+        const auto image = TwoHopImagePlan::create(op);
+        QVERIFY(image);
+        Transport imageTransport(*image);
+        imageTransport.complete = true;
+        const auto built = TwoHopSshWorker::pollImage(*image, imageTransport);
+        QCOMPARE(built.error, ErrorCode::NoError);
+        const auto plan = TwoHopExitIdentityPlan::create(op, built.receipt);
+        QVERIFY(plan);
+        {
+            SecureQSettings settings("TwoHopWorkerTest", "identity", nullptr, false);
+            Transport transport(*plan);
+            transport.onCommand = [&] {
+                const auto stored = QJsonDocument::fromJson(settings.value(
+                    "Conf/twoHopPendingExitIdentity/" + plan->pairId()).toByteArray()).object();
+                QCOMPARE(stored.value("request").toObject(), plan->request());
+            };
+            const auto result = TwoHopSshWorker::initializeExitIdentityPersisted(op, *plan, settings, transport);
+            QCOMPARE(result.error, ErrorCode::NoError);
+            QVERIFY(result.complete);
+            QCOMPARE(QByteArray::fromBase64(result.receipt.value("publicKey").toString().toLatin1()), QByteArray(32, 'p'));
+            QCOMPARE(transport.commands.size(), 1);
+            QVERIFY(transport.uploads.isEmpty());
+            QVERIFY(!transport.commands.first().contains("signingKey"));
+            QVERIFY(!settings.backupAppConfig().contains("twoHopPendingExitIdentity"));
+            QVERIFY(op.pending);
+            QVERIFY(!op.canIssueProfiles());
+        }
+        SecureQSettings settings("TwoHopWorkerTest", "identity", nullptr, false);
+        TwoHopOperation recovered;
+        const auto resumed = TwoHopSshWorker::pendingExitIdentity(plan->pairId(), settings, &recovered);
+        QVERIFY(resumed);
+        QCOMPARE(recovered.toJson(), op.toJson());
+        Transport retry(*resumed);
+        QCOMPARE(TwoHopSshWorker::initializeExitIdentityPersisted(recovered, *resumed, settings, retry).error,
+                 ErrorCode::NoError);
+        QVERIFY(retry.uploads.isEmpty());
+        for (const auto &corruption : {"pin", "digest", "image"}) {
+            retry.corrupt = corruption;
+            QVERIFY(TwoHopSshWorker::initializeExitIdentityPersisted(recovered, *resumed, settings, retry).error
+                    != ErrorCode::NoError);
+        }
+        auto changed = op;
+        changed.topology.exitServerId = "other-exit";
+        QVERIFY(!TwoHopExitIdentityPlan::resume(changed, plan->request()));
+        changed = op;
+        changed.revision++;
+        auto nextRequest = plan->request();
+        nextRequest.insert("revision", QString::number(changed.revision));
+        const auto next = TwoHopExitIdentityPlan::resume(changed, nextRequest);
+        QVERIFY(next);
+        Transport denied(*next);
+        QVERIFY(TwoHopSshWorker::initializeExitIdentityPersisted(changed, *next, settings, denied).error
+                != ErrorCode::NoError);
+        QVERIFY(denied.commands.isEmpty());
+        op.step = TwoHopOperation::Step::PrepareEntry;
+        QVERIFY(!TwoHopExitIdentityPlan::resume(op, plan->request()));
+        auto notComplete = built.receipt;
+        notComplete.insert("complete", false);
+        QVERIFY(!TwoHopExitIdentityPlan::create(recovered, notComplete));
+    }
+
     void imageRequestDigestMatchesPythonHostCanonicalization()
     {
         const auto plan = TwoHopImagePlan::create(operation());
@@ -167,7 +243,7 @@ private slots:
             const auto result = TwoHopSshWorker::prepareImagePersisted(op, *plan, settings, transport);
             QCOMPARE(result.error, ErrorCode::NoError);
             QVERIFY(!result.complete);
-            QCOMPARE(transport.uploads.size(), 10);
+            QCOMPARE(transport.uploads.size(), 11);
             QVERIFY(transport.uploads.value(transport.directory() + "/runtime-context.pending")
                         .startsWith(QByteArray::fromHex("1f8b")));
             QVERIFY(!settings.backupAppConfig().contains("twoHopPendingImage"));
@@ -303,7 +379,7 @@ private slots:
             if (file.key().endsWith(".py"))
                 retry.existing.append(file.key().section('/', -1));
         }
-        QCOMPARE(retry.existing.size(), 9);
+        QCOMPARE(retry.existing.size(), 10);
         QCOMPARE(TwoHopSshWorker::prepareEntry(*plan, retry).error, ErrorCode::NoError);
         QCOMPARE(retry.uploads.size(), 2);
         QVERIFY(retry.commands.first().contains(plan->requestDigest()));
@@ -344,7 +420,7 @@ private slots:
         const auto result = TwoHopSshWorker::prepareEntry(*plan, transport);
         QCOMPARE(result.error, ErrorCode::NoError);
         QVERIFY(!result.complete);
-        QCOMPARE(transport.uploads.size(), 11);
+        QCOMPARE(transport.uploads.size(), 12);
         QVERIFY(transport.uploads.value(transport.directory() + "/gateway.pending").contains("SYNTHETIC-ADMIN-KEY"));
         for (const auto &command : transport.commands) {
             QVERIFY(!command.contains("SYNTHETIC-PRIVATE-PAYLOAD"));

@@ -13,6 +13,21 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- `exit_identity_job.py`: durable identity
+  initialization bound to a completed exit image job and image-source digest.
+  It calls the native key initializer in an isolated, read-only, network-less
+  container with only the private exit identity directory mounted writable.
+  Completed-key loss and changed public pins fail closed, never rotate a key.
+  Unit discovery passed 82 tests; installed-worker/native-crypto acceptance passed
+  actual key generation, private permissions, stable pin, pending replay and
+  completed-key-loss rejection. Its image-job prerequisite journal is synthetic.
+  `TwoHopExitIdentityPlan` adds persisted app invocation/recovery with strict
+  role/topology/image/bundle/pin binding; the ten-module Linux app/service build
+  and all 35 CTest suites passed, including an explicit named identity-recovery
+  test. Real SFTP/bootstrap/staging regression also passed with ten modules.
+  This starts no VPN/health service
+  and grants no activation or device-profile permission.
+
 - Production runtime packaging is in progress: `two_hop/Dockerfile.runtime`
   builds the health service and TUN/SOCKS bridge from the pinned Go module and
   installs the server protocol tools. Its public-only, deterministic Docker
@@ -30,7 +45,7 @@ change its existing installation eligibility.
   validation, detached execution, exact receipts and failure/retry. An owned
   host-wide BuildKit is limited to 2 CPU/4 GiB and one concurrent build vertex;
   Docker clients inherit operation/global locks across Python parent death.
-  The host worker bundle now contains nine modules. Python discovery passed
+  The host worker bundle now contains ten modules. Python discovery previously passed
   71 tests. Installed-job/BuildKit acceptance passed after enabling the official
   DinD cgroup-v2 setup and validating Buildx-normalized TOML semantics rather than
   byte formatting. The final role/topology-bound request regression also passed.
@@ -47,7 +62,7 @@ change its existing installation eligibility.
   real SFTP/bootstrap/staging regression also passed.
   This API is not connected to an installer/controller or GUI.
 
-- `bootstrap_workers.py`: trusted self-contained bootstrap verifies all nine
+- `bootstrap_workers.py`: trusted self-contained bootstrap verifies all ten
   staged modules before root publication. Immutable manifest-addressed bundles
   preserve old worker code and pair state across updates. Six unit tests and
   real SFTP/inline-bootstrap/installed-importer acceptance passed.

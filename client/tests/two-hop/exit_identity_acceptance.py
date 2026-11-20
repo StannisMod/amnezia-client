@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Real exit-only key initialization with a synthetic completed-image journal."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+SCRIPTS = Path("/src/client/server_scripts/two_hop")
+sys.path.insert(0, str(SCRIPTS))
+from bootstrap_workers import MODULES, install
+from gateway_runtime import private_json, save_private
+
+
+def call(*args):
+    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+    if result.returncode:
+        raise RuntimeError("exit_identity_fixture_command_failed: " + args[0])
+    return result.stdout
+
+
+def main():
+    assert os.environ.get("AMNEZIA_DISPOSABLE_NETWORK_TEST") == "1"
+    daemon = subprocess.Popen(["dockerd", "--storage-driver=vfs", "--iptables=false",
+                               "--ip6tables=false", "--ip-masq=false"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 30
+        while subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL).returncode:
+            if daemon.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError("disposable_exit_identity_docker_unavailable")
+            time.sleep(0.1)
+        call("docker", "load", "--input", "/fixture-images.tar")
+        image = json.loads(call("docker", "image", "inspect", "amnezia-two-hop-server-runtime"))[0]
+        digest = hashlib.sha256(Path("/fixture-context.tar.gz").read_bytes()).hexdigest()
+        assert image["Config"]["Labels"]["org.amnezia.two-hop.source"] == digest
+        with tempfile.TemporaryDirectory(prefix="amnezia-exit-identity-") as temporary:
+            staging = Path(temporary) / "workers"
+            staging.mkdir(mode=0o700)
+            manifest = {}
+            for name in MODULES:
+                source = staging / name
+                source.write_bytes((SCRIPTS / name).read_bytes())
+                source.chmod(0o600)
+                manifest[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+            pair = str(uuid.uuid4())
+            Path("/opt/amnezia").mkdir(mode=0o755, parents=True, exist_ok=True)
+            installed = install(staging, 0, pair,
+                json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
+            state = Path(installed["stateDirectory"])
+            image_request = {"version": 1, "pairId": pair, "operationId": str(uuid.uuid4()),
+                             "revision": "2", "role": "exit", "topologyDigest": "0" * 64,
+                             "sourceDigest": digest, "workerBundle": installed["bundleDigest"]}
+            # This fixture tests identity initialization, not the image builder.
+            # The separately tested image-job is represented by its bound receipt.
+            save_private(state / "image-job.json", {
+                "request": image_request, "complete": True, "failed": False, "imageId": image["Id"],
+            })
+            request = {**image_request, "imageId": image["Id"]}
+            encoded = base64.b64encode(json.dumps(request).encode()).decode()
+            command = ["python3", "-E", "-s", str(Path(installed["workersDirectory"]) / "exit_identity_job.py"),
+                       "--state-dir", str(state), "--request-base64", encoded]
+            raw = call(*command)
+            receipt = json.loads(raw)
+            assert receipt["complete"] is True and receipt["role"] == "exit"
+            identity_path = state / "exit-identity/identity.json"
+            private_bytes = identity_path.read_bytes()
+            identity = private_json(identity_path)
+            assert len(base64.b64decode(identity["adminKey"], validate=True)) == 32
+            secret = base64.b64decode(identity["signingKey"], validate=True)
+            assert len(secret) == 64
+            assert base64.b64decode(receipt["publicKey"], validate=True) == secret[32:]
+            assert identity_path.stat().st_mode & 0o777 == 0o600 and identity_path.stat().st_nlink == 1
+            assert b"signingKey" not in raw and b"adminKey" not in raw
+            assert identity["signingKey"].encode() not in raw and identity["adminKey"].encode() not in raw
+            assert call(*command) == raw and identity_path.read_bytes() == private_bytes
+            # Simulate a lost completion publication after private key creation.
+            save_private(state / "exit-identity-job.json", {
+                "request": request, "complete": False, "publicKey": None,
+            })
+            assert call(*command) == raw and identity_path.read_bytes() == private_bytes
+            identity_path.unlink()
+            missing = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+            assert missing.returncode != 0 and not identity_path.exists(), "completed private identity was rotated"
+            assert private_json(state / "exit-identity-job.json")["publicKey"] == receipt["publicKey"]
+            assert call("docker", "container", "ls", "-a", "--filter",
+                        "label=org.amnezia.two-hop.pair=" + pair, "--format", "{{.Names}}").strip() == b""
+            print("PASS: installed exit identity job, real native key generation, private seed stays on exit,"
+                  " stable public pin, pending replay and no regeneration after completed-key loss", flush=True)
+    finally:
+        daemon.terminate()
+        try:
+            daemon.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            daemon.kill()
+            daemon.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

@@ -11,6 +11,7 @@ Additional two-hop checks (run sequentially, not concurrently):
 bash scripts/local-tests/two-hop-image.sh
 bash scripts/local-tests/two-hop-image-job.sh
 bash scripts/local-tests/two-hop-sftp.sh
+bash scripts/local-tests/two-hop-exit-identity.sh
 ```
 
 The image check builds the same public source context embedded by CMake and
@@ -19,6 +20,11 @@ The image-job check uses a synthetic offline context in disposable DinD to test
 the installed detached worker, resource-bounded BuildKit and durable receipts.
 It uses the official DinD cgroup-v2 setup rather than weakening resource guards.
 Neither check establishes the full two-leg protocol matrix or a complete installer.
+The exit-identity check requires the source-labelled runtime from the image check.
+It runs the installed identity job and real native key initializer in disposable
+DinD; its completed-image journal is synthetic. It verifies pin stability,
+private-file permissions, pending replay and refusal to regenerate a lost
+completed identity. No private key is emitted in a receipt.
 
 From the repository root:
 

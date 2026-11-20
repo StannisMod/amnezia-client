@@ -97,6 +97,22 @@ private:
     QByteArray m_requestBytes;
 };
 
+class TwoHopExitIdentityPlan
+{
+public:
+    static std::optional<TwoHopExitIdentityPlan> create(const TwoHopOperation &operation,
+        const QJsonObject &completedImageReceipt);
+    static std::optional<TwoHopExitIdentityPlan> resume(const TwoHopOperation &operation, const QJsonObject &request);
+    QJsonObject request() const { return m_request; }
+    QString requestDigest() const;
+    QString pairId() const { return m_request.value("pairId").toString(); }
+    QString bundleDigest() const { return m_request.value("workerBundle").toString(); }
+private:
+    friend class TwoHopSshWorker;
+    QJsonObject m_request;
+    QByteArray m_requestBytes;
+};
+
 class TwoHopSshWorker
 {
 public:
@@ -115,6 +131,10 @@ public:
     static std::optional<TwoHopImagePlan> pendingImage(const QString &pairId, const QString &role,
         SecureQSettings &settings, TwoHopOperation *operation = nullptr);
     static TwoHopWorkerResult pollImage(const TwoHopImagePlan &plan, TwoHopSshTransport &transport);
+    static TwoHopWorkerResult initializeExitIdentityPersisted(const TwoHopOperation &operation,
+        const TwoHopExitIdentityPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static std::optional<TwoHopExitIdentityPlan> pendingExitIdentity(const QString &pairId,
+        SecureQSettings &settings, TwoHopOperation *operation = nullptr);
 };
 }
 #endif

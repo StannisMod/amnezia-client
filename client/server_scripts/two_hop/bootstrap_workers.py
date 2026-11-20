@@ -20,6 +20,7 @@ import uuid
 MODULES = (
     "client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
     "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py", "image_job.py",
+    "exit_identity_job.py",
 )
 MAXIMUM = 2 * 1024 * 1024
 
