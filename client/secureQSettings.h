@@ -53,6 +53,7 @@ private:
 
     QStringList m_fieldsExcludedFromBackup = {
         "Conf/installationUuid", "Conf/proxyUrls/", "Conf/serverMigration", "Conf/twoHopPendingEntry/",
+        "Conf/twoHopPendingImage/",
     };
 
     mutable QByteArray m_key;

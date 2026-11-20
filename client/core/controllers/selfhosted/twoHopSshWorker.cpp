@@ -3,9 +3,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QJsonDocument>
-#include <QJsonArray>
 #include <QRegularExpression>
-#include <limits>
 #include "core/utils/selfhosted/sshSession.h"
 #include "core/utils/selfhosted/pinnedSshSession.h"
 #include "secureQSettings.h"
@@ -56,6 +54,51 @@ TwoHopWorkerResult failed(ErrorCode error = ErrorCode::SshRequestDeniedError)
 {
     return {error, false, {}};
 }
+
+QString imageRole(const TwoHopOperation &operation)
+{
+    if (!operation.isValid() || !operation.pending)
+        return {};
+    if (operation.step == TwoHopOperation::Step::PrepareExit)
+        return "exit";
+    if (operation.step == TwoHopOperation::Step::PrepareEntry)
+        return "entry";
+    return {};
+}
+
+bool persistPending(SecureQSettings &settings, const QString &key,
+    const TwoHopOperation &operation, const QJsonObject &request)
+{
+    const auto bytes = QJsonDocument(QJsonObject {
+        {"version", 1}, {"operation", operation.toJson()}, {"request", request}
+    }).toJson(QJsonDocument::Compact);
+    const auto previous = settings.value(key);
+    if (previous.isValid() && previous.toByteArray() != bytes)
+        return false;
+    settings.setValue(key, bytes);
+    return settings.sync() && settings.value(key).toByteArray() == bytes;
+}
+
+TwoHopWorkerResult imageReceipt(const TwoHopImagePlan &plan, const QByteArray &output)
+{
+    const auto receipt = object(output);
+    if (receipt.size() != 12 || !versionOne(receipt)
+        || receipt.value("requestDigest").toString() != plan.requestDigest()
+        || !receipt.value("complete").isBool() || !receipt.value("failed").isBool())
+        return failed();
+    const auto request = plan.request();
+    for (auto field = request.begin(); field != request.end(); ++field) {
+        if (receipt.value(field.key()) != field.value())
+            return failed();
+    }
+    const bool complete = receipt.value("complete").toBool();
+    const bool buildFailed = receipt.value("failed").toBool();
+    static const QRegularExpression image(QStringLiteral("\\Asha256:[0-9a-f]{64}\\z"));
+    if ((!complete && !receipt.value("imageId").isNull())
+        || (complete && (buildFailed || !image.match(receipt.value("imageId").toString()).hasMatch())))
+        return failed();
+    return {buildFailed ? ErrorCode::SshInternalError : ErrorCode::NoError, complete, receipt};
+}
 }
 
 TwoHopSessionTransport::TwoHopSessionTransport(SshSession &session, const ServerCredentials &credentials)
@@ -86,15 +129,8 @@ TwoHopWorkerResult TwoHopSshWorker::prepareEntryPersisted(const TwoHopOperation 
     if (!TwoHopEntryPlan::resume(operation, plan.request()))
         return {};
     const QString key = "Conf/twoHopPendingEntry/" + plan.pairId();
-    const auto bytes = QJsonDocument(QJsonObject {
-        {"version", 1}, {"operation", operation.toJson()}, {"request", plan.request()}
-    }).toJson(QJsonDocument::Compact);
-    const auto previous = settings.value(key);
     // Invalid/corrupt records also fail closed: never replace unknown remote work.
-    if (previous.isValid() && previous.toByteArray() != bytes)
-        return {};
-    settings.setValue(key, bytes);
-    if (!settings.sync() || settings.value(key).toByteArray() != bytes)
+    if (!persistPending(settings, key, operation, plan.request()))
         return {};
     // Completion is a historical prepare receipt, not permission to discard the
     // pending record or activate admission. Reconciliation owns that transition.
@@ -147,33 +183,11 @@ std::optional<TwoHopEntryPlan> TwoHopEntryPlan::create(const TwoHopOperation &op
         || gateway.value("exitProtocol").toString() != exit || gateway.contains("signingKey"))
         return std::nullopt;
     TwoHopEntryPlan plan;
-    const QStringList modules {"client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
-                              "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py", "image_job.py"};
-    QJsonObject manifest;
-    for (const auto &name : modules) {
-        QFile resource(":/server_scripts/two_hop/" + name);
-        if (!resource.open(QIODevice::ReadOnly))
-            return std::nullopt;
-        const auto bytes = resource.readAll();
-        if (bytes.isEmpty() || bytes.size() > 2 * 1024 * 1024)
-            return std::nullopt;
-        plan.m_modules.insert(name, bytes);
-        manifest.insert(name, hash(bytes));
-    }
-    QFile bootstrap(":/server_scripts/two_hop/bootstrap_workers.py");
-    if (!bootstrap.open(QIODevice::ReadOnly))
+    const auto bundle = TwoHopWorkerBundle::packaged();
+    if (!bundle)
         return std::nullopt;
-    plan.m_bootstrap = bootstrap.readAll();
-    if (plan.m_bootstrap.isEmpty() || plan.m_bootstrap.size() > 65536)
-        return std::nullopt;
-    QFile transfer(":/server_scripts/two_hop/stage_transfer.py");
-    if (!transfer.open(QIODevice::ReadOnly))
-        return std::nullopt;
-    plan.m_transfer = transfer.readAll();
-    if (plan.m_transfer.isEmpty() || plan.m_transfer.size() > 65536)
-        return std::nullopt;
-    plan.m_manifest = QJsonDocument(manifest).toJson(QJsonDocument::Compact);
-    plan.m_bundleDigest = hash(plan.m_manifest);
+    plan.m_bundle = *bundle;
+    plan.m_bundleDigest = bundle->digest();
     plan.m_gateway = QJsonDocument(gateway).toJson(QJsonDocument::Compact);
     if (plan.m_gateway.size() > 2 * 1024 * 1024)
         return std::nullopt;
@@ -213,73 +227,130 @@ QString TwoHopEntryPlan::requestDigest() const
     return hash(m_requestBytes);
 }
 
+std::optional<TwoHopImagePlan> TwoHopImagePlan::create(const TwoHopOperation &operation)
+{
+    if (imageRole(operation).isEmpty())
+        return std::nullopt;
+    const auto bundle = TwoHopWorkerBundle::packaged();
+    QFile context(":/server_scripts/two_hop/runtime-context.tar.gz");
+    if (!bundle || !context.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    TwoHopImagePlan plan;
+    plan.m_bundle = *bundle;
+    plan.m_context = context.readAll();
+    if (plan.m_context.isEmpty() || plan.m_context.size() > 2 * 1024 * 1024
+        || !plan.m_context.startsWith(QByteArray::fromHex("1f8b")))
+        return std::nullopt;
+    plan.m_request = {{"version", 1}, {"pairId", operation.topology.id}, {"operationId", operation.id},
+        {"revision", QString::number(operation.revision)}, {"role", imageRole(operation)},
+        {"topologyDigest", hash(QJsonDocument(operation.topology.toJson()).toJson(QJsonDocument::Compact))},
+        {"sourceDigest", hash(plan.m_context)}, {"workerBundle", bundle->digest()}};
+    plan.m_requestBytes = QJsonDocument(plan.m_request).toJson(QJsonDocument::Compact);
+    return plan;
+}
+
+std::optional<TwoHopImagePlan> TwoHopImagePlan::resume(const TwoHopOperation &operation, const QJsonObject &request)
+{
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    const auto role = imageRole(operation);
+    if (role.isEmpty() || request.size() != 8 || !versionOne(request)
+        || request.value("pairId").toString() != operation.topology.id
+        || request.value("operationId").toString() != operation.id
+        || request.value("revision").toString() != QString::number(operation.revision)
+        || request.value("role").toString() != role
+        || request.value("topologyDigest").toString()
+            != hash(QJsonDocument(operation.topology.toJson()).toJson(QJsonDocument::Compact))
+        || !digest.match(request.value("sourceDigest").toString()).hasMatch()
+        || !digest.match(request.value("workerBundle").toString()).hasMatch())
+        return std::nullopt;
+    TwoHopImagePlan plan;
+    plan.m_request = request;
+    plan.m_requestBytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    return plan;
+}
+
+QString TwoHopImagePlan::requestDigest() const
+{
+    return hash(m_requestBytes);
+}
+
+TwoHopWorkerResult TwoHopSshWorker::prepareImagePersisted(const TwoHopOperation &operation,
+    const TwoHopImagePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    if (plan.m_context.isEmpty() || !TwoHopImagePlan::resume(operation, plan.request()))
+        return failed();
+    const QString key = "Conf/twoHopPendingImage/" + plan.pairId() + "/" + plan.role();
+    if (!persistPending(settings, key, operation, plan.request()))
+        return failed();
+    const auto staging = plan.m_bundle.stage(plan.pairId(), plan.requestDigest(),
+        {{"runtime-context.pending", plan.m_context}}, transport);
+    if (staging.error != ErrorCode::NoError)
+        return failed(staging.error);
+    QByteArray output;
+    const auto error = transport.runPublicCommand(
+        "sudo -n python3 -E -s " + quote(staging.workers + "/image_job.py")
+        + " --state-dir " + quote(staging.state)
+        + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64()))
+        + " --source " + quote(staging.directory + "/runtime-context.pending") + " --source-uid " + staging.uid, output);
+    if (error != ErrorCode::NoError)
+        return failed(error);
+    const auto receipt = imageReceipt(plan, output);
+    if (receipt.error != ErrorCode::NoError)
+        return receipt;
+    const auto cleaned = staging.cleanup(transport);
+    return cleaned == ErrorCode::NoError ? receipt : failed(cleaned);
+}
+
+std::optional<TwoHopImagePlan> TwoHopSshWorker::pendingImage(const QString &pairId, const QString &role,
+    SecureQSettings &settings, TwoHopOperation *operation)
+{
+    if (role != "entry" && role != "exit")
+        return std::nullopt;
+    const auto document = QJsonDocument::fromJson(
+        settings.value("Conf/twoHopPendingImage/" + pairId + "/" + role).toByteArray());
+    if (!document.isObject())
+        return std::nullopt;
+    const auto record = document.object();
+    if (record.size() != 3 || !versionOne(record) || !record.value("operation").isObject()
+        || !record.value("request").isObject())
+        return std::nullopt;
+    const auto op = TwoHopOperation::fromJson(record.value("operation").toObject());
+    if (!op || op->topology.id != pairId || record.value("request").toObject().value("role").toString() != role)
+        return std::nullopt;
+    auto plan = TwoHopImagePlan::resume(*op, record.value("request").toObject());
+    if (plan && operation)
+        *operation = *op;
+    return plan;
+}
+
+TwoHopWorkerResult TwoHopSshWorker::pollImage(const TwoHopImagePlan &plan, TwoHopSshTransport &transport)
+{
+    if (plan.m_requestBytes.isEmpty())
+        return failed();
+    const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
+    QByteArray output;
+    const auto error = transport.runPublicCommand(
+        "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/image_job.py")
+        + " --state-dir " + quote(base + "/state") + " --poll", output);
+    return error == ErrorCode::NoError ? imageReceipt(plan, output) : failed(error);
+}
+
 TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
 {
-    if (plan.m_requestBytes.isEmpty() || plan.m_modules.size() != 9 || plan.m_transfer.isEmpty())
+    if (plan.m_requestBytes.isEmpty())
         return failed();
-    QJsonObject transferManifest;
-    for (auto module = plan.m_modules.cbegin(); module != plan.m_modules.cend(); ++module)
-        transferManifest.insert(module.key(), hash(module.value()));
-    transferManifest.insert("gateway.pending", hash(plan.m_gateway));
-    transferManifest.insert("request.pending", hash(plan.m_requestBytes));
-    const auto transferProgram = QStringLiteral("exec(__import__('base64').b64decode('%1'))")
-                                     .arg(QString::fromLatin1(plan.m_transfer.toBase64()));
-    const auto transferCommand = "python3 -I -c " + quote(transferProgram)
-        + " --request-digest " + plan.requestDigest() + " --manifest-base64 "
-        + quote(QString::fromLatin1(QJsonDocument(transferManifest).toJson(QJsonDocument::Compact).toBase64()));
+    const auto staging = plan.m_bundle.stage(plan.pairId(), plan.requestDigest(),
+        {{"gateway.pending", plan.m_gateway}, {"request.pending", plan.m_requestBytes}}, transport);
+    if (staging.error != ErrorCode::NoError)
+        return failed(staging.error);
     QByteArray output;
-    auto error = transport.runPublicCommand(transferCommand, output);
-    if (error != ErrorCode::NoError)
-        return failed(error);
-    const auto staging = object(output);
-    const auto directory = staging.value("directory").toString();
-    const auto uidValue = staging.value("uid");
-    if (staging.size() != 4 || !versionOne(staging) || !uidValue.isDouble()
-        || uidValue.toDouble() < 0 || uidValue.toDouble() > std::numeric_limits<quint32>::max()
-        || uidValue.toDouble() != static_cast<quint32>(uidValue.toDouble())
-        || !staging.value("complete").isArray())
-        return failed();
-    const auto uid = QString::number(static_cast<quint32>(uidValue.toDouble()));
-    if (directory != "/tmp/amnezia-two-hop-" + uid + "-" + plan.requestDigest())
-        return failed();
-    QStringList complete;
-    for (const auto &value : staging.value("complete").toArray()) {
-        if (!value.isString() || !transferManifest.contains(value.toString()) || complete.contains(value.toString()))
-            return failed();
-        complete.append(value.toString());
-    }
-    for (auto module = plan.m_modules.cbegin(); module != plan.m_modules.cend(); ++module) {
-        if (complete.contains(module.key()))
-            continue;
-        error = transport.uploadPrivate(directory + "/" + module.key(), module.value());
-        if (error != ErrorCode::NoError)
-            return failed(error);
-    }
-    const auto program = QStringLiteral("exec(__import__('base64').b64decode('%1'))")
-                             .arg(QString::fromLatin1(plan.m_bootstrap.toBase64()));
-    error = transport.runPublicCommand(
-        "sudo -n mkdir -p /opt/amnezia && sudo -n python3 -I -c " + quote(program)
-        + " --staging " + quote(directory) + " --source-uid " + uid + " --pair-id " + quote(plan.pairId())
-        + " --manifest-base64 " + quote(QString::fromLatin1(plan.m_manifest.toBase64())), output);
-    if (error != ErrorCode::NoError)
-        return failed(error);
-    const auto installed = object(output);
-    const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
-    const QString workers = base + "/workers/" + plan.bundleDigest();
-    const QString state = base + "/state";
-    if (installed.size() != 5 || !versionOne(installed) || installed.value("pairId").toString() != plan.pairId()
-        || installed.value("bundleDigest").toString() != plan.bundleDigest()
-        || installed.value("workersDirectory").toString() != workers || installed.value("stateDirectory").toString() != state)
-        return failed();
+    auto error = ErrorCode::NoError;
     for (const auto &kind : {QStringLiteral("gateway"), QStringLiteral("request")}) {
         const auto &payload = kind == "gateway" ? plan.m_gateway : plan.m_requestBytes;
-        const auto source = directory + "/" + kind + ".pending";
-        error = complete.contains(kind + ".pending") ? ErrorCode::NoError : transport.uploadPrivate(source, payload);
-        if (error != ErrorCode::NoError)
-            return failed(error);
+        const auto source = staging.directory + "/" + kind + ".pending";
         error = transport.runPublicCommand(
-            "sudo -n python3 -E -s " + quote(workers + "/import_staged.py")
-            + " --directory " + quote(state) + " --source " + quote(source) + " --source-uid " + uid
+            "sudo -n python3 -E -s " + quote(staging.workers + "/import_staged.py")
+            + " --directory " + quote(staging.state) + " --source " + quote(source) + " --source-uid " + staging.uid
             + " --pair-id " + quote(plan.pairId()) + " --kind " + kind + " --sha256 " + hash(payload), output);
         if (error != ErrorCode::NoError)
             return failed(error);
@@ -289,13 +360,9 @@ TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, Tw
             || !receipt.value("bytes").isDouble() || receipt.value("bytes").toDouble() != payload.size())
             return failed();
     }
-    error = transport.runPublicCommand(transferCommand + " --clean-transfer", output);
+    error = staging.cleanup(transport);
     if (error != ErrorCode::NoError)
         return failed(error);
-    const auto cleaned = object(output);
-    if (cleaned.size() != 3 || !versionOne(cleaned) || cleaned.value("directory").toString() != directory
-        || !cleaned.value("cleaned").isBool() || !cleaned.value("cleaned").toBool())
-        return failed();
     return pollEntry(plan, transport);
 }
 

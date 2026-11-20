@@ -4,6 +4,9 @@
 #include <QJsonArray>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QProcess>
+#include <QStandardPaths>
+#include <functional>
 #include "secureQSettings.h"
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
 
@@ -44,15 +47,18 @@ QJsonObject runtime()
             {"entryProtocol", "amnezia-wireguard"}, {"entryPort", 51820}, {"entryTransport", "udp"}};
 }
 
+template<typename Plan>
 class Transport : public TwoHopSshTransport
 {
 public:
-    explicit Transport(const TwoHopEntryPlan &plan) : plan(plan) {}
-    const TwoHopEntryPlan &plan;
+    explicit Transport(const Plan &plan) : plan(plan) {}
+    const Plan &plan;
     QStringList commands;
     QMap<QString, QByteArray> uploads;
     QString corrupt;
     bool complete = false;
+    bool buildFailed = false;
+    std::function<void()> onCommand;
     ErrorCode uploadError = ErrorCode::NoError;
     QString directory() const { return "/tmp/amnezia-two-hop-1000-" + plan.requestDigest(); }
     QJsonArray existing;
@@ -68,6 +74,8 @@ public:
     ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
     {
         commands.append(command);
+        if (onCommand)
+            onCommand();
         QJsonObject receipt;
         if (command.contains("--clean-transfer")) {
             receipt = {{"version", 1}, {"directory", directory()}, {"cleaned", true}};
@@ -89,6 +97,14 @@ public:
                        {"sha256", digest(bytes)}, {"bytes", bytes.size()}};
             if (corrupt == "import")
                 receipt.insert("sha256", QString(64, '0'));
+        } else if (command.contains("/image_job.py")) {
+            receipt = plan.request();
+            receipt.insert("requestDigest", corrupt == "digest" ? QString(64, '0') : plan.requestDigest());
+            receipt.insert("complete", complete);
+            receipt.insert("failed", buildFailed);
+            receipt.insert("imageId", complete ? QJsonValue("sha256:" + QString(64, 'd')) : QJsonValue(QJsonValue::Null));
+            if (corrupt == "image")
+                receipt.insert("imageId", "runtime:latest");
         } else {
             const auto request = plan.request();
             receipt = {{"version", 1}, {"pairId", plan.pairId()},
@@ -111,6 +127,110 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void imageRequestDigestMatchesPythonHostCanonicalization()
+    {
+        const auto plan = TwoHopImagePlan::create(operation());
+        QVERIFY(plan);
+        auto python = QStandardPaths::findExecutable("python3");
+        if (python.isEmpty())
+            python = QStandardPaths::findExecutable("python");
+        QVERIFY(!python.isEmpty());
+        QProcess process;
+        process.start(python, {"-c",
+            "import hashlib,json,sys; value=json.load(sys.stdin); "
+            "print(hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest())"});
+        QVERIFY(process.waitForStarted(3000));
+        process.write(QJsonDocument(plan->request()).toJson(QJsonDocument::Compact));
+        process.closeWriteChannel();
+        QVERIFY(process.waitForFinished(3000));
+        QCOMPARE(process.exitCode(), 0);
+        QCOMPARE(QString::fromLatin1(process.readAllStandardOutput()).trimmed(), plan->requestDigest());
+    }
+
+    void persistsImageBeforeEffectsAndResumesOnlyBoundPolling()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        const auto op = operation();
+        const auto plan = TwoHopImagePlan::create(op);
+        QVERIFY(plan);
+        QCOMPARE(plan->role(), QString("entry"));
+        {
+            SecureQSettings settings("TwoHopWorkerTest", "images", nullptr, false);
+            Transport transport(*plan);
+            transport.onCommand = [&] {
+                const auto stored = QJsonDocument::fromJson(settings.value(
+                    "Conf/twoHopPendingImage/" + plan->pairId() + "/entry").toByteArray()).object();
+                QCOMPARE(stored.value("request").toObject(), plan->request());
+            };
+            const auto result = TwoHopSshWorker::prepareImagePersisted(op, *plan, settings, transport);
+            QCOMPARE(result.error, ErrorCode::NoError);
+            QVERIFY(!result.complete);
+            QCOMPARE(transport.uploads.size(), 10);
+            QVERIFY(transport.uploads.value(transport.directory() + "/runtime-context.pending")
+                        .startsWith(QByteArray::fromHex("1f8b")));
+            QVERIFY(!settings.backupAppConfig().contains("twoHopPendingImage"));
+        }
+        SecureQSettings settings("TwoHopWorkerTest", "images", nullptr, false);
+        TwoHopOperation recovered;
+        const auto resumed = TwoHopSshWorker::pendingImage(plan->pairId(), "entry", settings, &recovered);
+        QVERIFY(resumed);
+        QCOMPARE(recovered.toJson(), op.toJson());
+        Transport polling(*resumed);
+        polling.complete = true;
+        const auto result = TwoHopSshWorker::pollImage(*resumed, polling);
+        QCOMPARE(result.error, ErrorCode::NoError);
+        QVERIFY(result.complete);
+        QCOMPARE(result.receipt.value("imageId").toString(), "sha256:" + QString(64, 'd'));
+        QCOMPARE(polling.commands.size(), 1);
+        QVERIFY(polling.uploads.isEmpty());
+        QVERIFY(TwoHopSshWorker::prepareImagePersisted(op, *resumed, settings, polling).error != ErrorCode::NoError);
+
+        auto changed = op;
+        changed.revision++;
+        const auto next = TwoHopImagePlan::create(changed);
+        QVERIFY(next);
+        Transport denied(*next);
+        QVERIFY(TwoHopSshWorker::prepareImagePersisted(changed, *next, settings, denied).error != ErrorCode::NoError);
+        QVERIFY(denied.commands.isEmpty());
+    }
+
+    void imagePlanBindsRoleTopologyBundleAndFailedResults()
+    {
+        auto op = operation();
+        const auto plan = TwoHopImagePlan::create(op);
+        QVERIFY(plan);
+        auto oldRequest = plan->request();
+        oldRequest.insert("workerBundle", QString(64, 'c'));
+        const auto old = TwoHopImagePlan::resume(op, oldRequest);
+        QVERIFY(old);
+        Transport polling(*old);
+        polling.complete = true;
+        QCOMPARE(TwoHopSshWorker::pollImage(*old, polling).error, ErrorCode::NoError);
+        QVERIFY(polling.commands.first().contains(QString(64, 'c')));
+        polling.corrupt = "image";
+        QVERIFY(TwoHopSshWorker::pollImage(*old, polling).error != ErrorCode::NoError);
+        polling.corrupt = "digest";
+        QVERIFY(TwoHopSshWorker::pollImage(*old, polling).error != ErrorCode::NoError);
+        polling.corrupt.clear();
+        polling.complete = false;
+        polling.buildFailed = true;
+        const auto failed = TwoHopSshWorker::pollImage(*old, polling);
+        QVERIFY(failed.error != ErrorCode::NoError);
+        QVERIFY(!failed.complete);
+        QVERIFY(failed.receipt.value("failed").toBool());
+        op.topology.exitServerId = "another-exit";
+        QVERIFY(!TwoHopImagePlan::resume(op, oldRequest));
+        op = operation();
+        oldRequest.insert("role", "exit");
+        QVERIFY(!TwoHopImagePlan::resume(op, oldRequest));
+        op.step = TwoHopOperation::Step::PrepareExit;
+        const auto exit = TwoHopImagePlan::create(op);
+        QVERIFY(exit);
+        QCOMPARE(exit->role(), QString("exit"));
+    }
+
     void persistsPublicPendingBeforeEffectsAndRecoversAfterRestart()
     {
         QTemporaryDir directory;

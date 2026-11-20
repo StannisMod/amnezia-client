@@ -25,7 +25,7 @@ change its existing installation eligibility.
   The Alpine 3.19 AWG base has no `wireguard-go` package; the userspace fallback
   is built from the already pinned Go dependency instead. Linux app/service
   packaging and all 35 CTest suites passed.
-  Application-side remote image jobs and image/volume provisioning are not wired yet.
+  Image/volume provisioning is not wired into an installation controller yet.
 - `image_job.py`: pending-before-build source publication, bounded archive
   validation, detached execution, exact receipts and failure/retry. An owned
   host-wide BuildKit is limited to 2 CPU/4 GiB and one concurrent build vertex;
@@ -36,6 +36,16 @@ change its existing installation eligibility.
   byte formatting. The final role/topology-bound request regression also passed.
   Parent-death acceptance and application-side image-job orchestration are still
   outstanding.
+- `TwoHopWorkerBundle` and `TwoHopImagePlan`: shared application-side worker
+  staging/bootstrap and persisted role/topology/source-bound image requests are
+  implemented with separate recovery/polling APIs. Unknown, failed or unpinned
+  image receipts fail closed; no operation acknowledgement or activation is
+  implicit. The shared staging refactor and new Qt tests passed a fresh full
+  Linux app/service build and all 35 CTest suites. The Qt→Python request-digest
+  contract test also passed an explicit named invocation after fixing stale
+  AUTOMOC inputs in the local build runner. Python discovery passed 75 tests;
+  real SFTP/bootstrap/staging regression also passed.
+  This API is not connected to an installer/controller or GUI.
 
 - `bootstrap_workers.py`: trusted self-contained bootstrap verifies all nine
   staged modules before root publication. Immutable manifest-addressed bundles

@@ -84,3 +84,18 @@ class StageTransferTest(unittest.TestCase):
         first = self.stage()["directory"]
         second = reconcile("b" * 64, self.manifest, root=self.root)["directory"]
         self.assertNotEqual(first, second)
+
+    def test_image_payload_uses_same_verified_worker_staging(self):
+        del self.manifest["gateway.pending"]
+        del self.manifest["request.pending"]
+        first = self.stage()
+        self.write(first["directory"], "runtime-context.pending")
+        self.assertEqual(self.stage()["complete"], ["runtime-context.pending"])
+        self.assertTrue(self.stage(clean=True)["cleaned"])
+
+    def test_partial_payload_schema_is_rejected_before_directory_creation(self):
+        del self.manifest["runtime-context.pending"]
+        del self.manifest["request.pending"]
+        with self.assertRaises(ValueError):
+            self.stage()
+        self.assertEqual(list(self.root.iterdir()), [])

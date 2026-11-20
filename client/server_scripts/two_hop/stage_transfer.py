@@ -13,7 +13,7 @@ import stat
 FILES = {
     "client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
     "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py",
-    "gateway.pending", "request.pending", "image_job.py",
+    "gateway.pending", "request.pending", "runtime-context.pending", "image_job.py",
 }
 LIMIT = 2 * 1024 * 1024
 
@@ -33,7 +33,10 @@ def pairs(items):
 
 def reconcile(digest, manifest, clean=False, root=Path("/tmp")):
     require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest))
-    require(isinstance(manifest, dict) and set(manifest) == FILES)
+    payloads = {"gateway.pending", "request.pending", "runtime-context.pending"}
+    require(isinstance(manifest, dict) and FILES - payloads <= set(manifest) <= FILES
+            and (set(manifest) & payloads) in (
+                {"gateway.pending", "request.pending"}, {"runtime-context.pending"}, payloads))
     require(all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
                 for value in manifest.values()))
     require(root.is_absolute() and root == root.resolve())
@@ -57,7 +60,7 @@ def reconcile(digest, manifest, clean=False, root=Path("/tmp")):
         require(info.st_uid == os.geteuid() and info.st_mode & 0o077 == 0)
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         names = os.listdir(fd)
-        require(set(names) <= FILES)
+        require(set(names) <= set(manifest))
         complete, discard = [], []
         # Validate every object before deleting anything. Never follow symlinks,
         # read special files, or unlink outside this request's private directory.

@@ -32,6 +32,7 @@ set(HEADERS ${HEADERS}
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/usersController.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/installController.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopSshWorker.h
+    ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopWorkerBundle.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/exportController.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/serverMigrationController.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/connectionUpdatesController.h
@@ -129,6 +130,7 @@ set(SOURCES ${SOURCES}
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/usersController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/installController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopSshWorker.cpp
+    ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopWorkerBundle.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/exportController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/serverMigrationController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/connectionUpdatesController.cpp

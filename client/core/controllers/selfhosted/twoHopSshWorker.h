@@ -8,6 +8,7 @@
 #include "core/models/selfhosted/twoHopConfig.h"
 #include "core/utils/commonStructs.h"
 #include "core/utils/errorCodes.h"
+#include "twoHopWorkerBundle.h"
 
 class SshSession;
 class SecureQSettings;
@@ -68,10 +69,7 @@ private:
     QJsonObject m_request;
     QByteArray m_gateway;
     QByteArray m_requestBytes;
-    QByteArray m_manifest;
-    QByteArray m_bootstrap;
-    QByteArray m_transfer;
-    QMap<QString, QByteArray> m_modules;
+    TwoHopWorkerBundle m_bundle;
     QString m_bundleDigest;
 };
 
@@ -79,6 +77,24 @@ struct TwoHopWorkerResult {
     ErrorCode error = ErrorCode::InternalError;
     bool complete = false;
     QJsonObject receipt;
+};
+
+class TwoHopImagePlan
+{
+public:
+    static std::optional<TwoHopImagePlan> create(const TwoHopOperation &operation);
+    static std::optional<TwoHopImagePlan> resume(const TwoHopOperation &operation, const QJsonObject &request);
+    QJsonObject request() const { return m_request; }
+    QString requestDigest() const;
+    QString pairId() const { return m_request.value("pairId").toString(); }
+    QString role() const { return m_request.value("role").toString(); }
+    QString bundleDigest() const { return m_request.value("workerBundle").toString(); }
+private:
+    friend class TwoHopSshWorker;
+    TwoHopWorkerBundle m_bundle;
+    QByteArray m_context;
+    QJsonObject m_request;
+    QByteArray m_requestBytes;
 };
 
 class TwoHopSshWorker
@@ -94,6 +110,11 @@ public:
     static std::optional<TwoHopEntryPlan> pendingEntry(const QString &pairId,
         SecureQSettings &settings, TwoHopOperation *operation = nullptr);
     static TwoHopWorkerResult pollEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
+    static TwoHopWorkerResult prepareImagePersisted(const TwoHopOperation &operation,
+        const TwoHopImagePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static std::optional<TwoHopImagePlan> pendingImage(const QString &pairId, const QString &role,
+        SecureQSettings &settings, TwoHopOperation *operation = nullptr);
+    static TwoHopWorkerResult pollImage(const TwoHopImagePlan &plan, TwoHopSshTransport &transport);
 };
 }
 #endif
