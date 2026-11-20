@@ -381,6 +381,47 @@ private slots:
             initialized.receipt, activationTransport, privateOutput) != ErrorCode::NoError);
         QCOMPARE(activationTransport.commands.size(), commandsBefore);
         QVERIFY(!activate.canIssueProfiles());
+        const QJsonObject activationReview {
+            {"hostName", "entry.test"}, {"userName", "root"}, {"port", 22}, {"address", "192.0.2.2"},
+            {"fingerprint", "SHA256:" + QString::fromLatin1(
+                QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals))}, {"algorithm", "ssh-ed25519"}
+        };
+        auto activationExitReview = activationReview;
+        activationExitReview.insert("address", "192.0.2.100");
+        QJsonArray activationHistory;
+        int activationRevision = 0;
+        for (const auto &step : {"preflight", "prepare-exit", "prepare-entry", "verify"})
+            activationHistory.append(QJsonObject {{"step", step}, {"revision", QString::number(++activationRevision)},
+                {"requestDigest", QString(64, 'a')}, {"receiptDigest", QString(64, 'b')}});
+        const QJsonObject activationJournalRecord {
+            {"version", 1}, {"operation", activate.toJson()}, {"entryReview", activationReview},
+            {"exitReview", activationExitReview}, {"history", activationHistory}
+        };
+        auto activationJournal = TwoHopDeploymentJournal::fromJson(activationJournalRecord);
+        QVERIFY(activationJournal);
+        settings.setValue("Conf/twoHopDeployment/" + activate.topology.id,
+            QJsonDocument(activationJournalRecord).toJson(QJsonDocument::Compact));
+        settings.setValue("Conf/twoHopEntryPreparation/" + activate.topology.id,
+            QJsonDocument(QJsonObject {{"operation", op.toJson()}, {"material", initialized.receipt},
+                {"image", built.receipt}, {"service", installed.receipt}}).toJson(QJsonDocument::Compact));
+        QVERIFY(settings.sync());
+        activationTransport.corrupt.clear();
+        const auto saveFailure = TwoHopDeploymentCoordinator::activateAndSaveDevice(
+            *activationJournal, settings, activationTransport, [](const QByteArray &) { return ErrorCode::SshInternalError; });
+        QVERIFY(saveFailure.error != ErrorCode::NoError);
+        QCOMPARE(activationJournal->operation().step, TwoHopOperation::Step::Activate);
+        QVERIFY(activationJournal->operation().pending);
+        QByteArray savedPrivate;
+        const auto savedDevice = TwoHopDeploymentCoordinator::activateAndSaveDevice(
+            *activationJournal, settings, activationTransport, [&](const QByteArray &bytes) {
+                savedPrivate = bytes;
+                return ErrorCode::NoError;
+            });
+        QCOMPARE(savedDevice.error, ErrorCode::NoError);
+        QVERIFY(savedDevice.complete);
+        QCOMPARE(savedPrivate, activationTransport.privatePayload);
+        QCOMPARE(activationJournal->operation().step, TwoHopOperation::Step::Complete);
+        QVERIFY(!QJsonDocument(activationJournal->toJson()).toJson().contains("SYNTHETIC-DEVICE-PRIVATE-KEY"));
         auto removing = activate;
         removing.pending = false;
         removing.step = TwoHopOperation::Step::Complete;

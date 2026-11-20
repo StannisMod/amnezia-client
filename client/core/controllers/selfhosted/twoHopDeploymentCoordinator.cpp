@@ -5,6 +5,54 @@
 #include "secureQSettings.h"
 
 namespace amnezia {
+TwoHopWorkerResult TwoHopDeploymentCoordinator::activateAndSaveDevice(TwoHopDeploymentJournal &journal,
+    SecureQSettings &settings, TwoHopSshTransport &entry,
+    const std::function<ErrorCode(const QByteArray &)> &savePrivate)
+{
+    const auto failed = [] { return TwoHopWorkerResult {ErrorCode::SshInternalError, false, {}}; };
+    auto operation = journal.operation();
+    if (!savePrivate || operation.step != TwoHopOperation::Step::Activate)
+        return failed();
+    const auto prepared = TwoHopSshWorker::pendingEntry(operation.topology.id, settings);
+    if (!prepared)
+        return failed();
+    auto next = operation;
+    if (!next.pending && !next.begin())
+        return failed();
+    const auto activation = TwoHopEntryActivationPlan::create(next, *prepared);
+    const auto receipts = QJsonDocument::fromJson(settings.value(
+        "Conf/twoHopEntryPreparation/" + operation.topology.id).toByteArray()).object();
+    auto prepareOperation = next;
+    prepareOperation.step = TwoHopOperation::Step::PrepareEntry;
+    prepareOperation.revision -= 2;
+    if (!activation || receipts.size() != 4
+        || receipts.value("operation").toObject() != prepareOperation.toJson())
+        return failed();
+    if (!operation.pending && !journal.begin(settings))
+        return failed();
+    operation = journal.operation();
+    const auto activated = TwoHopSshWorker::activateEntryPersisted(operation, *activation, settings, entry);
+    if (activated.error != ErrorCode::NoError || !activated.complete)
+        return activated;
+    QByteArray snapshot;
+    auto error = TwoHopSshWorker::fetchDeviceProfile(operation, *activation, activated.receipt,
+        receipts.value("material").toObject(), entry, snapshot);
+    if (error != ErrorCode::NoError)
+        return {error, false, {}};
+    error = savePrivate(snapshot);
+    if (error != ErrorCode::NoError)
+        return {error, false, {}}; // do not remove the recoverable remote snapshot
+    error = TwoHopSshWorker::cleanDeviceProfile(operation, *activation, activated.receipt,
+        receipts.value("material").toObject(), snapshot, entry);
+    if (error != ErrorCode::NoError)
+        return {error, false, {}};
+    const auto digest = QString::fromLatin1(QCryptographicHash::hash(
+        QJsonDocument(activated.receipt).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+    if (!journal.acknowledge(operation, activation->requestDigest(), digest, settings))
+        return failed();
+    return activated;
+}
+
 TwoHopWorkerResult TwoHopDeploymentCoordinator::verifyClosed(TwoHopDeploymentJournal &journal,
     SecureQSettings &settings, TwoHopSshTransport &entry)
 {

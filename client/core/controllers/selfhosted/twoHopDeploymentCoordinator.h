@@ -3,11 +3,17 @@
 
 #include "twoHopDeploymentJournal.h"
 #include "twoHopSshWorker.h"
+#include <functional>
 
 namespace amnezia {
 class TwoHopDeploymentCoordinator
 {
 public:
+    // Sink must durably/idempotently save private profile data, without logging.
+    // Completion is installation bookkeeping, never VPN Connected authority.
+    static TwoHopWorkerResult activateAndSaveDevice(TwoHopDeploymentJournal &journal,
+        SecureQSettings &settings, TwoHopSshTransport &entry,
+        const std::function<ErrorCode(const QByteArray &)> &savePrivate);
     static TwoHopWorkerResult verifyClosed(TwoHopDeploymentJournal &journal,
         SecureQSettings &settings, TwoHopSshTransport &entry);
     // Reconciles image -> identity -> material -> persistent exit service.

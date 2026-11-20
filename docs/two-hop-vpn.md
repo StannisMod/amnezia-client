@@ -13,6 +13,12 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Activation/private-save coordination (full Linux build/35 CTest passed): exact saved entry
+  preparation binds activation and private fetch. Caller-provided idempotent
+  durable private sink must succeed before snapshot cleanup and final journal
+  acknowledgement. Sink failure leaves pending activation and remote snapshot
+  available for retry. Production profile repository/UI sink remains unwired.
+
 - Current closed-path verification (Python138, Linux35/35 and installed pair
   passed): entry service --verify-closed checks fresh authenticated gateway
   health/listener/namespace under the service lock, requires running closed
