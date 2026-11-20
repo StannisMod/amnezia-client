@@ -13,6 +13,18 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- `exit_protocol_data.py`: container-side private
+  WireGuard/AWG data generation with separate server/service-client keypairs,
+  PSK, single-peer exit configuration and validated native client profile.
+  The runtime fixture now consumes this renderer for WG/AWG2 instead of its
+  own equivalent configuration. Python discovery passed 86 tests; production
+  runtime rebuild and all five synthetic-ingress exit regressions passed.
+  All five real WireGuard-ingress regressions also passed, with authenticated
+  first-leg handshakes. The full Linux app/service build with the updated embedded
+  source archive and all 35 CTest suites passed.
+  It does not persist/issue profiles, transfer secrets or start a listener;
+  durable data jobs and OpenVPN/proxy generation are not implemented.
+
 - Runtime acceptance now has an optional real WireGuard device-to-entry leg
   (`scripts/local-tests/two-hop-real-entry.sh`) instead of synthetic ingress.
   It passed with AWG2, WireGuard, OpenVPN, Xray and Shadowsocks exit legs,

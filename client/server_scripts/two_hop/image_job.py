@@ -60,7 +60,8 @@ def validate_context(raw):
                                 r"/[a-zA-Z0-9_]+\.go", name) \
                 or name in {"two_hop/" + file for file in (
                     "client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
-                    "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py")}
+                    "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py",
+                    "exit_protocol_data.py")}
             require(allowed and item.isfile() and name not in names and 0 <= item.size <= LIMIT,
                     "unsafe_image_context_member")
             require(not name.endswith("_test.go"), "unexpected_image_test_source")
