@@ -5,6 +5,7 @@
         <file>migration/relay.py</file>
         <file>two_hop/client_config.py</file>
         <file>two_hop/bootstrap_workers.py</file>
+        <file>two_hop/stage_transfer.py</file>
         <file>two_hop/network_policy.py</file>
         <file>two_hop/health.py</file>
         <file>two_hop/gateway_runtime.py</file>

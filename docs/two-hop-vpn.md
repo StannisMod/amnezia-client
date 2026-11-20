@@ -33,9 +33,17 @@ change its existing installation eligibility.
   `pendingEntry` restores polling, including the selected older worker bundle.
   The record contains no gateway/SSH secrets and is excluded from app backups.
   This is not a full lifecycle journal: transition/cleanup reconciliation and
-  recovery of interrupted pre-bootstrap staging remain unfinished. Follow-up
+  recovery across worker-version changes remain unfinished. Follow-up
   Linux app/service build and all 35 CTest suites passed for this addition,
   including pending-record restart recovery and conflict/corruption rejection.
+- `stage_transfer.py`: trusted inline code locates the same UID/request-digest
+  private transfer directory after a lost SSH reply, verifies exact file hashes
+  and reuses completed files. Interrupted regular files are removed only after
+  all directory entries pass owner/mode/type/single-link checks; unexpected files
+  and links fail closed. No root-installed files are touched. Six unit tests and
+  real SFTP partial-transfer/retry/bootstrap/cleanup acceptance passed. The
+  application integration and retry receipts passed the full Linux app/service
+  build and all 35 CTest suites.
 
 - `SshSession::uploadPrivateFileToHost` / `privateSftpUpload.*`: private SFTP
   staging over the existing authenticated SSH connection. Exclusive creation,

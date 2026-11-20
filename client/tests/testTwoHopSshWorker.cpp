@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QCryptographicHash>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QTemporaryDir>
 #include "secureQSettings.h"
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
@@ -52,6 +53,8 @@ public:
     QString corrupt;
     bool complete = false;
     ErrorCode uploadError = ErrorCode::NoError;
+    QString directory() const { return "/tmp/amnezia-two-hop-1000-" + plan.requestDigest(); }
+    QJsonArray existing;
 
     ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) override
     {
@@ -65,8 +68,10 @@ public:
     {
         commands.append(command);
         QJsonObject receipt;
-        if (command.contains("mkdtemp")) {
-            receipt = {{"directory", "/tmp/amnezia-two-hop-fixture001"}, {"uid", 1000}};
+        if (command.contains("--clean-transfer")) {
+            receipt = {{"version", 1}, {"directory", directory()}, {"cleaned", true}};
+        } else if (command.contains("--request-digest")) {
+            receipt = {{"version", 1}, {"directory", directory()}, {"uid", 1000}, {"complete", existing}};
             if (corrupt == "path")
                 receipt.insert("directory", "/tmp/unsafe';echo injected");
         } else if (command.contains("--manifest-base64")) {
@@ -78,13 +83,11 @@ public:
                 receipt.insert("bundleDigest", QString(64, '0'));
         } else if (command.contains("import_staged.py")) {
             const QString kind = command.contains("--kind gateway") ? "gateway" : "request";
-            const auto bytes = uploads.value("/tmp/amnezia-two-hop-fixture001/" + kind + ".pending");
+            const auto bytes = uploads.value(directory() + "/" + kind + ".pending");
             receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"kind", kind},
                        {"sha256", digest(bytes)}, {"bytes", bytes.size()}};
             if (corrupt == "import")
                 receipt.insert("sha256", QString(64, '0'));
-        } else if (command.contains("--cleanup-staging")) {
-            receipt = {{"version", 1}, {"directory", "/tmp/amnezia-two-hop-fixture001"}, {"cleaned", true}};
         } else {
             const auto request = plan.request();
             receipt = {{"version", 1}, {"pairId", plan.pairId()},
@@ -163,6 +166,27 @@ private slots:
         QCOMPARE(plan->request().value("revision").toString(), QString("3"));
     }
 
+    void resumesVerifiedModuleUploadsAndRejectsUnknownReceiptFiles()
+    {
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        Transport previous(*plan);
+        QCOMPARE(TwoHopSshWorker::prepareEntry(*plan, previous).error, ErrorCode::NoError);
+        Transport retry(*plan);
+        for (auto file = previous.uploads.cbegin(); file != previous.uploads.cend(); ++file) {
+            if (file.key().endsWith(".py"))
+                retry.existing.append(file.key().section('/', -1));
+        }
+        QCOMPARE(retry.existing.size(), 8);
+        QCOMPARE(TwoHopSshWorker::prepareEntry(*plan, retry).error, ErrorCode::NoError);
+        QCOMPARE(retry.uploads.size(), 2);
+        QVERIFY(retry.commands.first().contains(plan->requestDigest()));
+        Transport unsafe(*plan);
+        unsafe.existing.append("foreign");
+        QVERIFY(TwoHopSshWorker::prepareEntry(*plan, unsafe).error != ErrorCode::NoError);
+        QVERIFY(unsafe.uploads.isEmpty());
+    }
+
     void rejectsNonpendingWrongStepPairProtocolOrUnpinnedImage()
     {
         auto op = operation();
@@ -195,7 +219,7 @@ private slots:
         QCOMPARE(result.error, ErrorCode::NoError);
         QVERIFY(!result.complete);
         QCOMPARE(transport.uploads.size(), 10);
-        QVERIFY(transport.uploads.value("/tmp/amnezia-two-hop-fixture001/gateway.pending").contains("SYNTHETIC-ADMIN-KEY"));
+        QVERIFY(transport.uploads.value(transport.directory() + "/gateway.pending").contains("SYNTHETIC-ADMIN-KEY"));
         for (const auto &command : transport.commands) {
             QVERIFY(!command.contains("SYNTHETIC-PRIVATE-PAYLOAD"));
             QVERIFY(!command.contains("SYNTHETIC-ADMIN-KEY"));

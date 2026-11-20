@@ -70,6 +70,7 @@ private:
     QByteArray m_requestBytes;
     QByteArray m_manifest;
     QByteArray m_bootstrap;
+    QByteArray m_transfer;
     QMap<QString, QByteArray> m_modules;
     QString m_bundleDigest;
 };

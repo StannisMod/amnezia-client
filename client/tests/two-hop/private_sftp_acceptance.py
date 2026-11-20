@@ -95,14 +95,30 @@ def main():
             staged_config = private / "gateway.pending"
             gateway_payload = json.dumps(config(), sort_keys=True).encode()
             assert upload(staged_config, payload=gateway_payload).returncode == 0
-            module_staging = root / "worker-staging"
-            module_staging.mkdir(mode=0o700)
             manifest = {}
             scripts = Path("/src/client/server_scripts/two_hop")
             for name in MODULES:
-                raw = (scripts / name).read_bytes()
-                assert upload(module_staging / name, payload=raw).returncode == 0
-                manifest[name] = hashlib.sha256(raw).hexdigest()
+                manifest[name] = hashlib.sha256((scripts / name).read_bytes()).hexdigest()
+            transfer_manifest = {**manifest, "gateway.pending": hashlib.sha256(gateway_payload).hexdigest(),
+                                 "request.pending": hashlib.sha256(b"{}").hexdigest()}
+            transfer_code = base64.b64encode((scripts / "stage_transfer.py").read_bytes()).decode()
+            transfer = ["python3", "-I", "-c", f"exec(__import__('base64').b64decode('{transfer_code}'))",
+                        "--request-digest", "c" * 64, "--manifest-base64",
+                        base64.b64encode(json.dumps(transfer_manifest).encode()).decode()]
+            def recover(clean=False):
+                result = subprocess.run(transfer + (["--clean-transfer"] if clean else []),
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+                assert result.returncode == 0, "private transfer recovery failed"
+                return json.loads(result.stdout)
+            module_staging = Path(recover()["directory"])
+            assert upload(module_staging / "health.py", payload=(scripts / "health.py").read_bytes()).returncode == 0
+            assert upload(module_staging / "gateway.pending", payload=b"interrupted").returncode == 0
+            recovered = recover()
+            assert recovered["complete"] == ["health.py"]
+            assert not (module_staging / "gateway.pending").exists()
+            for name in MODULES:
+                if name not in recovered["complete"]:
+                    assert upload(module_staging / name, payload=(scripts / name).read_bytes()).returncode == 0
             raw_manifest = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
             Path("/opt/amnezia").mkdir(mode=0o755, parents=True, exist_ok=True)
             bootstrap_code = base64.b64encode((scripts / "bootstrap_workers.py").read_bytes()).decode()
@@ -127,6 +143,8 @@ def main():
             assert retry.returncode == 0 and retry.stdout == receipt.stdout
             assert (state / "gateway.json").read_bytes() == gateway_payload
             assert (state / "gateway.json").stat().st_mode & 0o777 == 0o600
+            assert recover(clean=True)["cleaned"] is True
+            assert not module_staging.exists() and (state / "gateway.json").read_bytes() == gateway_payload
             start(2223, "/bin/sleep 60")
             began = time.monotonic()
             stalled = upload(private / "stalled", port=2223, timeout=40)
@@ -153,7 +171,8 @@ def main():
             assert denied.returncode == 21 and not (private / "wrong-host").exists()
             print("PASS: real SSH/SFTP private uploads, same-session reuse, 0600, no overwrite/symlink,"
                   " private paths, size bound, immutable worker bootstrap, atomic host import"
-                  " pinned-session upload/host-key checks and stalled SFTP/SSH-command deadlines")
+                  " resumable private staging, pinned-session upload/host-key checks"
+                  " and stalled SFTP/SSH-command deadlines")
         finally:
             for child in children:
                 child.terminate()

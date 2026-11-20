@@ -3,6 +3,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QRegularExpression>
 #include <limits>
 #include "core/utils/selfhosted/sshSession.h"
@@ -165,6 +166,12 @@ std::optional<TwoHopEntryPlan> TwoHopEntryPlan::create(const TwoHopOperation &op
     plan.m_bootstrap = bootstrap.readAll();
     if (plan.m_bootstrap.isEmpty() || plan.m_bootstrap.size() > 65536)
         return std::nullopt;
+    QFile transfer(":/server_scripts/two_hop/stage_transfer.py");
+    if (!transfer.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    plan.m_transfer = transfer.readAll();
+    if (plan.m_transfer.isEmpty() || plan.m_transfer.size() > 65536)
+        return std::nullopt;
     plan.m_manifest = QJsonDocument(manifest).toJson(QJsonDocument::Compact);
     plan.m_bundleDigest = hash(plan.m_manifest);
     plan.m_gateway = QJsonDocument(gateway).toJson(QJsonDocument::Compact);
@@ -208,23 +215,42 @@ QString TwoHopEntryPlan::requestDigest() const
 
 TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
 {
-    if (plan.m_requestBytes.isEmpty() || plan.m_modules.size() != 8)
+    if (plan.m_requestBytes.isEmpty() || plan.m_modules.size() != 8 || plan.m_transfer.isEmpty())
         return failed();
+    QJsonObject transferManifest;
+    for (auto module = plan.m_modules.cbegin(); module != plan.m_modules.cend(); ++module)
+        transferManifest.insert(module.key(), hash(module.value()));
+    transferManifest.insert("gateway.pending", hash(plan.m_gateway));
+    transferManifest.insert("request.pending", hash(plan.m_requestBytes));
+    const auto transferProgram = QStringLiteral("exec(__import__('base64').b64decode('%1'))")
+                                     .arg(QString::fromLatin1(plan.m_transfer.toBase64()));
+    const auto transferCommand = "python3 -I -c " + quote(transferProgram)
+        + " --request-digest " + plan.requestDigest() + " --manifest-base64 "
+        + quote(QString::fromLatin1(QJsonDocument(transferManifest).toJson(QJsonDocument::Compact).toBase64()));
     QByteArray output;
-    auto error = transport.runPublicCommand(QStringLiteral(
-        "python3 -I -c 'import tempfile,os,json; print(json.dumps({\"directory\":tempfile.mkdtemp(prefix=\"amnezia-two-hop-\",dir=\"/tmp\"),\"uid\":os.geteuid()}))'"), output);
+    auto error = transport.runPublicCommand(transferCommand, output);
     if (error != ErrorCode::NoError)
         return failed(error);
     const auto staging = object(output);
     const auto directory = staging.value("directory").toString();
     const auto uidValue = staging.value("uid");
-    static const QRegularExpression temporary(QStringLiteral("\\A/tmp/amnezia-two-hop-[a-zA-Z0-9_-]{6,64}\\z"));
-    if (staging.size() != 2 || !temporary.match(directory).hasMatch() || !uidValue.isDouble()
+    if (staging.size() != 4 || !versionOne(staging) || !uidValue.isDouble()
         || uidValue.toDouble() < 0 || uidValue.toDouble() > std::numeric_limits<quint32>::max()
-        || uidValue.toDouble() != static_cast<quint32>(uidValue.toDouble()))
+        || uidValue.toDouble() != static_cast<quint32>(uidValue.toDouble())
+        || !staging.value("complete").isArray())
         return failed();
     const auto uid = QString::number(static_cast<quint32>(uidValue.toDouble()));
+    if (directory != "/tmp/amnezia-two-hop-" + uid + "-" + plan.requestDigest())
+        return failed();
+    QStringList complete;
+    for (const auto &value : staging.value("complete").toArray()) {
+        if (!value.isString() || !transferManifest.contains(value.toString()) || complete.contains(value.toString()))
+            return failed();
+        complete.append(value.toString());
+    }
     for (auto module = plan.m_modules.cbegin(); module != plan.m_modules.cend(); ++module) {
+        if (complete.contains(module.key()))
+            continue;
         error = transport.uploadPrivate(directory + "/" + module.key(), module.value());
         if (error != ErrorCode::NoError)
             return failed(error);
@@ -248,7 +274,7 @@ TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, Tw
     for (const auto &kind : {QStringLiteral("gateway"), QStringLiteral("request")}) {
         const auto &payload = kind == "gateway" ? plan.m_gateway : plan.m_requestBytes;
         const auto source = directory + "/" + kind + ".pending";
-        error = transport.uploadPrivate(source, payload);
+        error = complete.contains(kind + ".pending") ? ErrorCode::NoError : transport.uploadPrivate(source, payload);
         if (error != ErrorCode::NoError)
             return failed(error);
         error = transport.runPublicCommand(
@@ -263,22 +289,7 @@ TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, Tw
             || !receipt.value("bytes").isDouble() || receipt.value("bytes").toDouble() != payload.size())
             return failed();
     }
-    // Delete only this transfer's known files, never a recursive/broad path.
-    // The canonical private /tmp directory was created by this SSH user.
-    const auto cleanup = QStringLiteral(
-        "import os,sys,stat,json\n"
-        "p=sys.argv[2];u=int(sys.argv[3]);f=os.open(p,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)\n"
-        "s=os.fstat(f);assert s.st_uid==u and s.st_mode&0o077==0\n"
-        "allowed={'client_config.py','network_policy.py','health.py','gateway_runtime.py','host_runtime.py','host_job.py','import_staged.py','exit_proxy_config.py','gateway.pending','request.pending'}\n"
-        "names=os.listdir(f);assert set(names)<=allowed\n"
-        "for n in names:\n"
-        " s=os.stat(n,dir_fd=f,follow_symlinks=False);assert s.st_uid==u and stat.S_ISREG(s.st_mode)\n"
-        "for n in names:os.unlink(n,dir_fd=f)\n"
-        "os.close(f);os.rmdir(p);print(json.dumps({'version':1,'directory':p,'cleaned':True}))\n");
-    const auto cleanupProgram = QStringLiteral("exec(__import__('base64').b64decode('%1'))")
-                                    .arg(QString::fromLatin1(cleanup.toUtf8().toBase64()));
-    error = transport.runPublicCommand("python3 -I -c " + quote(cleanupProgram)
-                                      + " --cleanup-staging " + quote(directory) + " " + uid, output);
+    error = transport.runPublicCommand(transferCommand + " --clean-transfer", output);
     if (error != ErrorCode::NoError)
         return failed(error);
     const auto cleaned = object(output);
