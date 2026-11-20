@@ -383,6 +383,21 @@ class EntryServiceJob(ExitServiceJob):
             return None
         return self.validate_activation(request, private_record(path))
 
+    def verify_closed(self, request, action):
+        require(isinstance(action, dict) and action.get("step") == "verify"
+                and revision(action.get("revision")), "invalid_entry_service_verification")
+        activation = {**action, "step": "activate", "revision": str(int(action["revision"]) + 1)}
+        self.validate_activation(request, activation)
+        fd = locked(self.service_path("-job.lock"))
+        try:
+            require(self.stored(request)["complete"] and self.control(request)["running"]
+                    and self.activation(request) is None, "entry_service_not_prepared_closed")
+            complete = self.runtime(request).activation_ready(False)
+            return {**{key: action[key] for key in ("version", "pairId", "operationId", "revision", "step")},
+                    "requestDigest": hashlib.sha256(canonical(action)).hexdigest(), "complete": complete}
+        finally:
+            os.close(fd)
+
     def activate(self, request, action):
         self.validate_activation(request, action)
         fd = locked(self.service_path("-job.lock"))
@@ -449,17 +464,18 @@ def main():
     parser.add_argument("--uid", type=int)
     parser.add_argument("--sha256")
     mode = parser.add_mutually_exclusive_group(required=True)
-    for name in ("install", "poll", "serve", "stop", "activate", "export-device", "clean-device-export"):
+    for name in ("install", "poll", "serve", "stop", "verify-closed", "activate", "export-device", "clean-device-export"):
         mode.add_argument("--" + name, action="store_true")
     args = parser.parse_args()
     require(os.geteuid() == 0, "exit_service_requires_root")
     role = "entry" if args.entry else "exit"
     validator = validate_entry if args.entry else validate
     require(not args.activate or args.entry, "exit_service_cannot_activate_entry")
+    require(not args.verify_closed or args.entry, "exit_service_cannot_verify_entry")
     export = args.export_device or args.clean_device_export
     require(not export or args.entry, "exit_service_cannot_export_entry_device")
     require(export or (args.uid is None and args.sha256 is None), "unexpected_device_export_arguments")
-    if args.serve or args.stop or args.activate:
+    if args.serve or args.stop or args.activate or args.verify_closed:
         request = private_record(args.state_dir / (role + "-service.json"))
     else:
         require(isinstance(args.request_base64, str) and len(args.request_base64) <= 49152,
@@ -486,11 +502,12 @@ def main():
         require((args.sha256 is not None) == args.clean_device_export, "invalid_device_export_cleanup_arguments")
         receipt = (job.clean_device_export(request, args.uid, args.sha256)
                    if args.clean_device_export else job.export_device(request, args.uid))
-    elif args.stop or args.activate:
+    elif args.stop or args.activate or args.verify_closed:
         require(isinstance(args.request_base64, str) and len(args.request_base64) <= 8192,
                 "invalid_exit_service_stop_arguments")
         removal = json.loads(base64.b64decode(args.request_base64, validate=True), object_pairs_hook=object_pairs)
-        receipt = job.activate(request, removal) if args.activate else job.stop(request, removal)
+        receipt = (job.verify_closed(request, removal) if args.verify_closed else
+                   job.activate(request, removal) if args.activate else job.stop(request, removal))
     else:
         receipt = job.install(request) if args.install else job.poll(request)
     print(json.dumps(receipt, sort_keys=True, separators=(",", ":")), flush=True)

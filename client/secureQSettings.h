@@ -63,6 +63,7 @@ private:
         "Conf/twoHopPendingRemoval/",
         "Conf/twoHopExitPreparation/",
         "Conf/twoHopEntryPreparation/",
+        "Conf/twoHopPendingVerification/",
     };
 
     mutable QByteArray m_key;

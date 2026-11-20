@@ -101,6 +101,19 @@ class EntryServiceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.job.activate(self.request, {**action, "revision": "6"})
 
+    def test_closed_verification_is_current_and_never_activates(self):
+        self.job.install(self.request)
+        self.job.tick(self.request)
+        action = {key: self.request[key] for key in (
+            "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
+        action.update(step="verify", revision="4", planDigest=self.job.validate_request(self.request))
+        self.assertTrue(self.job.verify_closed(self.request, action)["complete"])
+        self.assertIsNone(self.job.activation(self.request))
+        self.runtime.healthy = False
+        self.assertFalse(self.job.verify_closed(self.request, action)["complete"])
+        with self.assertRaises(ValueError):
+            self.job.verify_closed(self.request, {**action, "revision": "5"})
+
     def test_device_export_requires_current_activation_and_cleanup_survives_key_loss(self):
         self.job.install(self.request)
         self.job.tick(self.request)

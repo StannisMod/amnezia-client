@@ -5,6 +5,31 @@
 #include "secureQSettings.h"
 
 namespace amnezia {
+TwoHopWorkerResult TwoHopDeploymentCoordinator::verifyClosed(TwoHopDeploymentJournal &journal,
+    SecureQSettings &settings, TwoHopSshTransport &entry)
+{
+    const auto failed = [] { return TwoHopWorkerResult {ErrorCode::SshInternalError, false, {}}; };
+    auto operation = journal.operation();
+    if (operation.step != TwoHopOperation::Step::Verify)
+        return failed();
+    const auto plan = TwoHopSshWorker::pendingEntry(operation.topology.id, settings);
+    if (!plan)
+        return failed();
+    if (!operation.pending) {
+        if (!journal.begin(settings))
+            return failed();
+        operation = journal.operation();
+    }
+    const auto result = TwoHopSshWorker::verifyEntryClosedPersisted(operation, *plan, settings, entry);
+    if (result.error != ErrorCode::NoError || !result.complete)
+        return result;
+    const auto digest = QString::fromLatin1(QCryptographicHash::hash(
+        QJsonDocument(result.receipt).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+    if (!journal.acknowledge(operation, result.receipt.value("requestDigest").toString(), digest, settings))
+        return failed();
+    return result;
+}
+
 TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJournal &journal,
     const QJsonObject &protocolSpec, const QJsonObject &network, const QJsonObject &runtime,
     SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit)

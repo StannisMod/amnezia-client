@@ -206,6 +206,8 @@ private:
 class TwoHopSshWorker
 {
 public:
+    static TwoHopWorkerResult verifyEntryClosedPersisted(const TwoHopOperation &operation,
+        const TwoHopEntryPlan &prepared, SecureQSettings &settings, TwoHopSshTransport &transport);
     static TwoHopWorkerResult removeServicePersisted(const TwoHopOperation &operation,
         const TwoHopServiceRemovalPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static TwoHopWorkerResult activateEntryPersisted(const TwoHopOperation &operation,

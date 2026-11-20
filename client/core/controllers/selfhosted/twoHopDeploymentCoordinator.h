@@ -8,6 +8,8 @@ namespace amnezia {
 class TwoHopDeploymentCoordinator
 {
 public:
+    static TwoHopWorkerResult verifyClosed(TwoHopDeploymentJournal &journal,
+        SecureQSettings &settings, TwoHopSshTransport &entry);
     // Reconciles image -> identity -> material -> persistent exit service.
     // Completion advances PrepareExit only; it is never current path proof.
     static TwoHopWorkerResult prepareExit(TwoHopDeploymentJournal &journal,

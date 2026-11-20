@@ -13,6 +13,13 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Current closed-path verification (Python138, Linux35/35 and installed pair
+  passed): entry service --verify-closed checks fresh authenticated gateway
+  health/listener/namespace under the service lock, requires running closed
+  preparation and never writes activation. App persists the bound verification
+  request and advances Verify only after current complete response; activation
+  independently rechecks. No historical receipt grants readiness.
+
 - Entry preparation coordinator (full Linux build/35 CTest passed): chains entry image and
   material with private exit-client fetch/staging, persistent service install,
   public receipt flush and exact-hash snapshot cleanup. Advances only to Verify;

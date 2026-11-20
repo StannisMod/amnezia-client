@@ -124,6 +124,11 @@ def main():
     job = (EntryServiceJob if value["role"] == "entry" else ExitServiceJob)(directory)
     if action == "poll":
         print(json.dumps(job.poll(request)))
+    elif action == "verify-closed":
+        verification = {key: request[key] for key in (
+            "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
+        verification.update(step="verify", revision="4", planDigest=hashlib.sha256(canonical(request)).hexdigest())
+        print(json.dumps(job.verify_closed(request, verification)))
     elif action == "activate":
         activation = {key: request[key] for key in (
             "version", "pairId", "operationId", "workerBundle", "topologyDigest")}

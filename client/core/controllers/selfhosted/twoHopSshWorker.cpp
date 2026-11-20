@@ -618,6 +618,42 @@ TwoHopWorkerResult TwoHopSshWorker::initializeExitMaterialPersisted(const TwoHop
     return error == ErrorCode::NoError ? materialReceipt(plan, object(output)) : failed(error);
 }
 
+TwoHopWorkerResult TwoHopSshWorker::verifyEntryClosedPersisted(const TwoHopOperation &operation,
+    const TwoHopEntryPlan &prepared, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    if (!operation.isValid() || !operation.pending || operation.step != TwoHopOperation::Step::Verify)
+        return failed();
+    auto activating = operation;
+    activating.step = TwoHopOperation::Step::Activate;
+    ++activating.revision;
+    const auto activation = TwoHopEntryActivationPlan::create(activating, prepared);
+    const auto saved = pendingEntry(prepared.pairId(), settings);
+    if (!activation || !saved || saved->request() != prepared.request())
+        return failed();
+    auto request = activation->request();
+    request.insert("step", "verify");
+    request.insert("revision", QString::number(operation.revision));
+    if (!persistPending(settings, "Conf/twoHopPendingVerification/" + prepared.pairId(), operation, request))
+        return failed();
+    const QString base = "/opt/amnezia/two-hop/" + prepared.pairId();
+    QByteArray output;
+    const auto error = transport.runPublicCommand(
+        "sudo -n python3 -B -E -s " + quote(base + "/workers/" + prepared.bundleDigest() + "/host_service.py")
+        + " --entry --verify-closed --state-dir " + quote(base + "/state") + " --request-base64 "
+        + quote(QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())), output);
+    if (error != ErrorCode::NoError)
+        return failed(error);
+    const auto receipt = object(output);
+    if (receipt.size() != 7 || !receipt.value("complete").isBool()
+        || receipt.value("requestDigest").toString() != hash(QJsonDocument(request).toJson(QJsonDocument::Compact)))
+        return failed();
+    for (const auto &field : {"version", "pairId", "operationId", "revision", "step"}) {
+        if (receipt.value(field) != request.value(field))
+            return failed();
+    }
+    return {ErrorCode::NoError, receipt.value("complete").toBool(), receipt};
+}
+
 std::optional<TwoHopServiceRemovalPlan> TwoHopServiceRemovalPlan::build(
     const TwoHopOperation &operation, const QJsonObject &service, bool entry)
 {

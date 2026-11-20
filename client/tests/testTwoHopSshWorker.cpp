@@ -133,6 +133,16 @@ public:
                        {"bytes", privatePayload.size()}, {"sha256", digest(privatePayload)}};
             if (corrupt == "export-path")
                 receipt.insert("path", "/etc/shadow");
+        } else if (command.contains("--verify-closed")) {
+            const auto encoded = command.section("--request-base64 ", 1).trimmed();
+            auto token = encoded;
+            token.remove('\'');
+            const auto raw = QByteArray::fromBase64(token.toLatin1());
+            const auto request = QJsonDocument::fromJson(raw).object();
+            for (const auto &field : {"version", "pairId", "operationId", "revision", "step"})
+                receipt.insert(field, request.value(field));
+            receipt.insert("requestDigest", corrupt == "digest" ? QString(64, '0') : digest(raw));
+            receipt.insert("complete", complete);
         } else if (command.contains("--activate") || command.contains("--stop")) {
             const auto request = plan.request();
             for (const auto &field : {"version", "pairId", "operationId", "revision", "step"})
@@ -311,6 +321,20 @@ private slots:
         QVERIFY(pollTransport.uploads.isEmpty());
         QVERIFY(!op.canIssueProfiles());
         auto activate = op;
+        auto verify = op;
+        verify.step = TwoHopOperation::Step::Verify;
+        verify.revision = 4;
+        Transport verificationTransport(*entry);
+        const auto unready = TwoHopSshWorker::verifyEntryClosedPersisted(
+            verify, *entry, settings, verificationTransport);
+        QCOMPARE(unready.error, ErrorCode::NoError);
+        QVERIFY(!unready.complete);
+        verificationTransport.complete = true;
+        QVERIFY(TwoHopSshWorker::verifyEntryClosedPersisted(
+            verify, *entry, settings, verificationTransport).complete);
+        verificationTransport.corrupt = "digest";
+        QVERIFY(TwoHopSshWorker::verifyEntryClosedPersisted(
+            verify, *entry, settings, verificationTransport).error != ErrorCode::NoError);
         activate.step = TwoHopOperation::Step::Activate;
         activate.revision = 5;
         const auto activation = TwoHopEntryActivationPlan::create(activate, *entry);
@@ -643,6 +667,15 @@ private slots:
         QCOMPARE(journal->operation().step, TwoHopOperation::Step::Verify);
         QVERIFY(!journal->operation().canIssueProfiles());
         QVERIFY(!coordinated.backupAppConfig().contains("twoHopEntryPreparation"));
+        coordinatedEntryTransport.complete = false;
+        const auto unhealthy = TwoHopDeploymentCoordinator::verifyClosed(*journal, coordinated, entryRoute);
+        QCOMPARE(unhealthy.error, ErrorCode::NoError);
+        QVERIFY(!unhealthy.complete);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::Verify);
+        coordinatedEntryTransport.complete = true;
+        QVERIFY(TwoHopDeploymentCoordinator::verifyClosed(*journal, coordinated, entryRoute).complete);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::Activate);
+        QVERIFY(!journal->operation().canIssueProfiles());
         auto wrongEntry = entryOperation;
         wrongEntry.revision++;
         QVERIFY(!TwoHopSshWorker::entryFromServiceClient(

@@ -100,7 +100,7 @@ def main():
                 # Supervisor and an exact idempotent request may compete for
                 # the nonblocking operation lock. Retry only that condition;
                 # never infer completion or bypass the host lock.
-                if action in ("poll", "activate", "stop", "export-device-profile") and \
+                if action in ("poll", "activate", "verify-closed", "stop", "export-device-profile") and \
                         b"installed_pair_host_failed:BlockingIOError" in result.stderr \
                         and time.monotonic() < deadline:
                     time.sleep(0.15)
@@ -116,6 +116,7 @@ def main():
                        snapshot=exited["snapshot"])
         entry_request = entered["request"]
         wait(lambda: host("entry", "poll", request=entry_request)["complete"], "pair_closed_prepare_timeout", 90)
+        wait(lambda: host("entry", "verify-closed", request=entry_request)["complete"], "pair_closed_verification_timeout")
         activation = host("entry", "activate", request=entry_request)
         wait(lambda: host("entry", "activate", request=entry_request)["complete"], "pair_activation_timeout")
         profile = host("entry", "export-device-profile", request=entry_request)["profile"]
