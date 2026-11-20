@@ -404,20 +404,61 @@ class EntryServiceJob(ExitServiceJob):
         finally:
             os.close(fd)
 
+    def export_device(self, request, uid, root=Path("/var/lib/amnezia-two-hop-device-exports")):
+        from exit_material_job import ExitMaterialJob
+        fd = locked(self.service_path("-job.lock"))
+        try:
+            require(self.stored(request)["complete"] and self.control(request)["running"],
+                    "entry_device_export_not_prepared_or_stopped")
+            activation = self.activation(request)
+            require(activation is not None, "entry_device_export_not_activated")
+            runtime = self.runtime(request)
+            require(runtime.activation_ready(True), "entry_device_export_path_not_currently_verified")
+            digest = hashlib.sha256(canonical(activation)).hexdigest()
+            material = private_record(self.directory / "entry-material/material.json")
+            require(hashlib.sha256(canonical(material)).hexdigest() == runtime.listener_config["materialDigest"],
+                    "entry_device_export_material_changed")
+            payload = canonical({
+                "version": 1, "pairId": request["pairId"], "requestDigest": digest,
+                "planDigest": self.validate_request(request),
+                "materialDigest": runtime.listener_config["materialDigest"],
+                "protocol": request["runtime"]["entryProtocol"], "nativeProfile": material["material"]["nativeProfile"],
+            })
+            receipt = {"requestDigest": digest, "materialDigest": runtime.listener_config["materialDigest"]}
+            return ExitMaterialJob(self.directory).publish_export(request, receipt, uid, payload, root,
+                                                                  filename="device-profile.json")
+        finally:
+            os.close(fd)
+
+    def clean_device_export(self, request, uid, sha256, root=Path("/var/lib/amnezia-two-hop-device-exports")):
+        from exit_material_job import ExitMaterialJob
+        self.stored(request)
+        activation = self.activation(request)
+        require(activation is not None, "entry_device_export_not_activated")
+        digest = hashlib.sha256(canonical(activation)).hexdigest()
+        # Cleanup is exact-hash and remains possible after stop/private-key loss.
+        return ExitMaterialJob(self.directory).clean_snapshot(
+            request["pairId"], digest, uid, sha256, root, filename="device-profile.json")
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--request-base64")
     parser.add_argument("--entry", action="store_true")
+    parser.add_argument("--uid", type=int)
+    parser.add_argument("--sha256")
     mode = parser.add_mutually_exclusive_group(required=True)
-    for name in ("install", "poll", "serve", "stop", "activate"):
+    for name in ("install", "poll", "serve", "stop", "activate", "export-device", "clean-device-export"):
         mode.add_argument("--" + name, action="store_true")
     args = parser.parse_args()
     require(os.geteuid() == 0, "exit_service_requires_root")
     role = "entry" if args.entry else "exit"
     validator = validate_entry if args.entry else validate
     require(not args.activate or args.entry, "exit_service_cannot_activate_entry")
+    export = args.export_device or args.clean_device_export
+    require(not export or args.entry, "exit_service_cannot_export_entry_device")
+    require(export or (args.uid is None and args.sha256 is None), "unexpected_device_export_arguments")
     if args.serve or args.stop or args.activate:
         request = private_record(args.state_dir / (role + "-service.json"))
     else:
@@ -439,7 +480,13 @@ def main():
         while not stopping and job.tick(request) is not False:
             time.sleep(0.5)
         return
-    if args.stop or args.activate:
+    if export:
+        original = os.environ.get("SUDO_UID", "0")
+        require(original.isdecimal() and args.uid == int(original), "wrong_entry_device_export_owner")
+        require((args.sha256 is not None) == args.clean_device_export, "invalid_device_export_cleanup_arguments")
+        receipt = (job.clean_device_export(request, args.uid, args.sha256)
+                   if args.clean_device_export else job.export_device(request, args.uid))
+    elif args.stop or args.activate:
         require(isinstance(args.request_base64, str) and len(args.request_base64) <= 8192,
                 "invalid_exit_service_stop_arguments")
         removal = json.loads(base64.b64decode(args.request_base64, validate=True), object_pairs_hook=object_pairs)

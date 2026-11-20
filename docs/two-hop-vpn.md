@@ -13,6 +13,19 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Activation-gated device export (installed acceptance passed):
+  `host_service.py --entry --export-device --uid ...` requires matching completed
+  preparation, durable activation, running intent and a currently verified
+  activated gateway/listener path. Private snapshots contain only device native
+  profile and public bindings; metadata stdout contains no private material.
+  UID is bound to the SSH sudo provenance. Shared reviewed snapshot publication
+  and exact-hash cleanup also serve internal exit-client export. Device cleanup
+  remains possible after stop/key loss. Python137 passed. App private fetch and
+  user-profile composition/controller wiring are still pending.
+  Two-installed-host traffic/signature/fail-closed acceptance now uses this
+  production export API. Systemd recovery, full Linux build/35 CTest and
+  SFTP/bootstrap regressions passed.
+
 - Two-installed-host activated-path acceptance passed via
   `scripts/local-tests/two-hop-installed-pair.sh`. It creates two independent
   disposable systemd/Docker hosts and an isolated underlay, uses installed

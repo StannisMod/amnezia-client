@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import pwd
 import re
 from pathlib import Path
 import subprocess
@@ -128,13 +129,28 @@ def main():
             "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
         activation.update(step="activate", revision="5", planDigest=hashlib.sha256(canonical(request)).hexdigest())
         print(json.dumps(job.activate(request, activation)))
-    elif action == "fixture-device-profile":
-        # Test-only privileged read AFTER actual production activation. A real
-        # device export endpoint/controller is still required by the installer.
-        assert isinstance(job, EntryServiceJob) and job.activation(request) is not None
-        assert job.runtime(request).activation_ready(True)
-        material = private_record(directory / "entry-material/material.json")
-        print(json.dumps({"profile": material["material"]["nativeProfile"]}))
+    elif action == "export-device-profile":
+        # Production activation-gated snapshot API, not a privileged material
+        # read. SFTP/client composition still have separate acceptance.
+        assert isinstance(job, EntryServiceJob)
+        denied = subprocess.run([
+            "python3", "-B", "-E", "-s", str(root / "workers" / request["workerBundle"] / "host_service.py"),
+            "--entry", "--state-dir", str(directory), "--request-base64",
+            base64.b64encode(canonical(request)).decode(), "--export-device",
+            "--uid", str(pwd.getpwnam("nobody").pw_uid),
+        ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        assert denied.returncode != 0 and b"nativeProfile" not in denied.stdout
+        exported = job.export_device(request, 0)
+        assert "nativeProfile" not in exported and "adminKey" not in exported
+        snapshot_path = Path(exported["path"])
+        raw = snapshot_path.read_bytes()
+        assert len(raw) == exported["bytes"] and hashlib.sha256(raw).hexdigest() == exported["sha256"]
+        payload = private_record(snapshot_path)
+        assert set(payload) == {"version", "pairId", "requestDigest", "planDigest",
+                                "materialDigest", "protocol", "nativeProfile"}
+        assert payload["requestDigest"] == exported["requestDigest"]
+        assert job.clean_device_export(request, 0, exported["sha256"])["cleaned"]
+        print(json.dumps({"profile": payload["nativeProfile"]}))
     elif action == "stop":
         removal = {key: request[key] for key in (
             "version", "pairId", "operationId", "workerBundle", "topologyDigest")}

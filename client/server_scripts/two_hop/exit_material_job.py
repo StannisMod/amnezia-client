@@ -145,7 +145,7 @@ class ExitMaterialJob:
 
     def export_client(self, request, uid, root=Path("/var/lib/amnezia-two-hop-exports")):
         require(type(uid) is int and uid >= 0, "invalid_exit_export_owner")
-        account = pwd.getpwuid(uid)
+        pwd.getpwuid(uid)
         receipt = self.run_once(request)
         # Read only after current source/image/identity/material reconciliation.
         material_path = self.directory / "exit-material/material.json"
@@ -166,6 +166,13 @@ class ExitMaterialJob:
             "nativeProfile": material["material"]["nativeProfile"], "adminKey": admin,
         })
         require(len(payload) <= 131072, "oversized_exit_service_client")
+        return self.publish_export(request, receipt, uid, payload, root)
+
+    def publish_export(self, request, receipt, uid, payload, root, filename="service-client.json"):
+        """Private snapshot publication only; caller must independently authorize."""
+        require(type(uid) is int and uid >= 0 and isinstance(payload, bytes) and 0 < len(payload) <= 131072
+                and filename in ("service-client.json", "device-profile.json"), "invalid_private_snapshot")
+        account = pwd.getpwuid(uid)
         payload_digest = hashlib.sha256(payload).hexdigest()
         root = Path(root)
         try:
@@ -185,9 +192,9 @@ class ExitMaterialJob:
             target = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
             info = os.fstat(target)
             require(info.st_uid in (0, uid) and info.st_mode & 0o7777 == 0o700
-                    and set(os.listdir(target)) <= {"service-client.json"}, "unsafe_exit_export_directory")
+                    and set(os.listdir(target)) <= {filename}, "unsafe_exit_export_directory")
             try:
-                source_fd = os.open("service-client.json", os.O_RDONLY | os.O_NOFOLLOW
+                source_fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW
                                     | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=target)
             except FileNotFoundError:
                 source_fd = None
@@ -206,7 +213,7 @@ class ExitMaterialJob:
                     # Interrupted write before ownership handoff. The locked,
                     # still root-only directory has never been accessible to
                     # the requesting non-root account.
-                    os.unlink("service-client.json", dir_fd=target)
+                    os.unlink(filename, dir_fd=target)
                     source_fd = None
                 else:
                     require(existing == payload, "exit_export_snapshot_conflict")
@@ -214,14 +221,14 @@ class ExitMaterialJob:
                 # Never create or overwrite files inside a previously handed-off
                 # user-owned directory: only validate/reuse those snapshots.
                 require(info.st_uid == 0, "exit_export_snapshot_missing")
-                output_fd = os.open("service-client.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                output_fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL
                                     | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=target)
                 with os.fdopen(output_fd, "wb") as output:
                     output.write(payload)
                     output.flush()
                     os.fsync(output.fileno())
             if info.st_uid == 0:
-                os.chown("service-client.json", uid, account.pw_gid, dir_fd=target, follow_symlinks=False)
+                os.chown(filename, uid, account.pw_gid, dir_fd=target, follow_symlinks=False)
             os.fsync(target)
             if info.st_uid == 0:
                 os.fchown(target, uid, account.pw_gid)
@@ -233,7 +240,7 @@ class ExitMaterialJob:
                 os.close(parent)
             return {"version": 1, "pairId": request["pairId"], "requestDigest": receipt["requestDigest"],
                     "materialDigest": receipt["materialDigest"], "uid": uid,
-                    "path": str(directory / "service-client.json"),
+                    "path": str(directory / filename),
                     "bytes": len(payload), "sha256": payload_digest}
         finally:
             if target is not None:
@@ -242,14 +249,20 @@ class ExitMaterialJob:
 
     def clean_export(self, request, uid, sha256, root=Path("/var/lib/amnezia-two-hop-exports")):
         digest, _ = validate(request)
+        return self.clean_snapshot(request["pairId"], digest, uid, sha256, root)
+
+    def clean_snapshot(self, pair_id, digest, uid, sha256, root, filename="service-client.json"):
         require(type(uid) is int and uid >= 0 and isinstance(sha256, str)
-                and len(sha256) == 64 and all(c in "0123456789abcdef" for c in sha256),
+                and len(sha256) == 64 and all(c in "0123456789abcdef" for c in sha256)
+                and isinstance(digest, str) and len(digest) == 64
+                and all(c in "0123456789abcdef" for c in digest)
+                and filename in ("service-client.json", "device-profile.json"),
                 "invalid_exit_export_cleanup")
         root = Path(root)
         check_directory(root, 0, private=False)
         require(root.stat().st_mode & 0o022 == 0, "unsafe_exit_export_root")
         directory = root / (str(uid) + "-" + digest)
-        receipt = {"version": 1, "pairId": request["pairId"], "requestDigest": digest,
+        receipt = {"version": 1, "pairId": pair_id, "requestDigest": digest,
                    "uid": uid, "cleaned": True}
         fd = locked(self.directory / "exit-export.lock")
         target = None
@@ -260,9 +273,9 @@ class ExitMaterialJob:
                 return receipt
             info = os.fstat(target)
             require(info.st_uid in (0, uid) and info.st_mode & 0o7777 == 0o700
-                    and set(os.listdir(target)) <= {"service-client.json"}, "unsafe_exit_export_directory")
+                    and set(os.listdir(target)) <= {filename}, "unsafe_exit_export_directory")
             try:
-                source_fd = os.open("service-client.json", os.O_RDONLY | os.O_NOFOLLOW
+                source_fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW
                                     | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=target)
             except FileNotFoundError:
                 source_fd = None
@@ -277,10 +290,10 @@ class ExitMaterialJob:
                 fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns", "st_nlink")
                 require(all(getattr(before, field) == getattr(after, field) for field in fields)
                         and hashlib.sha256(raw).hexdigest() == sha256, "exit_export_cleanup_conflict")
-                current = os.stat("service-client.json", dir_fd=target, follow_symlinks=False)
+                current = os.stat(filename, dir_fd=target, follow_symlinks=False)
                 require(all(getattr(after, field) == getattr(current, field) for field in fields),
                         "exit_export_cleanup_path_changed")
-                os.unlink("service-client.json", dir_fd=target)
+                os.unlink(filename, dir_fd=target)
                 os.fsync(target)
             # Only this exact directory, never recursive cleanup of user files.
             os.rmdir(directory)
