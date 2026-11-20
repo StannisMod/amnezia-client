@@ -13,6 +13,14 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Runtime acceptance now has an optional real WireGuard device-to-entry leg
+  (`scripts/local-tests/two-hop-real-entry.sh`) instead of synthetic ingress.
+  It passed with AWG2, WireGuard, OpenVPN, Xray and Shadowsocks exit legs,
+  including closed staging and link/DNS/process-loss recovery and explicit
+  authenticated first-leg handshake assertions. This namespace fixture
+  uses an already-built runtime; it is not an installer, public Internet,
+  all-first-leg-protocol or host-reboot acceptance.
+
 - Private SFTP reads now validate owner-only directories and regular 0600
   files, bounded size, exact EOF and SHA-256 before returning bytes. Failure
   clears caller output; no source is deleted and no secret is logged.

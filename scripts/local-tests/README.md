@@ -12,6 +12,7 @@ bash scripts/local-tests/two-hop-image.sh
 bash scripts/local-tests/two-hop-image-job.sh
 bash scripts/local-tests/two-hop-sftp.sh
 bash scripts/local-tests/two-hop-exit-identity.sh
+bash scripts/local-tests/two-hop-real-entry.sh
 ```
 
 The image check builds the same public source context embedded by CMake and
@@ -20,6 +21,10 @@ The image-job check uses a synthetic offline context in disposable DinD to test
 the installed detached worker, resource-bounded BuildKit and durable receipts.
 It uses the official DinD cgroup-v2 setup rather than weakening resource guards.
 Neither check establishes the full two-leg protocol matrix or a complete installer.
+The real-entry check uses the already-built production runtime and a real
+WireGuard device-to-entry tunnel with each of the five tested exit protocols.
+It exercises namespace traffic/failure recovery, not a two-host installer,
+public Internet connectivity, all first-leg protocols or host reboot.
 The exit-identity check requires the source-labelled runtime from the image check.
 It runs the installed identity job and real native key initializer in disposable
 DinD; its completed-image journal is synthetic. It verifies pin stability,

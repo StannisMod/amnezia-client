@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Real second-hop runtime acceptance, not a complete entry/exit VPN matrix.
 
-Uses stock WireGuard and obfuscated AWG exit peers. The first leg is a synthetic
-veth IP ingress, not a device VPN. All keys, namespaces and traffic are disposable.
+Uses real exit peers. First-leg ingress is synthetic by default; the optional
+AMNEZIA_TWO_HOP_REAL_ENTRY=1 mode uses a real WireGuard device-to-entry tunnel.
+All keys, namespaces and traffic are disposable. This is not an installer test.
 """
 import base64
 import hashlib
@@ -277,16 +278,46 @@ def scenario(protocol):
         for role in names:
             ns(role, "ip", "link", "set", "lo", "up")
         link("entry", "eth0", "192.0.2.2/24", "exit", "eth0", "192.0.2.100/24")
-        link("entry", "wg0", "10.201.0.1/24", "client", "wg0", "10.201.0.2/24")
+        real_entry = os.environ.get("AMNEZIA_TWO_HOP_REAL_ENTRY") == "1"
+        if real_entry:
+            # The exit fixture also acts as the public underlay router. Device
+            # traffic still enters entry only through its authenticated WG peer.
+            link("exit", "eth1", "203.0.113.1/24", "client", "eth0", "203.0.113.2/24")
+            ns("exit", "sysctl", "-qw", "net.ipv4.ip_forward=1")
+            ns("client", "ip", "route", "add", "192.0.2.2/32", "via", "203.0.113.1")
+        else:
+            link("entry", "wg0", "10.201.0.1/24", "client", "wg0", "10.201.0.2/24")
         ns("entry", "ip", "route", "add", "default", "via", "192.0.2.100")
-        ns("client", "ip", "route", "add", "default", "via", "10.201.0.1")
         for target in ("172.30.255.1/32", "198.18.0.2/32"):
             ns("exit", "ip", "addr", "add", target, "dev", "lo")
         ns("entry", "sysctl", "-qw", "net.ipv4.ip_forward=1")
-        for interface in ("all", "default", "eth0", "wg0"):
+        for interface in ("all", "default", "eth0", *(() if real_entry else ("wg0",))):
             ns("entry", "sysctl", "-qw", f"net.ipv4.conf.{interface}.rp_filter=0")
         with tempfile.TemporaryDirectory(prefix="amnezia-two-hop-runtime-") as temporary:
             directory = Path(temporary)
+            if real_entry:
+                keys = {}
+                for role in ("entry", "client"):
+                    private = run("wg", "genkey").stdout.strip()
+                    public = run("wg", "pubkey", data=private + b"\n").stdout.strip()
+                    keys[role] = (private.decode(), public.decode())
+                for role, peer, ip in (("entry", "client", "1"), ("client", "entry", "2")):
+                    interface = "wg0" if role == "entry" else "devicewg"
+                    daemon = spawn(role, ["wireguard-go", "-f", interface])
+                    wait_for(lambda role=role, daemon=daemon, interface=interface: daemon.poll() is None
+                             and ns(role, "ip", "link", "show", "dev", interface, check=False).returncode == 0,
+                             "real first-leg interface unavailable: " + role)
+                    conf = directory / (role + "-first-leg.conf")
+                    server_fields = "ListenPort = 51821\nFwMark = 0xa201\n" if role == "entry" else ""
+                    peer_fields = ("AllowedIPs = 10.201.0.2/32\n" if role == "entry" else
+                                   "AllowedIPs = 0.0.0.0/0\nEndpoint = 192.0.2.2:51821\nPersistentKeepalive = 1\n")
+                    conf.write_text(f"[Interface]\nPrivateKey = {keys[role][0]}\n{server_fields}"
+                                    f"[Peer]\nPublicKey = {keys[peer][1]}\n{peer_fields}")
+                    conf.chmod(0o600)
+                    ns(role, "wg", "setconf", interface, str(conf))
+                    ns(role, "ip", "addr", "add", f"10.201.0.{ip}/24", "dev", interface)
+                    ns(role, "ip", "link", "set", interface, "mtu", "1380", "up")
+            ns("client", "ip", "route", "add", "default", "via", "10.201.0.1")
             native, transport_port = setup_peer(protocol, directory, ns, spawn)
             spawn("exit", ["python3", "-c", SERVER])
             health_config = directory / "health.json"
@@ -375,6 +406,11 @@ def scenario(protocol):
             save_private(state / "control.json", {"version": 1, "pairId": PAIR, "admit": True})
             wait_for(lambda: status().get("admitted") is True, "activation never admitted users")
             ns("client", "python3", "-c", PROBE)
+            if real_entry:
+                for role, interface in (("entry", "wg0"), ("client", "devicewg")):
+                    handshakes = ns(role, "wg", "show", interface, "latest-handshakes").stdout.splitlines()
+                    assert len(handshakes) == 1 and int(handshakes[0].split()[1]) > 0, (
+                        "first-leg peer never authenticated: " + role)
             if protocol in ("amnezia-xray", "amnezia-ssxray"):
                 assert ns("client", "python3", "-c",
                           PROBE.replace("198.18.0.2", "172.30.255.1").replace("23000", "62002"),
@@ -429,6 +465,7 @@ add rule ip amnezia_runtime_fixture egress oifname "eth0" tcp dport TRANSPORT_PO
             assert private_json(state / "status.json")["admitted"] is False
             assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
             print("PASS: real", protocol,
+                  "(WireGuard device ingress)" if real_entry else "(synthetic device ingress)",
                   "compiled exit health, DNS failure/recovery, closed staging, encrypted-link failure,"
                   " interface recovery, SIGKILL lease expiry and supervisor restart")
     finally:
