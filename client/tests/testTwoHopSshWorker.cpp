@@ -11,6 +11,7 @@
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
 #include "core/controllers/selfhosted/twoHopDeploymentJournal.h"
 #include "core/controllers/selfhosted/twoHopDeploymentCoordinator.h"
+#include "core/controllers/selfhosted/importController.h"
 
 using namespace amnezia;
 
@@ -204,6 +205,48 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void composesNativeDeviceWithPinnedContainerHealthWithoutImporting()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        SecureQSettings settings("TwoHopWorkerTest", "device-compose", nullptr, false);
+        SecureServersRepository servers(&settings);
+        SecureAppSettingsRepository app(&settings);
+        ImportController importer(&servers, &app);
+        auto topology = operation().topology;
+        TwoHopHealthEndpoint health {topology.id, "10.200.0.1", 18081, QByteArray(32, 'k')};
+        const auto key = QString::fromLatin1(QByteArray(32, 'a').toBase64());
+        const QString native = "[Interface]\nPrivateKey = " + key
+            + "\nAddress = 10.201.0.2/32\n[Peer]\nPublicKey = " + key
+            + "\nEndpoint = 192.0.2.2:51820\nAllowedIPs = 0.0.0.0/0\n";
+        QJsonObject snapshot {
+            {"version", 1}, {"pairId", topology.id}, {"protocol", "amnezia-wireguard"},
+            {"materialDigest", QString(64, 'a')}, {"planDigest", QString(64, 'b')},
+            {"requestDigest", QString(64, 'c')}, {"nativeProfile", native}
+        };
+        const auto compose = [&] {
+            return importer.composeTwoHopDevice(QJsonDocument(snapshot).toJson(QJsonDocument::Compact), topology, health);
+        };
+        const auto config = compose();
+        QVERIFY(!config.isEmpty());
+        QCOMPARE(config.value("containers").toArray().first().toObject().value("twoHopHealth").toObject(), health.toJson());
+        QCOMPARE(servers.serversCount(), 0);
+        snapshot.insert("adminKey", "must-not-enter-profile");
+        QVERIFY(compose().isEmpty());
+        snapshot.remove("adminKey");
+        topology.entryProtocol = DockerContainer::Awg2;
+        snapshot.insert("protocol", "amnezia-awg2");
+        QVERIFY(compose().isEmpty()); // WG bytes cannot silently become AWG.
+        snapshot.insert("nativeProfile", native + "Jc = 4\nJmin = 40\nJmax = 70\n");
+        const auto awg = compose();
+        QVERIFY(!awg.isEmpty());
+        QCOMPARE(awg.value("defaultContainer").toString(), QString("amnezia-awg2"));
+        QCOMPARE(awg.value("containers").toArray().first().toObject().value("container").toString(), QString("amnezia-awg2"));
+        health.pairId = "other";
+        QVERIFY(compose().isEmpty());
+    }
+
     void durablePublicCrossHostJournalPinsReviewsAndRejectsStaleTransitions()
     {
         QTemporaryDir directory;

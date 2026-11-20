@@ -554,6 +554,42 @@ QJsonObject ImportController::extractOpenVpnConfig(const QString &data) const
     return config;
 }
 
+QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
+    const TwoHopHealthEndpoint &exitHealth) const
+{
+    if (snapshot.isEmpty() || snapshot.size() > 131072 || !topology.isValid() || !exitHealth.isValid()
+        || exitHealth.pairId != topology.id)
+        return {};
+    const auto value = QJsonDocument::fromJson(snapshot).object();
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    const auto protocol = topology.toJson().value("entryProtocol").toString();
+    if (value.keys() != QStringList({"materialDigest", "nativeProfile", "pairId", "planDigest",
+                                     "protocol", "requestDigest", "version"})
+        || !value.value("version").isDouble() || value.value("version").toDouble() != 1
+        || value.value("pairId").toString() != topology.id || value.value("protocol").toString() != protocol
+        || !digest.match(value.value("materialDigest").toString()).hasMatch()
+        || !digest.match(value.value("planDigest").toString()).hasMatch()
+        || !digest.match(value.value("requestDigest").toString()).hasMatch()
+        || !value.value("nativeProfile").isString())
+        return {};
+    if (topology.entryProtocol != DockerContainer::WireGuard && topology.entryProtocol != DockerContainer::Awg
+        && topology.entryProtocol != DockerContainer::Awg2)
+        return {}; // Other native adapters must be implemented, not silently substituted.
+    auto type = ConfigTypes::Invalid;
+    auto config = extractWireGuardConfig(value.value("nativeProfile").toString(), type);
+    const auto expectedType = topology.entryProtocol == DockerContainer::WireGuard ? ConfigTypes::WireGuard : ConfigTypes::Awg;
+    auto containers = config.value(configKey::containers).toArray();
+    if (config.isEmpty() || type != expectedType || containers.size() != 1)
+        return {};
+    auto container = containers.first().toObject();
+    container.insert(configKey::container, protocol);
+    container.insert(TwoHopHealthEndpoint::metadataKey, exitHealth.toJson());
+    containers.replace(0, container);
+    config.insert(configKey::containers, containers);
+    config.insert(configKey::defaultContainer, protocol);
+    return config;
+}
+
 QJsonObject ImportController::extractWireGuardConfig(const QString &data, ConfigTypes &configType) const
 {
     QMap<QString, QString> configMap;
@@ -811,4 +847,3 @@ void ImportController::processAmneziaConfig(QJsonObject &config) const
         }
     }
 }
-

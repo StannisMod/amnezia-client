@@ -13,6 +13,11 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Native device composition (full Linux build/35 CTest passed): strict snapshot schema and
+  pair/protocol/public-pin checks feed the existing WG/AWG native parser, pin
+  health on the selected container and retain AWG2 container identity. Composition
+  neither imports nor persists a server. Production repository sink/UI pending.
+
 - Activation/private-save coordination (full Linux build/35 CTest passed): exact saved entry
   preparation binds activation and private fetch. Caller-provided idempotent
   durable private sink must succeed before snapshot cleanup and final journal

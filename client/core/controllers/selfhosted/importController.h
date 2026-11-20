@@ -11,6 +11,8 @@
 #include "core/utils/errorCodes.h"
 #include "core/utils/routeModes.h"
 #include "core/utils/commonStructs.h"
+#include "core/models/selfhosted/twoHopConfig.h"
+#include "core/models/selfhosted/twoHopConnectionCheck.h"
 
 namespace
 {
@@ -66,6 +68,10 @@ public:
 
     void importConfig(const QJsonObject &config);
     QJsonObject processNativeWireGuardConfig(const QJsonObject &config);
+    // Private output; uses the ordinary native parser but pins two-hop health
+    // on the selected container. Does not import/persist or mark Connected.
+    QJsonObject composeTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
+        const TwoHopHealthEndpoint &exitHealth) const;
 
 signals:
     void importFinished();
