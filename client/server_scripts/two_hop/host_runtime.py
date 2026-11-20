@@ -51,12 +51,23 @@ class Docker:
         require(isinstance(values, list) and len(values) == 1, "invalid_docker_inspection")
         return values[0]
 
-    @staticmethod
-    def namespace(container):
-        pid = container["State"]["Pid"]
-        require(type(pid) is int and pid > 0, "container_namespace_unavailable")
-        info = os.stat(f"/proc/{pid}/ns/net")
-        return info.st_dev, info.st_ino
+    def namespace(self, container):
+        # A capability-empty host supervisor cannot ptrace/read the namespace
+        # of a container process with NET_ADMIN. Ask the exact inspected
+        # container to stat its OWN namespace instead; no host capabilities,
+        # configuration/secrets or namespace adoption are involved.
+        identity = container.get("Id")
+        require(isinstance(identity, str) and re.fullmatch(r"[0-9a-f]{64}", identity)
+                and container.get("State", {}).get("Running") is True,
+                "container_namespace_unavailable")
+        raw = self.call(["exec", "--user", "0:0", identity, "python3", "-I", "-c",
+                         "import json,os;s=os.stat('/proc/self/ns/net');print(json.dumps([s.st_dev,s.st_ino]))"])
+        require(len(raw) <= 256, "invalid_container_namespace_observation")
+        value = json.loads(raw)
+        require(isinstance(value, list) and len(value) == 2
+                and all(type(item) is int for item in value) and value[0] >= 0 and value[1] > 0,
+                "invalid_container_namespace_observation")
+        return tuple(value)
 
 
 class EntryRuntime:

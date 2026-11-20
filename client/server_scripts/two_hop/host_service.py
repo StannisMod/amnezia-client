@@ -452,5 +452,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
+    except ValueError as error:
+        category = str(error)
+        raise SystemExit("two_hop_exit_service_failed"
+                         + (":" + category if re.fullmatch(r"[a-z_]+", category) else ""))
+    except (OSError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
         raise SystemExit("two_hop_exit_service_failed")

@@ -13,6 +13,25 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Two-installed-host activated-path acceptance passed via
+  `scripts/local-tests/two-hop-installed-pair.sh`. It creates two independent
+  disposable systemd/Docker hosts and an isolated underlay, uses installed
+  workers/services and real native material, then checks closed preparation,
+  activation, exit-origin device traffic and pinned fresh-challenge identity,
+  exit-loss fail-closed recovery, gateway namespace recreation and ordered stop.
+  It seeds source-bound completed image receipts (image builds are tested
+  separately), and reads a fixture device profile only after activation.
+  This is not application/SSH/UI, public Internet or OS reboot acceptance.
+  It exposed a real capability-empty-supervisor failure: host /proc PID namespace
+  stat was denied. Namespace comparison now measures the exact inspected
+  container's own kernel namespace through Docker exec, retaining equality
+  checks without granting host ptrace capability. Python136 passed; installed
+  activated-path test passed real device traffic from exit, fresh pinned exit
+  signature, exit-loss fail-closed recovery, gateway namespace recreation and
+  ordered durable removal. The fixture underlay uses an internal benchmark-range
+  subnet, keeping exit anti-private forwarding rules intact. Full Linux build,
+  35/35 CTest, real SFTP/bootstrap and image-job recovery regressions passed.
+
 - Entry broken-pair removal (actual systemd acceptance passed):
   `MaterialEntryRuntime.for_removal` reconstructs exact container ownership
   exclusively from the public bound request/material journal. It does not read
