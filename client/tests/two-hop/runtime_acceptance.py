@@ -330,27 +330,40 @@ def scenario(protocol):
         with tempfile.TemporaryDirectory(prefix="amnezia-two-hop-runtime-") as temporary:
             directory = Path(temporary)
             if real_entry:
-                keys = {}
-                for role in ("entry", "client"):
-                    private = run("wg", "genkey").stdout.strip()
-                    public = run("wg", "pubkey", data=private + b"\n").stdout.strip()
-                    keys[role] = (private.decode(), public.decode())
-                for role, peer, ip in (("entry", "client", "1"), ("client", "entry", "2")):
-                    interface = "wg0" if role == "entry" else "devicewg"
-                    daemon = spawn(role, ["wireguard-go", "-f", interface])
-                    wait_for(lambda role=role, daemon=daemon, interface=interface: daemon.poll() is None
-                             and ns(role, "ip", "link", "show", "dev", interface, check=False).returncode == 0,
-                             "real first-leg interface unavailable: " + role)
-                    conf = directory / (role + "-first-leg.conf")
-                    server_fields = "ListenPort = 51821\nFwMark = 0xa201\n" if role == "entry" else ""
-                    peer_fields = ("AllowedIPs = 10.201.0.2/32\n" if role == "entry" else
-                                   "AllowedIPs = 0.0.0.0/0\nEndpoint = 192.0.2.2:51821\nPersistentKeepalive = 1\n")
-                    conf.write_text(f"[Interface]\nPrivateKey = {keys[role][0]}\n{server_fields}"
-                                    f"[Peer]\nPublicKey = {keys[peer][1]}\n{peer_fields}")
-                    conf.chmod(0o600)
-                    ns(role, "wg", "setconf", interface, str(conf))
-                    ns(role, "ip", "addr", "add", f"10.201.0.{ip}/24", "dev", interface)
-                    ns(role, "ip", "link", "set", interface, "mtu", "1380", "up")
+                entry_material = directory / "entry-material"
+                entry_material.mkdir(mode=0o700)
+                initialized_entry = initialize_wireguard(entry_material, {
+                    "protocol": "amnezia-wireguard", "endpoint": "192.0.2.2", "port": 51821,
+                    "network": "10.201.0.0/24", "mtu": 1380, "awg": {},
+                }, "e" * 64)
+                entry_record = private_record(entry_material / "material.json")
+                entry_config = directory / "entry-listener.json"
+                save_private(entry_config, {
+                    "version": 1, "pairId": PAIR, "binding": "e" * 64,
+                    "materialDigest": initialized_entry["materialDigest"],
+                })
+                entry_state = directory / "entry-listener"
+                entry_state.mkdir(mode=0o700)
+                entry_owner = spawn("entry", ["python3", str(SCRIPTS / "entry_runtime.py"),
+                    "--config", str(entry_config), "--material", str(entry_material / "material.json"),
+                    "--state-dir", str(entry_state)], {
+                        **os.environ, "AMNEZIA_TWO_HOP_ENTRY_NAMESPACE": PAIR,
+                        "AMNEZIA_TWO_HOP_ENTRY_INSTANCE": str(uuid.uuid4()),
+                    })
+                wait_for(lambda: entry_owner.poll() is None and (entry_state / "status.json").exists(),
+                         "production entry listener unavailable")
+                daemon = spawn("client", ["wireguard-go", "-f", "devicewg"])
+                wait_for(lambda: daemon.poll() is None and ns(
+                    "client", "ip", "link", "show", "dev", "devicewg", check=False).returncode == 0,
+                    "real device interface unavailable")
+                conf = directory / "client-first-leg.conf"
+                conf.write_text("\n".join(line for line in entry_record["material"]["nativeProfile"].splitlines()
+                    if not line.startswith(("Address =", "MTU ="))).replace(
+                        "PersistentKeepalive = 15", "PersistentKeepalive = 1") + "\n")
+                conf.chmod(0o600)
+                ns("client", "wg", "setconf", "devicewg", str(conf))
+                ns("client", "ip", "addr", "add", "10.201.0.2/24", "dev", "devicewg")
+                ns("client", "ip", "link", "set", "devicewg", "mtu", "1380", "up")
             ns("client", "ip", "route", "add", "default", "via", "10.201.0.1")
             native, transport_port = setup_peer(protocol, directory, ns, spawn)
             spawn("internet" if real_exit else "exit", ["python3", "-c",

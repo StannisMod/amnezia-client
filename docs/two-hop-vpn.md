@@ -13,6 +13,19 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- `entry_runtime.py` (real traffic acceptance passed): WG/AWG2 first-leg
+  listener using shared immutable native material, namespace/instance guards,
+  parent-bound native process, underlay response mark and private ephemeral
+  files. It owns no routes, firewall or admission. Real-entry fixture now uses
+  this listener instead of manually configuring its server. Python119 passed;
+  runtime archive now has eleven modules, host bundle remains fourteen.
+  Real WG→AWG2 and WG→WG with the production entry listener passed DNS/link
+  failure/recovery, closed staging, interface recovery and gateway SIGKILL
+  lease-expiry/restart checks. Updated full Linux build, 35/35 CTest,
+  SFTP/bootstrap and installed image-job regressions passed.
+  Automatic entry material staging, host ownership and persistent service still
+  require integration before this becomes an installer.
+
 - `host_service.py` (real systemd acceptance passed): durable exit-service plan
   and desired state, owned systemd unit installation, restart-on-failure and
   Docker restart propagation. Pending precedes effects; stopped desired state
