@@ -2,6 +2,7 @@
 #include "sshTransportDeadline.h"
 
 #include <QElapsedTimer>
+#include <QCryptographicHash>
 #include <QRegularExpression>
 #include <QStringList>
 #include <fcntl.h>
@@ -17,15 +18,16 @@ struct Attributes {
     sftp_attributes value = nullptr;
     ~Attributes() { if (value) sftp_attributes_free(value); }
 };
+constexpr uint32_t ownerFields = SSH_FILEXFER_ATTR_PERMISSIONS | SSH_FILEXFER_ATTR_UIDGID;
 }
 
-static PrivateUploadResult uploadPrivateSftpFileImpl(ssh_session session, const QString &remotePath,
-                                                    const QByteArray &payload)
+static PrivateTransferResult openPrivateSftpPath(ssh_session session, const QString &remotePath,
+    qint64 size, Session &sftp, QElapsedTimer &deadline, uint32_t &owner)
 {
     static const QRegularExpression component(QStringLiteral("\\A[a-zA-Z0-9_.-]{1,128}\\z"));
     const auto parts = remotePath.split('/');
     if (!session || !remotePath.startsWith('/') || remotePath.size() > 2048
-        || parts.size() < 3 || parts.size() > 32 || payload.size() > 2 * 1024 * 1024)
+        || parts.size() < 3 || parts.size() > 32 || size < 0 || size > 2 * 1024 * 1024)
         return PrivateUploadResult::InvalidRequest;
     for (qsizetype index = 1; index < parts.size(); ++index) {
         if (parts[index] == "." || parts[index] == ".." || !component.match(parts[index]).hasMatch())
@@ -33,10 +35,8 @@ static PrivateUploadResult uploadPrivateSftpFileImpl(ssh_session session, const 
     }
     // Do not change existing session options: the independent transport
     // deadline bounds SFTP without changing subsequent ordinary operations.
-    QElapsedTimer deadline;
-    deadline.start();
     const auto expired = [&] { return deadline.elapsed() >= 30000; };
-    Session sftp {sftp_new(session)};
+    sftp.value = sftp_new(session);
     if (!sftp.value || sftp_init(sftp.value) != SSH_OK || expired())
         return PrivateUploadResult::TransferFailed;
     const QString parent = remotePath.left(remotePath.lastIndexOf('/'));
@@ -49,7 +49,6 @@ static PrivateUploadResult uploadPrivateSftpFileImpl(ssh_session session, const 
     if (!samePath || expired())
         return PrivateUploadResult::UnsafePath;
     Attributes directory {sftp_lstat(sftp.value, parentBytes.constData())};
-    constexpr uint32_t ownerFields = SSH_FILEXFER_ATTR_PERMISSIONS | SSH_FILEXFER_ATTR_UIDGID;
     if (!directory.value || (directory.value->flags & ownerFields) != ownerFields
         || directory.value->type != SSH_FILEXFER_TYPE_DIRECTORY
         || (directory.value->permissions & 0077) != 0)
@@ -66,6 +65,21 @@ static PrivateUploadResult uploadPrivateSftpFileImpl(ssh_session session, const 
             || ((attributes.value->permissions & 0022) != 0 && (attributes.value->permissions & 01000) == 0))
             return PrivateUploadResult::UnsafePath;
     }
+    owner = directory.value->uid;
+    return PrivateTransferResult::Success;
+}
+
+static PrivateUploadResult uploadPrivateSftpFileImpl(ssh_session session, const QString &remotePath,
+                                                    const QByteArray &payload)
+{
+    QElapsedTimer deadline;
+    deadline.start();
+    Session sftp;
+    uint32_t owner = 0;
+    const auto safety = openPrivateSftpPath(session, remotePath, payload.size(), sftp, deadline, owner);
+    if (safety != PrivateTransferResult::Success)
+        return safety;
+    const auto expired = [&] { return deadline.elapsed() >= 30000; };
     const QByteArray path = remotePath.toUtf8();
     sftp_file file = sftp_open(sftp.value, path.constData(), O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (!file)
@@ -80,7 +94,7 @@ static PrivateUploadResult uploadPrivateSftpFileImpl(ssh_session session, const 
     Attributes created {sftp_fstat(file)};
     if (!created.value || (created.value->flags & ownerFields) != ownerFields
         || created.value->type != SSH_FILEXFER_TYPE_REGULAR
-        || created.value->uid != directory.value->uid || (created.value->permissions & 0777) != 0600)
+        || created.value->uid != owner || (created.value->permissions & 0777) != 0600)
         return fail(PrivateUploadResult::UnsafePath);
     qsizetype written = 0;
     while (written < payload.size()) {
@@ -103,6 +117,67 @@ static PrivateUploadResult uploadPrivateSftpFileImpl(ssh_session session, const 
     return PrivateUploadResult::Success;
 }
 
+static PrivateDownloadResult downloadPrivateSftpFileImpl(ssh_session session, const QString &remotePath,
+    qint64 expectedBytes, const QByteArray &sha256Hex, QByteArray &payload)
+{
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    if (sha256Hex.size() != 64 || !digest.match(QString::fromLatin1(sha256Hex)).hasMatch())
+        return PrivateDownloadResult::InvalidRequest;
+    QElapsedTimer deadline;
+    deadline.start();
+    const auto expired = [&] { return deadline.elapsed() >= 30000; };
+    Session sftp;
+    uint32_t owner = 0;
+    const auto safety = openPrivateSftpPath(session, remotePath, expectedBytes, sftp, deadline, owner);
+    if (safety != PrivateTransferResult::Success)
+        return safety;
+    const auto safeFile = [&](sftp_attributes value) {
+        constexpr uint32_t fields = ownerFields | SSH_FILEXFER_ATTR_SIZE;
+        return value && (value->flags & fields) == fields && value->type == SSH_FILEXFER_TYPE_REGULAR
+            && value->uid == owner && (value->permissions & 0777) == 0600
+            && value->size == static_cast<uint64_t>(expectedBytes);
+    };
+    const QByteArray path = remotePath.toUtf8();
+    Attributes before {sftp_lstat(sftp.value, path.constData())};
+    if (!safeFile(before.value) || expired())
+        return PrivateDownloadResult::UnsafePath;
+    sftp_file file = sftp_open(sftp.value, path.constData(), O_RDONLY, 0);
+    if (!file)
+        return PrivateDownloadResult::TransferFailed;
+    const auto fail = [&](PrivateDownloadResult result) {
+        sftp_close(file);
+        return result;
+    };
+    Attributes opened {sftp_fstat(file)};
+    if (!safeFile(opened.value) || opened.value->mtime != before.value->mtime)
+        return fail(PrivateDownloadResult::UnsafePath);
+    QByteArray bytes;
+    bytes.resize(static_cast<qsizetype>(expectedBytes));
+    qsizetype received = 0;
+    while (received < bytes.size()) {
+        if (expired())
+            return fail(PrivateDownloadResult::TransferFailed);
+        const auto count = sftp_read(file, bytes.data() + received,
+            static_cast<size_t>(qMin<qsizetype>(16384, bytes.size() - received)));
+        if (count <= 0)
+            return fail(PrivateDownloadResult::TransferFailed);
+        received += count;
+    }
+    char extra;
+    if (sftp_read(file, &extra, 1) != 0 || expired())
+        return fail(PrivateDownloadResult::TransferFailed);
+    Attributes completed {sftp_fstat(file)};
+    Attributes finalPath {sftp_lstat(sftp.value, path.constData())};
+    if (!safeFile(completed.value) || !safeFile(finalPath.value)
+        || completed.value->mtime != before.value->mtime || finalPath.value->mtime != before.value->mtime
+        || QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex() != sha256Hex)
+        return fail(PrivateDownloadResult::TransferFailed);
+    if (sftp_close(file) != SSH_OK || expired())
+        return PrivateDownloadResult::TransferFailed;
+    payload = std::move(bytes);
+    return PrivateDownloadResult::Success;
+}
+
 PrivateUploadResult uploadPrivateSftpFile(ssh_session session, const QString &remotePath,
                                           const QByteArray &payload)
 {
@@ -113,5 +188,21 @@ PrivateUploadResult uploadPrivateSftpFile(ssh_session session, const QString &re
     TransportDeadline deadline(session);
     const auto result = uploadPrivateSftpFileImpl(session, remotePath, payload);
     return deadline.finish() ? PrivateUploadResult::TransferFailed : result;
+}
+
+PrivateDownloadResult downloadPrivateSftpFile(ssh_session session, const QString &remotePath,
+    qint64 expectedBytes, const QByteArray &sha256Hex, QByteArray &payload)
+{
+    payload.clear();
+    if (!session)
+        return PrivateDownloadResult::InvalidRequest;
+    TransportDeadline deadline(session);
+    QByteArray candidate;
+    const auto result = downloadPrivateSftpFileImpl(session, remotePath, expectedBytes, sha256Hex, candidate);
+    if (deadline.finish())
+        return PrivateDownloadResult::TransferFailed;
+    if (result == PrivateDownloadResult::Success)
+        payload = std::move(candidate);
+    return result;
 }
 }

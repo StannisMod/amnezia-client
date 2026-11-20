@@ -13,6 +13,15 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Private SFTP reads now validate owner-only directories and regular 0600
+  files, bounded size, exact EOF and SHA-256 before returning bytes. Failure
+  clears caller output; no source is deleted and no secret is logged.
+  `PinnedSshSession::downloadPrivate` reuses the reviewed management connection.
+  Real acceptance passed positive/negative and stalled-read checks, including
+  pinned-wrapper reads and subsequent commands on the same reviewed session.
+  The updated full Linux app/service build and all 35 CTest suites passed.
+  This is a transfer primitive, not service-client generation/distribution.
+
 - `exit_identity_job.py`: durable identity
   initialization bound to a completed exit image job and image-source digest.
   It calls the native key initializer in an isolated, read-only, network-less

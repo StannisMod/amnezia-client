@@ -13,7 +13,8 @@ int main(int argc, char **argv)
     const auto args = app.arguments();
     if (args.size() < 5)
         return 10;
-    if (args.size() == 6 && (args[4] == "--pinned-upload" || args[4] == "--pinned-command")) {
+    if ((args.size() == 6 && (args[4] == "--pinned-upload" || args[4] == "--pinned-command"))
+        || (args.size() == 8 && args[4] == "--pinned-download")) {
         QFile secret(args[2]);
         if (!secret.open(QIODevice::ReadOnly))
             return 20;
@@ -31,6 +32,16 @@ int main(int argc, char **argv)
         amnezia::PinnedSshSession pinned;
         if (!pinned.connect(credentials, identity).isEmpty())
             return 21;
+        if (args[4] == "--pinned-download") {
+            QByteArray payload("must-be-cleared");
+            const auto error = pinned.downloadPrivate(args[5], args[6].toLongLong(), args[7].toLatin1(), payload);
+            if (!error.isEmpty())
+                return payload.isEmpty() ? 25 : 30;
+            if (QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex() != args[7].toLatin1())
+                return 30;
+            // A successful private read leaves this same reviewed session usable.
+            return pinned.executeBoundedPublic("printf '{\"complete\":true}'").succeeded() ? 0 : 26;
+        }
         if (args[4] == "--pinned-command") {
             const auto command = args[5] == "stall" ? QStringLiteral("sleep 60") : QStringLiteral(
                 "python3 -I -c 'import os; os.write(2,b\"x\"*131072); os.write(1,b\"{\\\"complete\\\":true}\")'");
@@ -86,6 +97,17 @@ int main(int argc, char **argv)
         ssh_disconnect(session);
         ssh_free(session);
         return expired ? 3 : 17;
+    }
+    if (args.size() == 8 && args[4] == "--download") {
+        QByteArray payload("must-be-cleared");
+        const auto result = libssh::downloadPrivateSftpFile(
+            session, args[5], args[6].toLongLong(), args[7].toLatin1(), payload);
+        const bool valid = result == libssh::PrivateDownloadResult::Success
+            ? QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex() == args[7].toLatin1()
+            : payload.isEmpty();
+        ssh_disconnect(session);
+        ssh_free(session);
+        return valid ? static_cast<int>(result) : 30;
     }
     QFile input;
     if (!input.open(stdin, QIODevice::ReadOnly))

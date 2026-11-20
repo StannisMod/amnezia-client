@@ -41,6 +41,8 @@ public:
     // Reuse this reviewed SSH connection without changing migration behavior.
     SshCommandResult executeBoundedPublic(const QString &command);
     QString uploadPrivate(const QString &remoteFile, const QByteArray &payload);
+    QString downloadPrivate(const QString &remoteFile, qint64 expectedBytes,
+                            const QByteArray &expectedSha256, QByteArray &payload);
 private:
     struct State;
     std::unique_ptr<State> m_state;

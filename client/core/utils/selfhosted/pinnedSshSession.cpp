@@ -173,6 +173,26 @@ QString PinnedSshSession::uploadPrivate(const QString &remoteFile, const QByteAr
     return "private_upload_failed";
 }
 
+QString PinnedSshSession::downloadPrivate(const QString &remoteFile, qint64 expectedBytes,
+                                        const QByteArray &expectedSha256, QByteArray &payload)
+{
+    payload.clear();
+    if (!m_state->session)
+        return "not_connected";
+    const auto result = libssh::downloadPrivateSftpFile(
+        m_state->session.get(), remoteFile, expectedBytes, expectedSha256, payload);
+    switch (result) {
+    case libssh::PrivateDownloadResult::Success: return {};
+    case libssh::PrivateDownloadResult::InvalidRequest: return "invalid_private_download";
+    case libssh::PrivateDownloadResult::UnsafePath: return "unsafe_private_download_path";
+    case libssh::PrivateDownloadResult::TransferFailed:
+        libssh::shutdownTransport(m_state->session.get());
+        m_state->session.reset();
+        return "private_download_failed";
+    }
+    return "private_download_failed";
+}
+
 QString PinnedSshSession::upload(QIODevice &source, const QString &remoteFile, qint64 expectedBytes, const std::atomic_bool *cancel)
 {
     if (!m_state->session || !validSize(expectedBytes) || !source.isReadable()) return "invalid_transfer";

@@ -92,6 +92,22 @@ def main():
             assert upload(child / "payload").returncode != 0
             assert upload(private / "oversize", payload=b"x" * (2 * 1024 * 1024 + 1)).returncode != 0
             assert not (private / "oversize").exists()
+            def download(path, size=len(payload), digest=hashlib.sha256(payload).hexdigest(), port=2222):
+                return upload("--download", path, size, digest, port=port, payload=b"")
+            assert download(first).returncode == 0
+            assert download(first, size=len(payload) - 1).returncode != 0
+            assert download(first, digest="0" * 64).returncode != 0
+            assert download(first, digest="invalid").returncode != 0
+            assert download(first, size=2 * 1024 * 1024 + 1).returncode != 0
+            assert download(link).returncode != 0
+            assert download(parent_link / first.name).returncode != 0
+            first.chmod(0o644)
+            assert download(first).returncode != 0
+            first.chmod(0o600)
+            assert download(first).returncode == 0
+            empty = private / "empty"
+            empty.touch(mode=0o600)
+            assert download(empty, size=0, digest=hashlib.sha256(b"").hexdigest()).returncode == 0
             staged_config = private / "gateway.pending"
             gateway_payload = json.dumps(config(), sort_keys=True).encode()
             assert upload(staged_config, payload=gateway_payload).returncode == 0
@@ -150,6 +166,9 @@ def main():
             stalled = upload(private / "stalled", port=2223, timeout=40)
             assert stalled.returncode != 0 and time.monotonic() - began < 35, "stalled SFTP was not bounded"
             began = time.monotonic()
+            assert download(first, port=2223).returncode != 0
+            assert time.monotonic() - began < 35, "stalled private download was not bounded"
+            began = time.monotonic()
             command = upload("--stall-command", timeout=40)
             duration = time.monotonic() - began
             assert command.returncode == 3 and duration < 35, (
@@ -157,6 +176,12 @@ def main():
             pinned_file = private / "pinned.pending"
             pinned = upload("--pinned-upload", pinned_file, payload=payload)
             assert pinned.returncode == 0 and pinned_file.read_bytes() == payload, "pinned private upload failed"
+            assert upload("--pinned-download", pinned_file, len(payload),
+                          hashlib.sha256(payload).hexdigest(), payload=b"").returncode == 0
+            assert upload("--pinned-download", pinned_file, len(payload),
+                          "0" * 64, payload=b"").returncode == 25
+            assert upload("--pinned-download", link, len(payload),
+                          hashlib.sha256(payload).hexdigest(), payload=b"").returncode == 25
             command = upload("--pinned-command", "stderr", payload=b"")
             assert command.returncode == 0 and json.loads(command.stdout)["complete"] is True, (
                 "pinned command did not drain stderr/collect exact JSON")
@@ -169,7 +194,8 @@ def main():
                  "--pinned-upload", str(private / "wrong-host")], input=b"must-not-be-uploaded",
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
             assert denied.returncode == 21 and not (private / "wrong-host").exists()
-            print("PASS: real SSH/SFTP private uploads, same-session reuse, 0600, no overwrite/symlink,"
+            print("PASS: real SSH/SFTP private uploads/downloads, exact size/hash, cleared failure output,"
+                  " same-session reuse, 0600, no overwrite/symlink,"
                   " private paths, size bound, immutable worker bootstrap, atomic host import"
                   " resumable private staging, pinned-session upload/host-key checks"
                   " and stalled SFTP/SSH-command deadlines")
