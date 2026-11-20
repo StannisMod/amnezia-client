@@ -54,6 +54,45 @@ def main():
                 source.write_bytes((SCRIPTS / name).read_bytes())
                 source.chmod(0o600)
                 manifest[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+            # Independent entry image receipt: first-leg keys are entry-owned,
+            # not derived from exit identity and never exported by this job.
+            entry_pair = str(uuid.uuid4())
+            Path("/opt/amnezia").mkdir(mode=0o755, parents=True, exist_ok=True)
+            entry_installed = install(staging, 0, entry_pair,
+                json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
+            entry_state = Path(entry_installed["stateDirectory"])
+            entry_image_request = {
+                "version": 1, "pairId": entry_pair, "operationId": str(uuid.uuid4()),
+                "revision": "3", "role": "entry", "topologyDigest": "1" * 64,
+                "sourceDigest": digest, "workerBundle": entry_installed["bundleDigest"],
+            }
+            save_private(entry_state / "image-job.json", {
+                "request": entry_image_request, "complete": True, "failed": False, "imageId": image["Id"],
+            })
+            entry_material_request = {**entry_image_request, "imageId": image["Id"], "protocolSpec": {
+                "protocol": "amnezia-wireguard", "endpoint": "192.0.2.2", "port": 51821,
+                "network": "10.201.0.0/24", "mtu": 1380, "awg": {},
+            }}
+            entry_command = ["python3", "-B", "-E", "-s",
+                str(Path(entry_installed["workersDirectory"]) / "entry_material_job.py"),
+                "--state-dir", str(entry_state), "--request-base64",
+                base64.b64encode(json.dumps(entry_material_request).encode()).decode()]
+            entry_raw = call(*entry_command)
+            assert json.loads(entry_raw)["complete"] is True
+            entry_material_path = entry_state / "entry-material/material.json"
+            entry_bytes = entry_material_path.read_bytes()
+            assert call(*entry_command) == entry_raw and entry_material_path.read_bytes() == entry_bytes
+            assert b"PrivateKey" not in entry_raw and b"nativeProfile" not in entry_raw
+            assert not (entry_state / "exit-identity").exists()
+            pending_entry = private_json(entry_state / "entry-material-job.json")
+            pending_entry.update(complete=False, materialDigest=None)
+            save_private(entry_state / "entry-material-job.json", pending_entry)
+            assert call(*entry_command) == entry_raw and entry_material_path.read_bytes() == entry_bytes
+            entry_material_path.unlink()
+            denied_entry = subprocess.run(entry_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+            assert denied_entry.returncode != 0 and not entry_material_path.exists()
+            print("PASS: installed entry material, independent native keys, stable pending replay,"
+                  " no profile export or exit identity and no completed-key regeneration", flush=True)
             pair = str(uuid.uuid4())
             Path("/opt/amnezia").mkdir(mode=0o755, parents=True, exist_ok=True)
             installed = install(staging, 0, pair,

@@ -17,6 +17,7 @@ FILES = {
     "exit_material_job.py",
     "exit_protocol_data.py", "exit_runtime.py",
     "host_service.py",
+    "entry_material_job.py",
 }
 LIMIT = 2 * 1024 * 1024
 

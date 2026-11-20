@@ -26,6 +26,15 @@ change its existing installation eligibility.
   Automatic entry material staging, host ownership and persistent service still
   require integration before this becomes an installer.
 
+- `entry_material_job.py` (installed acceptance passed): first-leg native
+  material generation bound to a completed entry image/source/topology/operation/
+  bundle. It reuses the exit material generation journal/container boundary,
+  but requires no exit identity and explicitly refuses the inherited internal
+  client export API. Pending precedes crypto; completed-key loss cannot regenerate
+  material. Python123 passed. Host bundle now has fifteen modules.
+  Real installed entry/exit material and exit host-owner acceptance, full Linux
+  build with 35/35 CTest, and SFTP/bootstrap regressions passed.
+
 - `host_service.py` (real systemd acceptance passed): durable exit-service plan
   and desired state, owned systemd unit installation, restart-on-failure and
   Docker restart propagation. Pending precedes effects; stopped desired state

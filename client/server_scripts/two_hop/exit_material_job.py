@@ -48,6 +48,9 @@ def check_material(path, required):
 
 
 class ExitMaterialJob:
+    role = "exit"
+    validate_request = staticmethod(validate)
+
     def __init__(self, directory, docker=None):
         self.directory = Path(directory)
         check_directory(self.directory, 0)
@@ -55,15 +58,21 @@ class ExitMaterialJob:
                 "unsafe_exit_material_mount")
         self.docker = docker or Docker()
 
-    def run_once(self, request):
-        digest, identity_request = validate(request)
+    def prerequisite(self, request, identity_request):
         # Do not turn a pending identity into a material-generation prerequisite.
         identity = private_json(self.directory / "exit-identity-job.json", maximum=8192)
         require(identity.get("complete") is True and identity.get("request") == identity_request,
                 "exit_material_identity_not_complete")
-        fd = locked(self.directory / "exit-material-job.lock")
+
+    def recheck(self, request, identity_request):
+        ExitIdentityJob(self.directory, self.docker).run_once(identity_request)
+
+    def run_once(self, request):
+        digest, identity_request = self.validate_request(request)
+        self.prerequisite(request, identity_request)
+        fd = locked(self.directory / (self.role + "-material-job.lock"))
         try:
-            path = self.directory / "exit-material-job.json"
+            path = self.directory / (self.role + "-material-job.json")
             try:
                 stored = private_json(path, maximum=32768)
             except FileNotFoundError:
@@ -83,8 +92,8 @@ class ExitMaterialJob:
                 require(stored["materialDigest"] is None, "invalid_pending_exit_material_digest")
             # Recheck the current image source and the actual unchanged private
             # identity, not just a historical completed receipt.
-            ExitIdentityJob(self.directory, self.docker).run_once(identity_request)
-            material_directory = self.directory / "exit-material"
+            self.recheck(request, identity_request)
+            material_directory = self.directory / (self.role + "-material")
             if not stored["complete"]:
                 try:
                     material_directory.mkdir(mode=0o700)
@@ -107,7 +116,7 @@ class ExitMaterialJob:
                 "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                 "--cpus", "1", "--memory", "64m", "--memory-swap", "64m", "--pids-limit", "64",
                 "--label", PAIR_LABEL + "=" + request["pairId"],
-                "--label", ROLE_LABEL + "=exit-material",
+                "--label", ROLE_LABEL + "=" + self.role + "-material",
                 "--mount", f"type=bind,source={material_directory},target=/material",
                 "--entrypoint", "python3", request["imageId"], "-I", "-c", code,
                 base64.b64encode(canonical(request["protocolSpec"])).decode(), digest,
