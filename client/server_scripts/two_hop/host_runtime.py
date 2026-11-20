@@ -259,16 +259,6 @@ class MaterialEntryRuntime(EntryRuntime):
         self.gateway_config_path = self.directory / "gateway.json"
         require(hashlib.sha256(private_bytes(self.gateway_config_path)).hexdigest() == request["gatewayDigest"],
                 "entry_gateway_config_changed")
-        self.gateway_digest = request["gatewayDigest"]
-        self.gateway_state = self.directory / "gateway-runtime-state"
-        if os.path.lexists(self.gateway_state):
-            check_directory(self.gateway_state, os.geteuid())
-        self.gateway_command = ["/opt/amnezia/two_hop/gateway_runtime.py", "--config", "/etc/amnezia-gateway.json",
-                                "--state-dir", "/run/amnezia-two-hop"]
-        self.gateway_mounts = {
-            "/etc/amnezia-gateway.json": (str(self.gateway_config_path), False),
-            "/run/amnezia-two-hop": (str(self.gateway_state), True),
-        }
         journal = private_record(self.directory / "entry-material-job.json")
         binding, _ = validate(journal["request"])
         material_request = journal["request"]
@@ -292,22 +282,68 @@ class MaterialEntryRuntime(EntryRuntime):
                 and ipaddress.ip_address(gateway.health_address) not in network
                 and ipaddress.ip_address(private_json(self.directory / "gateway.json")["endpoint"]) not in network,
                 "entry_runtime_network_conflict")
-        self.listener_config = {"version": 1, "pairId": self.pair_id, "binding": binding,
-                                "materialDigest": journal["materialDigest"]}
-        self.listener_digest = hashlib.sha256(canonical(self.listener_config)).hexdigest()
-        self.listener_path = self.directory / "entry-listener.json"
+        self._configure_public(request, binding, journal["materialDigest"])
+        if os.path.lexists(self.gateway_state):
+            check_directory(self.gateway_state, os.geteuid())
         if os.path.lexists(self.listener_path):
             require(private_record(self.listener_path) == self.listener_config, "entry_listener_config_changed")
-        self.listener_work = self.directory / "entry-listener-state"
         if os.path.lexists(self.listener_work):
             check_directory(self.listener_work, os.geteuid())
         self.listener_material = material
+
+    def _configure_public(self, request, binding, material_digest, removal_only=False):
+        from exit_protocol_data import canonical
+        self.removal_only = removal_only
+        self.gateway_config_path = self.directory / "gateway.json"
+        self.gateway_digest = request["gatewayDigest"]
+        self.gateway_state = self.directory / "gateway-runtime-state"
+        self.gateway_command = ["/opt/amnezia/two_hop/gateway_runtime.py", "--config", "/etc/amnezia-gateway.json",
+                                "--state-dir", "/run/amnezia-two-hop"]
+        self.gateway_mounts = {
+            "/etc/amnezia-gateway.json": (str(self.gateway_config_path), False),
+            "/run/amnezia-two-hop": (str(self.gateway_state), True),
+        }
+        self.listener_config = {"version": 1, "pairId": self.pair_id, "binding": binding,
+                                "materialDigest": material_digest}
+        self.listener_digest = hashlib.sha256(canonical(self.listener_config)).hexdigest()
+        self.listener_path = self.directory / "entry-listener.json"
+        self.listener_work = self.directory / "entry-listener-state"
         self.listener_command = ["/opt/amnezia/two_hop/entry_runtime.py", "--config", "/etc/amnezia-entry.json",
                                  "--material", "/material/material.json", "--state-dir", "/runtime"]
         self.listener_mounts = {
             "/etc/amnezia-entry.json": (str(self.listener_path), False),
-            "/material": (str(material_directory), False), "/runtime": (str(self.listener_work), True),
+            "/material": (str(self.directory / "entry-material"), False),
+            "/runtime": (str(self.listener_work), True),
         }
+
+    @classmethod
+    def for_removal(cls, request, directory, docker=None, clock=time.monotonic):
+        from entry_material_job import validate
+        from exit_protocol_data import private_record
+        from host_job import validate as validate_host
+        validate_host(request)
+        owner = cls.__new__(cls)
+        settings = request["runtime"]
+        EntryRuntime.__init__(owner, request["pairId"], directory, settings["gatewayImage"], settings["entryImage"],
+                              settings["entryProtocol"], settings["entryPort"], settings["entryTransport"], docker, clock)
+        journal = private_record(owner.directory / "entry-material-job.json")
+        binding, _ = validate(journal["request"])
+        material_request = journal["request"]
+        material_digest = journal.get("materialDigest")
+        require(set(journal) == {"request", "complete", "materialDigest"} and journal["complete"] is True
+                and all(material_request[name] == request[name]
+                        for name in ("pairId", "operationId", "revision", "workerBundle", "topologyDigest"))
+                and material_request["imageId"] == owner.entry_image == owner.gateway_image
+                and material_request["protocolSpec"]["protocol"] == owner.protocol
+                and material_request["protocolSpec"]["port"] == owner.port
+                and isinstance(material_digest, str) and re.fullmatch(r"[0-9a-f]{64}", material_digest),
+                "entry_removal_public_binding_changed")
+        owner._configure_public(request, binding, material_digest, removal_only=True)
+        return owner
+
+    def reconcile(self, desired_admit):
+        require(not self.removal_only, "entry_removal_owner_cannot_start")
+        return super().reconcile(desired_admit)
 
     def owned(self, name, role):
         container = super().owned(name, role)
@@ -390,6 +426,7 @@ class MaterialEntryRuntime(EntryRuntime):
             and type(status["adapterGeneration"]) is int and status["adapterGeneration"] >= 0 else None
 
     def create_gateway(self):
+        require(not self.removal_only, "entry_removal_owner_cannot_start")
         instance = str(uuid.uuid4())
         arguments = [
             "container", "create", "--name", self.gateway_name, "--restart", "no",
@@ -426,6 +463,7 @@ class MaterialEntryRuntime(EntryRuntime):
             return False
 
     def create_entry(self, gateway):
+        require(not self.removal_only, "entry_removal_owner_cannot_start")
         from exit_protocol_data import private_record, publish_record
         from gateway_runtime import private_bytes
         from import_staged import check_directory

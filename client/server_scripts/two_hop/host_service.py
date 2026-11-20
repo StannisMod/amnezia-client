@@ -322,6 +322,9 @@ class EntryServiceJob(ExitServiceJob):
 
     def runtime(self, request, removal=False):
         self.validate_request(request)
+        if removal:
+            factory = getattr(self.runtime_factory, "for_removal", self.runtime_factory)
+            return factory(request, self.directory)
         require(hashlib.sha256(private_bytes(self.directory / "gateway.json")).hexdigest()
                 == request["gatewayDigest"], "entry_service_gateway_changed")
         return self.runtime_factory(request, self.directory)

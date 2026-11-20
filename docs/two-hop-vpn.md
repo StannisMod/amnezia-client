@@ -13,6 +13,15 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Entry broken-pair removal (actual systemd acceptance passed):
+  `MaterialEntryRuntime.for_removal` reconstructs exact container ownership
+  exclusively from the public bound request/material journal. It does not read
+  or regenerate entry keys, gateway config or installed image contents. This
+  removal-only owner cannot reconcile/start listeners or gateway. Service stop
+  persists stopped intent, closes admission and removes listener before gateway.
+  Python134 passed. Real systemd stop after private material/config loss,
+  full Linux build/35 CTest and SFTP/bootstrap regressions passed.
+
 - Material-backed gateway isolation (actual systemd/Docker acceptance passed):
   the gateway now has a read-only root and config, a separate writable runtime
   directory, dropped capabilities with an exact allowlist, bounded resources and

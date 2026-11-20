@@ -119,6 +119,33 @@ class EntryHostRuntimeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.owner.owned(self.owner.gateway_name, "gateway")
 
+    def test_removal_uses_public_binding_after_private_material_and_gateway_loss(self):
+        self.owner.close_control()
+        (self.directory / "entry-material/material.json").unlink()
+        (self.directory / "gateway.json").unlink()
+        removal = MaterialEntryRuntime.for_removal(self.request, self.directory, self.material.docker)
+        for start in (lambda: removal.reconcile(False), removal.create_gateway,
+                      lambda: removal.create_entry({"Id": "f" * 64})):
+            with self.assertRaises(ValueError):
+                start()
+        container = self.gateway_container()
+        actions = []
+        self.material.docker.inspect = lambda name: container if name == removal.gateway_name else None
+        def call(arguments):
+            nonlocal container
+            actions.append(arguments[1])
+            if arguments[1] == "stop":
+                container["State"]["Running"] = False
+            if arguments[1] == "rm":
+                container = None
+        self.material.docker.call = call
+        removal.remove()
+        self.assertEqual(actions, ["stop", "rm"])
+        self.assertIsNone(container)
+        self.assertFalse((self.directory / "entry-material/material.json").exists())
+        self.assertFalse((self.directory / "gateway.json").exists())
+        removal.remove()
+
     def test_process_observation_is_fresh_and_instance_bound(self):
         self.owner.listener_work.mkdir(mode=0o700)
         instance = "a1223344-5566-7788-9900-aabbccddeeff"

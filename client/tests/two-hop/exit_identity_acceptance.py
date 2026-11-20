@@ -189,16 +189,22 @@ print(json.dumps({'running':container is not None and container['State']['Runnin
                     "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
                 entry_removal.update(step="remove-entry", revision="7", planDigest=hashlib.sha256(
                     json.dumps(entry_host_request, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
+                # Broken-pair cleanup must not require surviving private bytes
+                # or silently recreate keys/config merely to stop containers.
+                entry_material_path.unlink()
+                (entry_state / "gateway.json").unlink()
                 entry_stopped = json.loads(call("python3", "-B", "-E", "-s", entry_service, "--entry",
                     "--state-dir", str(entry_state), "--request-base64",
                     base64.b64encode(json.dumps(entry_removal).encode()).decode(), "--stop"))
                 assert entry_stopped["complete"] is True
                 assert not Path("/etc/systemd/system", entry_unit).exists()
                 assert not private_json(entry_state / "entry-service-control.json")["running"]
-                assert entry_material_path.read_bytes() == entry_bytes
+                assert not entry_material_path.exists() and not (entry_state / "gateway.json").exists()
+                call("python3", "-B", "-E", "-s", entry_service, "--entry",
+                     "--state-dir", str(entry_state), "--serve")
                 print("PASS: installed systemd entry service, closed unhealthy gateway, gateway/supervisor"
-                      " SIGKILL recovery and durable stop without activation or key changes", flush=True)
-            entry_material_path.unlink()
+                      " SIGKILL recovery and durable stop after private material/config loss", flush=True)
+            entry_material_path.unlink(missing_ok=True)
             denied_entry = subprocess.run(entry_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
             assert denied_entry.returncode != 0 and not entry_material_path.exists()
             print("PASS: installed entry material, independent native keys, stable pending replay,"
