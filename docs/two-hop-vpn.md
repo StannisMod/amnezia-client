@@ -13,6 +13,11 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Removal coordinator (full Linux build/35 CTest passed): executes at most one ordered
+  removal action, persists journal intent before SSH, reconciles pending replay,
+  and advances only after strict worker completion. Entry failure never invokes
+  exit. Full installation orchestration/UI remain unfinished.
+
 - App service removal plans (full Linux build/35 CTest passed): bind stop requests to saved
   original service plans, persist before SSH, and strictly verify completion.
   Worker completion does not itself acknowledge the cross-host journal.

@@ -10,6 +10,7 @@
 #include "secureQSettings.h"
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
 #include "core/controllers/selfhosted/twoHopDeploymentJournal.h"
+#include "core/controllers/selfhosted/twoHopDeploymentCoordinator.h"
 
 using namespace amnezia;
 
@@ -380,6 +381,42 @@ private slots:
         auto wrongRemoval = removing;
         wrongRemoval.step = TwoHopOperation::Step::RemoveExit;
         QVERIFY(!TwoHopServiceRemovalPlan::create(wrongRemoval, *entry));
+        const QJsonObject review {
+            {"hostName", "entry.test"}, {"userName", "root"}, {"port", 22}, {"address", "192.0.2.2"},
+            {"fingerprint", "SHA256:" + QString::fromLatin1(
+                QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals))}, {"algorithm", "ssh-ed25519"}
+        };
+        auto exitReview = review;
+        exitReview.insert("address", "192.0.2.100");
+        QJsonArray history;
+        int revision = 0;
+        for (const auto &step : {"preflight", "prepare-exit", "prepare-entry", "verify", "activate"})
+            history.append(QJsonObject {{"step", step}, {"revision", QString::number(++revision)},
+                {"requestDigest", QString(64, 'a')}, {"receiptDigest", QString(64, 'b')}});
+        const QJsonObject journalRecord {
+            {"version", 1}, {"operation", removing.toJson()}, {"entryReview", review},
+            {"exitReview", exitReview}, {"history", history}
+        };
+        auto removalJournal = TwoHopDeploymentJournal::fromJson(journalRecord);
+        QVERIFY(removalJournal);
+        settings.setValue("Conf/twoHopDeployment/" + removal->pairId(),
+            QJsonDocument(journalRecord).toJson(QJsonDocument::Compact));
+        QVERIFY(settings.sync());
+        Transport unusedExit(*removal);
+        const auto deniedRemoval = TwoHopDeploymentCoordinator::removeNext(
+            *removalJournal, settings, removalTransport, unusedExit);
+        QVERIFY(deniedRemoval.error != ErrorCode::NoError);
+        QCOMPARE(removalJournal->operation().step, TwoHopOperation::Step::RemoveEntry);
+        QVERIFY(removalJournal->operation().pending);
+        QVERIFY(unusedExit.commands.isEmpty());
+        removalTransport.corrupt.clear();
+        const auto reconciled = TwoHopDeploymentCoordinator::removeNext(
+            *removalJournal, settings, removalTransport, unusedExit);
+        QCOMPARE(reconciled.error, ErrorCode::NoError);
+        QVERIFY(reconciled.complete);
+        QCOMPARE(removalJournal->operation().step, TwoHopOperation::Step::RemoveExit);
+        QVERIFY(!removalJournal->operation().pending);
+        QVERIFY(unusedExit.commands.isEmpty());
     }
 
     void persistsExitMaterialBeforeEffectsAndRestoresBoundRequest()
