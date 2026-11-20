@@ -2,6 +2,8 @@
 
 #include <QCryptographicHash>
 #include <QFile>
+#include <QHostAddress>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include "core/utils/selfhosted/sshSession.h"
@@ -526,6 +528,149 @@ TwoHopWorkerResult TwoHopSshWorker::initializeExitMaterialPersisted(const TwoHop
         + " --state-dir " + quote(base + "/state")
         + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64())), output);
     return error == ErrorCode::NoError ? materialReceipt(plan, object(output)) : failed(error);
+}
+
+std::optional<TwoHopExitServicePlan> TwoHopExitServicePlan::create(
+    const TwoHopOperation &operation, const TwoHopExitMaterialPlan &material,
+    const QJsonObject &completedMaterialReceipt, const QJsonObject &completedIdentityReceipt,
+    const QJsonObject &health)
+{
+    const auto checked = TwoHopExitMaterialPlan::create(operation, completedIdentityReceipt,
+        material.request().value("protocolSpec").toObject());
+    if (!checked || checked->request() != material.request()
+        || materialReceipt(material, completedMaterialReceipt).error != ErrorCode::NoError)
+        return std::nullopt;
+    auto request = material.request();
+    request.remove("protocolSpec");
+    request.remove("role");
+    request.remove("sourceDigest");
+    request.insert("step", "prepare-exit");
+    request.insert("materialRequestDigest", material.requestDigest());
+    request.insert("materialDigest", completedMaterialReceipt.value("materialDigest"));
+    request.insert("runtime", QJsonObject {
+        {"version", 1}, {"pairId", material.pairId()}, {"binding", material.requestDigest()},
+        {"materialDigest", completedMaterialReceipt.value("materialDigest")},
+        {"publicKey", completedIdentityReceipt.value("publicKey")}, {"wan", "eth0"}, {"health", health}
+    });
+    return resume(operation, request);
+}
+
+std::optional<TwoHopExitServicePlan> TwoHopExitServicePlan::resume(
+    const TwoHopOperation &operation, const QJsonObject &request)
+{
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    static const QRegularExpression image(QStringLiteral("\\Asha256:[0-9a-f]{64}\\z"));
+    if (request.size() != 11 || imageRole(operation) != "exit" || !versionOne(request)
+        || request.value("pairId").toString() != operation.topology.id
+        || request.value("operationId").toString() != operation.id
+        || request.value("revision").toString() != QString::number(operation.revision)
+        || request.value("step").toString() != "prepare-exit"
+        || request.value("topologyDigest").toString()
+            != hash(QJsonDocument(operation.topology.toJson()).toJson(QJsonDocument::Compact))
+        || !digest.match(request.value("workerBundle").toString()).hasMatch()
+        || !image.match(request.value("imageId").toString()).hasMatch()
+        || !digest.match(request.value("materialRequestDigest").toString()).hasMatch()
+        || !digest.match(request.value("materialDigest").toString()).hasMatch()
+        || !request.value("runtime").isObject())
+        return std::nullopt;
+    const auto runtime = request.value("runtime").toObject();
+    const auto pin = runtime.value("publicKey").toString().toLatin1();
+    const auto raw = QByteArray::fromBase64(pin);
+    if (runtime.size() != 7 || !versionOne(runtime) || runtime.value("pairId") != request.value("pairId")
+        || runtime.value("binding") != request.value("materialRequestDigest")
+        || runtime.value("materialDigest") != request.value("materialDigest")
+        || runtime.value("wan").toString() != "eth0" || raw.size() != 32 || raw.toBase64() != pin
+        || !runtime.value("health").isObject())
+        return std::nullopt;
+    const auto health = runtime.value("health").toObject();
+    auto ipv4 = [](const QJsonValue &value) {
+        const QHostAddress address(value.toString());
+        return value.isString() && address.protocol() == QAbstractSocket::IPv4Protocol
+            && address.toString() == value.toString();
+    };
+    const QHostAddress address(health.value("address").toString());
+    const quint32 ip = address.toIPv4Address();
+    if (health.size() != 4 || !ipv4(health.value("address"))
+        || !((ip >> 24) == 10 || (ip >> 20) == 0xac1 || (ip >> 16) == 0xc0a8)
+        || !health.value("resolvers").isArray())
+        return std::nullopt;
+    for (const auto &port : {"adminPort", "clientPort"}) {
+        const auto value = health.value(port);
+        if (!value.isDouble() || value.toDouble() != value.toInt() || value.toInt() < 1 || value.toInt() > 65535)
+            return std::nullopt;
+    }
+    const auto resolvers = health.value("resolvers").toArray();
+    if (health.value("adminPort") == health.value("clientPort") || resolvers.isEmpty() || resolvers.size() > 4)
+        return std::nullopt;
+    for (const auto &resolver : resolvers) {
+        const QHostAddress dns(resolver.toString());
+        if (!ipv4(resolver) || dns.isNull() || dns.isLoopback() || dns.isMulticast())
+            return std::nullopt;
+    }
+    TwoHopExitServicePlan plan;
+    plan.m_request = request;
+    return plan;
+}
+
+QString TwoHopExitServicePlan::requestDigest() const
+{
+    return hash(QJsonDocument(m_request).toJson(QJsonDocument::Compact));
+}
+
+static TwoHopWorkerResult exitServiceCommand(const TwoHopExitServicePlan &plan,
+    TwoHopSshTransport &transport, bool install)
+{
+    const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
+    QByteArray output;
+    const auto error = transport.runPublicCommand(
+        "sudo -n python3 -B -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/host_service.py")
+        + " --state-dir " + quote(base + "/state")
+        + " --request-base64 " + quote(QString::fromLatin1(
+            QJsonDocument(plan.request()).toJson(QJsonDocument::Compact).toBase64()))
+        + (install ? " --install" : " --poll"), output);
+    if (error != ErrorCode::NoError)
+        return failed(error);
+    const auto receipt = object(output);
+    const auto request = plan.request();
+    if (receipt.size() != 10 || receipt.value("requestDigest").toString() != plan.requestDigest())
+        return failed();
+    for (const auto &field : {"version", "pairId", "operationId", "revision", "step"}) {
+        if (receipt.value(field) != request.value(field))
+            return failed();
+    }
+    for (const auto &field : {"complete", "desiredRunning", "unitActive", "processesRunning"}) {
+        if (!receipt.value(field).isBool())
+            return failed();
+    }
+    // Historical process installation acknowledgement only, never readiness.
+    return {ErrorCode::NoError, receipt.value("complete").toBool(), receipt};
+}
+
+TwoHopWorkerResult TwoHopSshWorker::prepareExitServicePersisted(const TwoHopOperation &operation,
+    const TwoHopExitServicePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    if (!TwoHopExitServicePlan::resume(operation, plan.request())
+        || !persistPending(settings, "Conf/twoHopPendingExitService/" + plan.pairId(), operation, plan.request()))
+        return failed();
+    return exitServiceCommand(plan, transport, true);
+}
+
+TwoHopWorkerResult TwoHopSshWorker::pollExitService(const TwoHopExitServicePlan &plan, TwoHopSshTransport &transport)
+{
+    return exitServiceCommand(plan, transport, false);
+}
+
+std::optional<TwoHopExitServicePlan> TwoHopSshWorker::pendingExitService(const QString &pairId,
+    SecureQSettings &settings, TwoHopOperation *operation)
+{
+    TwoHopOperation op;
+    const auto request = pendingRequest(settings, "Conf/twoHopPendingExitService/" + pairId, pairId, op);
+    if (!request)
+        return std::nullopt;
+    auto plan = TwoHopExitServicePlan::resume(op, *request);
+    if (plan && operation)
+        *operation = op;
+    return plan;
 }
 
 static QJsonObject serviceClientSnapshot(const TwoHopExitMaterialPlan &plan,

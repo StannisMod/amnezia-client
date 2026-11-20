@@ -135,9 +135,31 @@ private:
     QByteArray m_requestBytes;
 };
 
+// Public process-supervision plan only. Completion never authorizes admission
+// or device profile issuance; authenticated full-path verification is separate.
+class TwoHopExitServicePlan
+{
+public:
+    static std::optional<TwoHopExitServicePlan> create(const TwoHopOperation &operation,
+        const TwoHopExitMaterialPlan &material, const QJsonObject &completedMaterialReceipt,
+        const QJsonObject &completedIdentityReceipt, const QJsonObject &health);
+    static std::optional<TwoHopExitServicePlan> resume(const TwoHopOperation &operation, const QJsonObject &request);
+    QJsonObject request() const { return m_request; }
+    QString requestDigest() const;
+    QString pairId() const { return m_request.value("pairId").toString(); }
+    QString bundleDigest() const { return m_request.value("workerBundle").toString(); }
+private:
+    QJsonObject m_request;
+};
+
 class TwoHopSshWorker
 {
 public:
+    static TwoHopWorkerResult prepareExitServicePersisted(const TwoHopOperation &operation,
+        const TwoHopExitServicePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static std::optional<TwoHopExitServicePlan> pendingExitService(const QString &pairId,
+        SecureQSettings &settings, TwoHopOperation *operation = nullptr);
+    static TwoHopWorkerResult pollExitService(const TwoHopExitServicePlan &plan, TwoHopSshTransport &transport);
     // Only closed prepare-entry of ALREADY staged images/volumes is supported.
     // No activation, profile issuance or operation acknowledgement is implicit.
     static TwoHopWorkerResult prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);

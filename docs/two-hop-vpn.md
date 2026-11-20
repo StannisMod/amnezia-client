@@ -27,6 +27,10 @@ change its existing installation eligibility.
   and durable no-resurrection stop. This does not establish host OS reboot
   acceptance. Updated full Linux app/service build, 35/35 CTest, real
   SFTP/bootstrap and installed image-job recovery regressions passed.
+  App-side `TwoHopExitServicePlan` now has persisted-before-SSH installation,
+  recovery and process polling (full Linux build and 35/35 CTest passed). It binds matching completed
+  material/identity and public runtime health parameters; pending service settings
+  are excluded from backups. This is not yet wired into the installer controller.
 
 - Host `ExitRuntime` validates completed material/
   identity/image-source binding, creates a resource-bounded read-only exit

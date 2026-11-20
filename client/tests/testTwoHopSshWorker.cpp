@@ -63,6 +63,7 @@ public:
     QString directory() const { return "/tmp/amnezia-two-hop-1000-" + plan.requestDigest(); }
     QJsonArray existing;
     QByteArray privatePayload;
+    QJsonObject lastReceipt;
     QStringList downloads;
 
     ErrorCode downloadPrivate(const QString &path, qint64, const QByteArray &, QByteArray &payload) override
@@ -120,6 +121,17 @@ public:
                        {"sha256", digest(bytes)}, {"bytes", bytes.size()}};
             if (corrupt == "import")
                 receipt.insert("sha256", QString(64, '0'));
+        } else if (command.contains("/host_service.py")) {
+            const auto request = plan.request();
+            for (const auto &field : {"version", "pairId", "operationId", "revision", "step"})
+                receipt.insert(field, request.value(field));
+            receipt.insert("requestDigest", corrupt == "digest" ? QString(64, '0') : plan.requestDigest());
+            receipt.insert("complete", complete);
+            receipt.insert("desiredRunning", true);
+            receipt.insert("unitActive", false);
+            receipt.insert("processesRunning", false);
+            if (corrupt == "readiness")
+                receipt.insert("ready", true);
         } else if (command.contains("/exit_material_job.py")) {
             receipt = plan.request();
             receipt.insert("requestDigest", plan.requestDigest());
@@ -154,6 +166,7 @@ public:
                 receipt.insert("requestDigest", QString(64, '0'));
         }
         output = QJsonDocument(receipt).toJson(QJsonDocument::Compact);
+        lastReceipt = receipt;
         return ErrorCode::NoError;
     }
 };
@@ -200,6 +213,56 @@ private slots:
         QVERIFY(op.pending);
         QVERIFY(!op.canIssueProfiles());
         QVERIFY(!settings.backupAppConfig().contains("twoHopPendingExitMaterial"));
+        const QJsonObject health {{"address", "10.201.0.1"}, {"adminPort", 18080}, {"clientPort", 18081},
+                                 {"resolvers", QJsonArray {"1.1.1.1"}}};
+        const auto service = TwoHopExitServicePlan::create(op, *plan, result.receipt, initialized.receipt, health);
+        QVERIFY(service);
+        QCOMPARE(service->request().keys(), (QStringList {
+            "imageId", "materialDigest", "materialRequestDigest", "operationId", "pairId",
+            "revision", "runtime", "step", "topologyDigest", "version", "workerBundle"
+        }));
+        auto wrongStep = service->request();
+        wrongStep.insert("step", "prepare-entry");
+        QVERIFY(!TwoHopExitServicePlan::resume(op, wrongStep));
+        auto unknownField = service->request();
+        unknownField.insert("sourceDigest", QString(64, 'a'));
+        QVERIFY(!TwoHopExitServicePlan::resume(op, unknownField));
+        Transport serviceTransport(*service);
+        serviceTransport.onCommand = [&] {
+            const auto stored = QJsonDocument::fromJson(settings.value(
+                "Conf/twoHopPendingExitService/" + service->pairId()).toByteArray()).object();
+            QCOMPARE(stored.value("request").toObject(), service->request());
+        };
+        const auto pendingService = TwoHopSshWorker::prepareExitServicePersisted(op, *service, settings, serviceTransport);
+        QCOMPARE(serviceTransport.commands.size(), 1);
+        QVERIFY(TwoHopExitServicePlan::resume(op, service->request()));
+        QCOMPARE(serviceTransport.lastReceipt.size(), 10);
+        QCOMPARE(serviceTransport.lastReceipt.value("requestDigest").toString(), service->requestDigest());
+        for (const auto &field : {"version", "pairId", "operationId", "revision", "step"})
+            QCOMPARE(serviceTransport.lastReceipt.value(field), service->request().value(field));
+        QCOMPARE(pendingService.error, ErrorCode::NoError);
+        QVERIFY(!pendingService.complete);
+        TwoHopOperation recoveredServiceOperation;
+        const auto recoveredService = TwoHopSshWorker::pendingExitService(service->pairId(), settings, &recoveredServiceOperation);
+        QVERIFY(recoveredService);
+        QCOMPARE(recoveredService->request(), service->request());
+        serviceTransport.complete = true;
+        const auto observedService = TwoHopSshWorker::pollExitService(*recoveredService, serviceTransport);
+        QCOMPARE(observedService.error, ErrorCode::NoError);
+        QVERIFY(observedService.complete); // historical acknowledgement, even when processes are down
+        QVERIFY(!observedService.receipt.value("processesRunning").toBool());
+        QVERIFY(!op.canIssueProfiles());
+        QVERIFY(!settings.backupAppConfig().contains("twoHopPendingExitService"));
+        serviceTransport.corrupt = "digest";
+        QVERIFY(TwoHopSshWorker::pollExitService(*service, serviceTransport).error != ErrorCode::NoError);
+        serviceTransport.corrupt = "readiness";
+        QVERIFY(TwoHopSshWorker::pollExitService(*service, serviceTransport).error != ErrorCode::NoError);
+        auto badHealth = health;
+        badHealth.insert("address", "192.0.2.1");
+        QVERIFY(!TwoHopExitServicePlan::create(op, *plan, result.receipt, initialized.receipt, badHealth));
+        auto badIdentity = initialized.receipt;
+        badIdentity.insert("publicKey", "bad-pin");
+        QVERIFY(!TwoHopExitServicePlan::create(op, *plan, result.receipt, badIdentity, health));
         const QJsonObject snapshot {
             {"version", 1}, {"pairId", plan->pairId()}, {"requestDigest", plan->requestDigest()},
             {"materialDigest", result.receipt.value("materialDigest")}, {"protocol", "amnezia-wireguard"},
