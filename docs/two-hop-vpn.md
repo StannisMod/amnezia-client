@@ -13,6 +13,10 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Reviewed SSH pair owner (Linux35/35 and SFTP passed): validates both endpoints
+  against saved reviews before authentication and exposes two reused pinned
+  transports only after both independent sessions succeed. No fallback.
+
 - Core activation/import wiring (full Linux build/35 CTest passed): derives selected exit
   public pin from mutually bound saved identity/material/service preparation,
   then uses current activation/private export and native composition with the

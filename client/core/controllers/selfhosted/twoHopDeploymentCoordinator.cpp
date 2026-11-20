@@ -6,6 +6,23 @@
 #include "importController.h"
 
 namespace amnezia {
+std::unique_ptr<TwoHopReviewedSessions> TwoHopReviewedSessions::open(
+    const TwoHopDeploymentJournal &journal, const ServerCredentials &entry, const ServerCredentials &exit)
+{
+    const auto entryPin = journal.reviewedIdentity(false, entry);
+    const auto exitPin = journal.reviewedIdentity(true, exit);
+    // Validate both before authenticating either. Credentials remain caller-owned
+    // and are never added to the public deployment journal.
+    if (!entry.isValid() || !exit.isValid() || entry.port > 65535 || exit.port > 65535
+        || !entryPin.valid() || !exitPin.valid())
+        return {};
+    auto sessions = std::unique_ptr<TwoHopReviewedSessions>(new TwoHopReviewedSessions);
+    if (!sessions->m_entry.connect(entry, entryPin).isEmpty()
+        || !sessions->m_exit.connect(exit, exitPin).isEmpty())
+        return {};
+    return sessions;
+}
+
 std::optional<TwoHopHealthEndpoint> TwoHopDeploymentCoordinator::preparedExitHealth(
     const TwoHopDeploymentJournal &journal, SecureQSettings &settings)
 {

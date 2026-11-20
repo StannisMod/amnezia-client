@@ -9,6 +9,23 @@
 class ImportController;
 
 namespace amnezia {
+// Production owner for exactly two independently authenticated pinned sessions.
+// No transport becomes available until both reviewed endpoints have connected.
+class TwoHopReviewedSessions
+{
+public:
+    static std::unique_ptr<TwoHopReviewedSessions> open(const TwoHopDeploymentJournal &journal,
+        const ServerCredentials &entry, const ServerCredentials &exit);
+    TwoHopPinnedTransport &entry() { return m_entryTransport; }
+    TwoHopPinnedTransport &exit() { return m_exitTransport; }
+private:
+    TwoHopReviewedSessions() : m_entryTransport(m_entry), m_exitTransport(m_exit) {}
+    PinnedSshSession m_entry;
+    PinnedSshSession m_exit;
+    TwoHopPinnedTransport m_entryTransport;
+    TwoHopPinnedTransport m_exitTransport;
+};
+
 class TwoHopDeploymentCoordinator
 {
 public:

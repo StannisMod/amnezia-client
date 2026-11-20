@@ -288,6 +288,10 @@ private slots:
         QVERIFY(recovered->reviewedIdentity(false, credentials).valid());
         credentials.userName = "other";
         QVERIFY(!recovered->reviewedIdentity(false, credentials).valid());
+        QVERIFY(!TwoHopReviewedSessions::open(*recovered, credentials, exit));
+        auto changedExit = exit;
+        changedExit.port = 22;
+        QVERIFY(!TwoHopReviewedSessions::open(*recovered, entry, changedExit));
         auto incorrect = recovered->operation();
         ++incorrect.revision;
         QVERIFY(!recovered->acknowledge(incorrect, QString(64, 'a'), QString(64, 'b'), settings));
