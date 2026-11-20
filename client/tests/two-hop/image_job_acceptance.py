@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Offline real Docker/BuildKit image-job lifecycle, not VPN provisioning."""
 import base64
+import fcntl
 import hashlib
 import io
 import json
 import os
+import signal
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -92,10 +95,52 @@ def main():
                        "workerBundle": installed["bundleDigest"], "role": "exit", "topologyDigest": "0" * 64}
             command = ["python3", "-E", "-s", worker, "--state-dir", str(state)]
             encoded = base64.b64encode(json.dumps(request).encode()).decode()
-            pending = json.loads(call(*command, "--request-base64", encoded,
-                                      "--source", str(source), "--source-uid", "0"))
+            # Gate the real Docker build client before exec, with inherited
+            # operation/global descriptors still open. Kill its Python parent,
+            # verify both locks remain owned, then let real BuildKit finish.
+            gate = root / "gate"
+            gate.mkdir(mode=0o700)
+            real_docker = shutil.which("docker")
+            assert real_docker
+            wrapper = gate / "docker"
+            wrapper.write_text(
+                "#!/usr/bin/python3\nimport json,os,pathlib,sys,time\n"
+                f"gate=pathlib.Path({str(gate)!r})\n"
+                "if sys.argv[1:3]==['buildx','build']:\n"
+                " (gate/'entering').write_text(json.dumps({'parent':os.getppid(),'client':os.getpid()}))\n"
+                " (gate/'entering').replace(gate/'entered')\n"
+                " deadline=time.monotonic()+90\n"
+                " while not (gate/'release').exists():\n"
+                "  if time.monotonic()>deadline:sys.exit(90)\n"
+                "  time.sleep(0.05)\n"
+                f"os.execv({real_docker!r},[{real_docker!r},*sys.argv[1:]])\n")
+            wrapper.chmod(0o700)
+            original_path = os.environ["PATH"]
+            os.environ["PATH"] = str(gate) + os.pathsep + original_path
+            try:
+                pending = json.loads(call(*command, "--request-base64", encoded,
+                                          "--source", str(source), "--source-uid", "0"))
+            finally:
+                os.environ["PATH"] = original_path
             assert pending["complete"] is False and pending["failed"] is False
             assert private_json(state / "image-job.json")["complete"] is False
+            deadline = time.monotonic() + 90
+            while not (gate / "entered").exists():
+                assert time.monotonic() < deadline, "real_build_client_gate_timeout"
+                time.sleep(0.1)
+            processes = json.loads((gate / "entered").read_text())
+            os.kill(processes["parent"], signal.SIGKILL)
+            for lock_path in (state / "image-job.lock", Path("/opt/amnezia/two-hop/image-build.lock")):
+                with lock_path.open("rb") as held:
+                    try:
+                        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        pass
+                    else:
+                        raise AssertionError("orphan Docker client lost inherited build lock")
+            still_pending = json.loads(call(*command, "--poll"))
+            assert still_pending["complete"] is False and still_pending["failed"] is False
+            (gate / "release").touch()
             deadline = time.monotonic() + 120
             while True:
                 receipt = json.loads(call(*command, "--poll"))
@@ -114,7 +159,8 @@ def main():
             assert json.loads(call(*command, "--request-base64", encoded,
                                    "--source", str(source), "--source-uid", "0")) == receipt
             print("PASS: actual installed image job, detached build/poll, bounded owned BuildKit,"
-                  " pinned image receipt and durable completion replay", flush=True)
+                  " SIGKILL parent/inherited Docker locks, pinned image receipt"
+                  " and durable completion replay", flush=True)
     finally:
         daemon.terminate()
         try:

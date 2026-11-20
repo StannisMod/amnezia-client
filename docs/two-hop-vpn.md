@@ -58,8 +58,11 @@ change its existing installation eligibility.
   71 tests. Installed-job/BuildKit acceptance passed after enabling the official
   DinD cgroup-v2 setup and validating Buildx-normalized TOML semantics rather than
   byte formatting. The final role/topology-bound request regression also passed.
-  Parent-death acceptance and application-side image-job orchestration are still
-  outstanding.
+   Real installed-job acceptance also passed SIGKILL of the Python build worker:
+   the orphan Docker client retained operation/global locks, polling stayed
+   pending and recovered a pinned receipt after release. The fixture gates the
+   client before exec of real Docker/BuildKit; it does not simulate host reboot.
+   Installer/controller integration remains outstanding.
 - `TwoHopWorkerBundle` and `TwoHopImagePlan`: shared application-side worker
   staging/bootstrap and persisted role/topology/source-bound image requests are
   implemented with separate recovery/polling APIs. Unknown, failed or unpinned
