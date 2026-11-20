@@ -231,12 +231,68 @@ class ExitMaterialJob:
                 os.close(target)
             os.close(fd)
 
+    def clean_export(self, request, uid, sha256, root=Path("/var/lib/amnezia-two-hop-exports")):
+        digest, _ = validate(request)
+        require(type(uid) is int and uid >= 0 and isinstance(sha256, str)
+                and len(sha256) == 64 and all(c in "0123456789abcdef" for c in sha256),
+                "invalid_exit_export_cleanup")
+        root = Path(root)
+        check_directory(root, 0, private=False)
+        require(root.stat().st_mode & 0o022 == 0, "unsafe_exit_export_root")
+        directory = root / (str(uid) + "-" + digest)
+        receipt = {"version": 1, "pairId": request["pairId"], "requestDigest": digest,
+                   "uid": uid, "cleaned": True}
+        fd = locked(self.directory / "exit-export.lock")
+        target = None
+        try:
+            try:
+                target = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            except FileNotFoundError:
+                return receipt
+            info = os.fstat(target)
+            require(info.st_uid in (0, uid) and info.st_mode & 0o7777 == 0o700
+                    and set(os.listdir(target)) <= {"service-client.json"}, "unsafe_exit_export_directory")
+            try:
+                source_fd = os.open("service-client.json", os.O_RDONLY | os.O_NOFOLLOW
+                                    | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=target)
+            except FileNotFoundError:
+                source_fd = None
+            if source_fd is not None:
+                with os.fdopen(source_fd, "rb") as source:
+                    before = os.fstat(source.fileno())
+                    require(stat.S_ISREG(before.st_mode) and before.st_uid in (0, uid)
+                            and before.st_nlink == 1 and before.st_mode & 0o7777 == 0o600
+                            and before.st_size <= 131072, "unsafe_exit_export_file")
+                    raw = source.read(131073)
+                    after = os.fstat(source.fileno())
+                fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns", "st_nlink")
+                require(all(getattr(before, field) == getattr(after, field) for field in fields)
+                        and hashlib.sha256(raw).hexdigest() == sha256, "exit_export_cleanup_conflict")
+                current = os.stat("service-client.json", dir_fd=target, follow_symlinks=False)
+                require(all(getattr(after, field) == getattr(current, field) for field in fields),
+                        "exit_export_cleanup_path_changed")
+                os.unlink("service-client.json", dir_fd=target)
+                os.fsync(target)
+            # Only this exact directory, never recursive cleanup of user files.
+            os.rmdir(directory)
+            parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+            return receipt
+        finally:
+            if target is not None:
+                os.close(target)
+            os.close(fd)
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state-dir", required=True)
     parser.add_argument("--request-base64", required=True)
     parser.add_argument("--export-uid", type=int)
+    parser.add_argument("--clean-export-sha256")
     args = parser.parse_args()
     require(os.geteuid() == 0 and len(args.request_base64) <= 32768, "invalid_exit_material_arguments")
     request = json.loads(base64.b64decode(args.request_base64, validate=True), object_pairs_hook=object_pairs)
@@ -250,8 +306,10 @@ def main():
         # session (without sudo provenance) may request only root-owned output.
         original = os.environ.get("SUDO_UID", "0")
         require(original.isdecimal() and args.export_uid == int(original), "wrong_exit_export_owner")
-        receipt = job.export_client(request, args.export_uid)
+        receipt = (job.clean_export(request, args.export_uid, args.clean_export_sha256)
+                   if args.clean_export_sha256 is not None else job.export_client(request, args.export_uid))
     else:
+        require(args.clean_export_sha256 is None, "missing_exit_export_cleanup_owner")
         receipt = job.run_once(request)
     print(json.dumps(receipt,
                      sort_keys=True, separators=(",", ":")), flush=True)

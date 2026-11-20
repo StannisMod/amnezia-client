@@ -165,6 +165,13 @@ public:
     static ErrorCode fetchExitServiceClient(const TwoHopOperation &operation,
         const TwoHopExitMaterialPlan &plan, const QJsonObject &completedMaterialReceipt,
         TwoHopSshTransport &transport, QByteArray &payload);
+    static std::optional<TwoHopEntryPlan> entryFromServiceClient(
+        const TwoHopOperation &entryOperation, const TwoHopOperation &exitOperation,
+        const TwoHopExitMaterialPlan &materialPlan, const QJsonObject &completedMaterialReceipt,
+        const QByteArray &privateSnapshot, const QJsonObject &network, const QJsonObject &runtime);
+    static ErrorCode cleanExitServiceClient(const TwoHopOperation &operation,
+        const TwoHopExitMaterialPlan &plan, const QJsonObject &completedMaterialReceipt,
+        const QByteArray &privateSnapshot, TwoHopSshTransport &transport);
 };
 }
 #endif

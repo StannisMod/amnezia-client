@@ -23,7 +23,15 @@ change its existing installation eligibility.
   root and non-root designated-user export passed (the latter cannot read the
   private exit identity); Python discovery passed 99 tests. Full Linux app/service
   build, all 35 CTest suites and real SFTP/bootstrap regression passed.
-  Snapshot cleanup and entry gateway import are not connected yet.
+  A follow-up adds exact-hash, non-recursive,
+  idempotent snapshot cleanup and app construction of a private entry gateway
+  plan from the fetched profile/admin key. It checks matching topology and the
+  next operation revision before using the existing staged gateway import.
+  Python discovery passed 100 tests; full Linux app/service build, 35/35 CTest,
+  real root/non-root export cleanup/re-export and SFTP regressions passed.
+  This does not acknowledge PrepareExit,
+  start a complete listener deployment, activate entry or issue profiles;
+  full installer/controller integration remains unfinished.
 
 - App-side `TwoHopExitMaterialPlan` validates a completed
   identity receipt, binds a public allowlisted protocol spec to the topology,

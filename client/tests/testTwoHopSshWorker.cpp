@@ -90,7 +90,10 @@ public:
             return ErrorCode::NoError;
         }
         QJsonObject receipt;
-        if (command.contains("--export-uid")) {
+        if (command.contains("--clean-export-sha256")) {
+            receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"requestDigest", plan.requestDigest()},
+                       {"uid", 1000}, {"cleaned", true}};
+        } else if (command.contains("--export-uid")) {
             receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"requestDigest", plan.requestDigest()},
                        {"materialDigest", QString(64, 'd')}, {"uid", 1000},
                        {"path", "/var/lib/amnezia-two-hop-exports/1000-" + plan.requestDigest() + "/service-client.json"},
@@ -210,6 +213,33 @@ private slots:
         QCOMPARE(privateOutput, transport.privatePayload);
         QCOMPARE(transport.downloads.size(), 1);
         QVERIFY(!transport.commands.join('\n').contains("SYNTHETIC-PRIVATE-SERVICE-CLIENT"));
+        auto entryOperation = op;
+        QVERIFY(entryOperation.acknowledge(op.id, op.step, op.revision));
+        QVERIFY(entryOperation.begin());
+        const QJsonObject network {
+            {"wan", "eth0"}, {"bridgeAddress", "172.31.255.1/30"},
+            {"healthAddress", "172.30.255.1"}, {"healthPort", 62000}
+        };
+        const auto entry = TwoHopSshWorker::entryFromServiceClient(
+            entryOperation, op, *plan, result.receipt, privateOutput, network, runtime());
+        QVERIFY(entry);
+        Transport entryTransport(*entry);
+        const auto staged = TwoHopSshWorker::prepareEntryPersisted(entryOperation, *entry, settings, entryTransport);
+        QCOMPARE(staged.error, ErrorCode::NoError);
+        const auto imported = QJsonDocument::fromJson(entryTransport.uploads.value(
+            entryTransport.directory() + "/gateway.pending")).object();
+        QCOMPARE(imported.value("nativeProfile"), snapshot.value("nativeProfile"));
+        QCOMPARE(imported.value("health").toObject().value("key"), snapshot.value("adminKey"));
+        QVERIFY(!imported.contains("signingKey"));
+        QVERIFY(!entryTransport.commands.join('\n').contains("SYNTHETIC-PRIVATE-SERVICE-CLIENT"));
+        QVERIFY(entryOperation.pending);
+        QVERIFY(!entryOperation.canIssueProfiles());
+        QCOMPARE(TwoHopSshWorker::cleanExitServiceClient(op, *plan, result.receipt, privateOutput, transport),
+                 ErrorCode::NoError);
+        auto wrongEntry = entryOperation;
+        wrongEntry.revision++;
+        QVERIFY(!TwoHopSshWorker::entryFromServiceClient(
+            wrongEntry, op, *plan, result.receipt, privateOutput, network, runtime()));
         for (const auto &failure : {"download", "export-path"}) {
             transport.corrupt = failure;
             QVERIFY(TwoHopSshWorker::fetchExitServiceClient(op, *plan, result.receipt, transport, privateOutput)

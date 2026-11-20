@@ -129,6 +129,17 @@ def main():
                 preexec_fn=lambda: os.setuid(user.pw_uid))
             assert readable.returncode == 0 and readable.stdout.strip().decode() == user_export["sha256"], (
                 "designated non-root user could not read export, or could read private identity")
+            clean_command = [*material_command, "--export-uid", "0",
+                             "--clean-export-sha256", exported["sha256"]]
+            assert json.loads(call(*clean_command))["cleaned"] is True
+            assert not snapshot_path.parent.exists()
+            assert json.loads(call(*clean_command))["cleaned"] is True
+            assert call(*material_command, "--export-uid", "0") == export_raw
+            assert material_path.read_bytes() == material_bytes and identity_path.read_bytes() == private_bytes
+            assert json.loads(call("env", "SUDO_UID=" + str(user.pw_uid), *material_command,
+                                   "--export-uid", str(user.pw_uid), "--clean-export-sha256",
+                                   user_export["sha256"]))["cleaned"] is True
+            assert not Path(user_export["path"]).parent.exists()
             assert b"PrivateKey" not in material_raw and b"signingKey" not in material_raw
             assert identity_path.read_bytes() == private_bytes
             save_private(state / "exit-material-job.json", {

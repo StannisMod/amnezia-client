@@ -528,6 +528,99 @@ TwoHopWorkerResult TwoHopSshWorker::initializeExitMaterialPersisted(const TwoHop
     return error == ErrorCode::NoError ? materialReceipt(plan, object(output)) : failed(error);
 }
 
+static QJsonObject serviceClientSnapshot(const TwoHopExitMaterialPlan &plan,
+    const QJsonObject &completedMaterialReceipt, const QByteArray &candidate)
+{
+    if (candidate.size() < 1 || candidate.size() > 131072)
+        return {};
+    const auto snapshot = object(candidate);
+    const auto admin = snapshot.value("adminKey").toString().toLatin1();
+    const auto decoded = QByteArray::fromBase64(admin);
+    if (snapshot.size() != 7 || !versionOne(snapshot)
+        || snapshot.value("pairId").toString() != plan.pairId()
+        || snapshot.value("requestDigest").toString() != plan.requestDigest()
+        || snapshot.value("materialDigest") != completedMaterialReceipt.value("materialDigest")
+        || snapshot.value("protocol") != plan.request().value("protocolSpec").toObject().value("protocol")
+        || !snapshot.value("nativeProfile").isString() || snapshot.value("nativeProfile").toString().isEmpty()
+        || decoded.size() != 32 || decoded.toBase64() != admin)
+        return {};
+    return snapshot;
+}
+
+std::optional<TwoHopEntryPlan> TwoHopSshWorker::entryFromServiceClient(
+    const TwoHopOperation &entryOperation, const TwoHopOperation &exitOperation,
+    const TwoHopExitMaterialPlan &materialPlan, const QJsonObject &completedMaterialReceipt,
+    const QByteArray &privateSnapshot, const QJsonObject &network, const QJsonObject &runtime)
+{
+    if (!TwoHopExitMaterialPlan::resume(exitOperation, materialPlan.request())
+        || materialReceipt(materialPlan, completedMaterialReceipt).error != ErrorCode::NoError
+        || !entryOperation.isValid() || entryOperation.step != TwoHopOperation::Step::PrepareEntry
+        || !entryOperation.pending || entryOperation.id != exitOperation.id
+        || entryOperation.topology.toJson() != exitOperation.topology.toJson()
+        || entryOperation.revision != exitOperation.revision + 1)
+        return std::nullopt;
+    const auto snapshot = serviceClientSnapshot(materialPlan, completedMaterialReceipt, privateSnapshot);
+    static const QRegularExpression interface(QStringLiteral("\\A[a-zA-Z][a-zA-Z0-9_-]{0,14}\\z"));
+    static const QRegularExpression address(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\z"));
+    static const QRegularExpression bridge(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/(?:2[4-9]|30)\\z"));
+    if (snapshot.isEmpty() || network.size() != 4
+        || !interface.match(network.value("wan").toString()).hasMatch()
+        || !address.match(network.value("healthAddress").toString()).hasMatch()
+        || !bridge.match(network.value("bridgeAddress").toString()).hasMatch()
+        || !network.value("healthPort").isDouble()
+        || network.value("healthPort").toDouble() != network.value("healthPort").toInt()
+        || network.value("healthPort").toInt() < 1 || network.value("healthPort").toInt() > 65535)
+        return std::nullopt;
+    const auto spec = materialPlan.request().value("protocolSpec").toObject();
+    const auto topology = entryOperation.topology.toJson();
+    const QJsonObject gateway {
+        {"version", 1}, {"pairId", entryOperation.topology.id},
+        {"entryProtocol", topology.value("entryProtocol")}, {"exitProtocol", topology.value("exitProtocol")},
+        {"wan", network.value("wan")}, {"nativeProfile", snapshot.value("nativeProfile")},
+        {"endpoint", spec.value("endpoint")}, {"mtu", spec.value("mtu")},
+        {"bridgeAddress", network.value("bridgeAddress")},
+        {"health", QJsonObject {{"address", network.value("healthAddress")},
+                                {"port", network.value("healthPort")}, {"key", snapshot.value("adminKey")}}}
+    };
+    // The caller must explicitly advance/persist the parent operation. Neither
+    // fetching material nor constructing this private plan acknowledges a phase.
+    return TwoHopEntryPlan::create(entryOperation, gateway, runtime);
+}
+
+ErrorCode TwoHopSshWorker::cleanExitServiceClient(const TwoHopOperation &operation,
+    const TwoHopExitMaterialPlan &plan, const QJsonObject &completedMaterialReceipt,
+    const QByteArray &privateSnapshot, TwoHopSshTransport &transport)
+{
+    if (!TwoHopExitMaterialPlan::resume(operation, plan.request())
+        || materialReceipt(plan, completedMaterialReceipt).error != ErrorCode::NoError
+        || serviceClientSnapshot(plan, completedMaterialReceipt, privateSnapshot).isEmpty())
+        return ErrorCode::SshInternalError;
+    QByteArray output;
+    auto error = transport.runPublicCommand("id -u", output);
+    if (error != ErrorCode::NoError)
+        return error;
+    const auto uidText = output.trimmed();
+    bool parsed = false;
+    const auto uid = uidText.toULongLong(&parsed);
+    if (!parsed || uid >= 4294967295ULL || QByteArray::number(uid) != uidText)
+        return ErrorCode::SshInternalError;
+    const auto base = "/opt/amnezia/two-hop/" + plan.pairId();
+    error = transport.runPublicCommand(
+        "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/exit_material_job.py")
+        + " --state-dir " + quote(base + "/state")
+        + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64()))
+        + " --export-uid " + QString::number(uid) + " --clean-export-sha256 " + hash(privateSnapshot), output);
+    if (error != ErrorCode::NoError)
+        return error;
+    const auto receipt = object(output);
+    return receipt.size() == 5 && versionOne(receipt)
+        && receipt.value("pairId").toString() == plan.pairId()
+        && receipt.value("requestDigest").toString() == plan.requestDigest()
+        && receipt.value("uid").isDouble() && receipt.value("uid").toDouble() == static_cast<double>(uid)
+        && receipt.value("cleaned").isBool() && receipt.value("cleaned").toBool()
+        ? ErrorCode::NoError : ErrorCode::SshInternalError;
+}
+
 ErrorCode TwoHopSshWorker::fetchExitServiceClient(const TwoHopOperation &operation,
     const TwoHopExitMaterialPlan &plan, const QJsonObject &completedMaterialReceipt,
     TwoHopSshTransport &transport, QByteArray &payload)
@@ -575,16 +668,7 @@ ErrorCode TwoHopSshWorker::fetchExitServiceClient(const TwoHopOperation &operati
         return error;
     if (candidate.size() != static_cast<qint64>(bytes) || hash(candidate).toLatin1() != expectedHash)
         return ErrorCode::SshInternalError;
-    const auto snapshot = object(candidate);
-    const auto admin = snapshot.value("adminKey").toString().toLatin1();
-    const auto decoded = QByteArray::fromBase64(admin);
-    if (snapshot.size() != 7 || !versionOne(snapshot)
-        || snapshot.value("pairId").toString() != plan.pairId()
-        || snapshot.value("requestDigest").toString() != plan.requestDigest()
-        || snapshot.value("materialDigest") != completedMaterialReceipt.value("materialDigest")
-        || snapshot.value("protocol") != plan.request().value("protocolSpec").toObject().value("protocol")
-        || !snapshot.value("nativeProfile").isString() || snapshot.value("nativeProfile").toString().isEmpty()
-        || decoded.size() != 32 || decoded.toBase64() != admin)
+    if (serviceClientSnapshot(plan, completedMaterialReceipt, candidate).isEmpty())
         return ErrorCode::SshInternalError;
     payload = std::move(candidate);
     return ErrorCode::NoError;

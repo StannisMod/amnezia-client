@@ -154,3 +154,24 @@ class ExitMaterialJobTest(unittest.TestCase):
         path.symlink_to(alias)
         with self.assertRaises(OSError):
             self.export()
+
+    def test_narrow_export_cleanup_and_reexport_use_same_material(self):
+        receipt = self.export()
+        path = Path(receipt["path"])
+        material = (self.directory / "exit-material/material.json").read_bytes()
+        root = self.directory / "exports"
+        with self.assertRaises(ValueError):
+            self.job.clean_export(self.request, 0, "0" * 64, root)
+        self.assertTrue(path.exists())
+        extra = path.parent / "unrelated"
+        extra.write_bytes(b"user-data")
+        with self.assertRaises(ValueError):
+            self.job.clean_export(self.request, 0, receipt["sha256"], root)
+        self.assertEqual(extra.read_bytes(), b"user-data")
+        extra.unlink()
+        cleaned = self.job.clean_export(self.request, 0, receipt["sha256"], root)
+        self.assertTrue(cleaned["cleaned"])
+        self.assertFalse(path.parent.exists())
+        self.assertEqual(self.job.clean_export(self.request, 0, receipt["sha256"], root), cleaned)
+        self.assertEqual(self.export(), receipt)
+        self.assertEqual((self.directory / "exit-material/material.json").read_bytes(), material)
