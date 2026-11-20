@@ -13,6 +13,20 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- `exit_material_job.py`: host-side initialization
+  bound to the exact completed exit image/identity request plus protocol spec.
+  It revalidates the actual image/identity, persists pending before Docker
+  material effects and calls the image-installed initializer in an isolated
+  read-only/network-less container. Receipts expose only public metadata and
+  material digests; missing completed keys are not regenerated.
+  Python discovery passed 95 tests. Installed-job/native-crypto acceptance passed
+  generation, unchanged private exit identity, stable material replay, pending
+  root-ack recovery and no regeneration after completed-material deletion.
+  Its image-job prerequisite receipt is synthetic. The host bundle now has eleven
+  modules; the full Linux app/service build, all 35 CTest suites and real
+  SFTP/bootstrap/staging/deadline regression passed for that expansion.
+  This has no service-client export, listener lifecycle or installer caller.
+
 - `exit_protocol_data.py`: container-side private
   WireGuard/AWG data generation with separate server/service-client keypairs,
   PSK, single-peer exit configuration and validated native client profile.

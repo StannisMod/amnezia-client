@@ -14,6 +14,7 @@ FILES = {
     "client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
     "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py",
     "gateway.pending", "request.pending", "runtime-context.pending", "image_job.py", "exit_identity_job.py",
+    "exit_material_job.py",
 }
 LIMIT = 2 * 1024 * 1024
 

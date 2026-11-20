@@ -8,6 +8,7 @@
         <file>two_hop/stage_transfer.py</file>
         <file>two_hop/image_job.py</file>
         <file>two_hop/exit_identity_job.py</file>
+        <file>two_hop/exit_material_job.py</file>
         <file>two_hop/network_policy.py</file>
         <file>two_hop/health.py</file>
         <file>two_hop/gateway_runtime.py</file>

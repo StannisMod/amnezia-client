@@ -85,6 +85,31 @@ def main():
                 "request": request, "complete": False, "publicKey": None,
             })
             assert call(*command) == raw and identity_path.read_bytes() == private_bytes
+            material_request = {**request, "protocolSpec": {
+                "protocol": "amnezia-wireguard", "endpoint": "192.0.2.100", "port": 51820,
+                "network": "10.200.0.0/24", "mtu": 1420, "awg": {},
+            }}
+            material_command = ["python3", "-E", "-s",
+                str(Path(installed["workersDirectory"]) / "exit_material_job.py"),
+                "--state-dir", str(state), "--request-base64",
+                base64.b64encode(json.dumps(material_request).encode()).decode()]
+            material_raw = call(*material_command)
+            material_receipt = json.loads(material_raw)
+            assert material_receipt["complete"] is True
+            material_path = state / "exit-material/material.json"
+            material_bytes = material_path.read_bytes()
+            assert call(*material_command) == material_raw and material_path.read_bytes() == material_bytes
+            assert b"PrivateKey" not in material_raw and b"signingKey" not in material_raw
+            assert identity_path.read_bytes() == private_bytes
+            save_private(state / "exit-material-job.json", {
+                "request": material_request, "complete": False, "materialDigest": None,
+            })
+            assert call(*material_command) == material_raw and material_path.read_bytes() == material_bytes
+            material_path.unlink()
+            missing_material = subprocess.run(material_command, stdout=subprocess.PIPE,
+                                               stderr=subprocess.PIPE, timeout=60)
+            assert missing_material.returncode != 0 and not material_path.exists(), (
+                "completed service-client material was regenerated")
             identity_path.unlink()
             missing = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
             assert missing.returncode != 0 and not identity_path.exists(), "completed private identity was rotated"
@@ -92,7 +117,8 @@ def main():
             assert call("docker", "container", "ls", "-a", "--filter",
                         "label=org.amnezia.two-hop.pair=" + pair, "--format", "{{.Names}}").strip() == b""
             print("PASS: installed exit identity job, real native key generation, private seed stays on exit,"
-                  " stable public pin, pending replay and no regeneration after completed-key loss", flush=True)
+                  " stable public pin, bound installed WG material job, native service-client keys,"
+                  " pending replay and no regeneration after completed-key loss", flush=True)
     finally:
         daemon.terminate()
         try:
