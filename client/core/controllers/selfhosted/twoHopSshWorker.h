@@ -113,6 +113,22 @@ private:
     QByteArray m_requestBytes;
 };
 
+class TwoHopExitMaterialPlan
+{
+public:
+    static std::optional<TwoHopExitMaterialPlan> create(const TwoHopOperation &operation,
+        const QJsonObject &completedIdentityReceipt, const QJsonObject &protocolSpec);
+    static std::optional<TwoHopExitMaterialPlan> resume(const TwoHopOperation &operation, const QJsonObject &request);
+    QJsonObject request() const { return m_request; }
+    QString requestDigest() const;
+    QString pairId() const { return m_request.value("pairId").toString(); }
+    QString bundleDigest() const { return m_request.value("workerBundle").toString(); }
+private:
+    friend class TwoHopSshWorker;
+    QJsonObject m_request;
+    QByteArray m_requestBytes;
+};
+
 class TwoHopSshWorker
 {
 public:
@@ -134,6 +150,10 @@ public:
     static TwoHopWorkerResult initializeExitIdentityPersisted(const TwoHopOperation &operation,
         const TwoHopExitIdentityPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static std::optional<TwoHopExitIdentityPlan> pendingExitIdentity(const QString &pairId,
+        SecureQSettings &settings, TwoHopOperation *operation = nullptr);
+    static TwoHopWorkerResult initializeExitMaterialPersisted(const TwoHopOperation &operation,
+        const TwoHopExitMaterialPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static std::optional<TwoHopExitMaterialPlan> pendingExitMaterial(const QString &pairId,
         SecureQSettings &settings, TwoHopOperation *operation = nullptr);
 };
 }

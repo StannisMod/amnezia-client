@@ -95,3 +95,10 @@ class ExitMaterialJobTest(unittest.TestCase):
         save_private(self.directory / "exit-identity-job.json", identity)
         with self.assertRaises(ValueError):
             self.job.run_once(self.request)
+
+    def test_header_protection_key_cannot_enter_public_request(self):
+        request = {**self.request, "protocolSpec": {
+            **spec("amnezia-awg2"), "awg": {"HeaderProtectionKey": "private-option"},
+        }}
+        with self.assertRaises(ValueError):
+            validate(request)

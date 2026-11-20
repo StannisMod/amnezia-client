@@ -55,6 +55,7 @@ private:
         "Conf/installationUuid", "Conf/proxyUrls/", "Conf/serverMigration", "Conf/twoHopPendingEntry/",
         "Conf/twoHopPendingImage/",
         "Conf/twoHopPendingExitIdentity/",
+        "Conf/twoHopPendingExitMaterial/",
     };
 
     mutable QByteArray m_key;

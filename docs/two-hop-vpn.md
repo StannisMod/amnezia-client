@@ -13,6 +13,16 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- App-side `TwoHopExitMaterialPlan` validates a completed
+  identity receipt, binds a public allowlisted protocol spec to the topology,
+  persists before SSH effects and recovers the exact pending request. A material
+  acknowledgement neither activates entry nor permits profile issuance. The
+  installer/controller does not call it yet. Latest-source full Linux app/service
+  build, 35/35 CTest and explicit named persistence/recovery test passed;
+  installed identity/material and real SFTP regressions also passed.
+  `HeaderProtectionKey` is rejected in this public request path; supplying it
+  requires a future private-spec transfer, not logged command arguments.
+
 - `exit_material_job.py`: host-side initialization
   bound to the exact completed exit image/identity request plus protocol spec.
   It revalidates the actual image/identity, persists pending before Docker

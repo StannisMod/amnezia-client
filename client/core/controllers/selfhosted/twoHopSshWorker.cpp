@@ -420,6 +420,118 @@ std::optional<TwoHopExitIdentityPlan> TwoHopSshWorker::pendingExitIdentity(const
     return plan;
 }
 
+std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::create(
+    const TwoHopOperation &operation, const QJsonObject &completedIdentityReceipt, const QJsonObject &protocolSpec)
+{
+    auto request = completedIdentityReceipt;
+    for (const auto &field : {"requestDigest", "complete", "publicKey"})
+        request.remove(field);
+    const auto identity = TwoHopExitIdentityPlan::resume(operation, request);
+    const auto encoded = completedIdentityReceipt.value("publicKey").toString().toLatin1();
+    const auto pin = QByteArray::fromBase64(encoded);
+    if (!identity || completedIdentityReceipt.size() != 12
+        || !completedIdentityReceipt.value("complete").isBool()
+        || !completedIdentityReceipt.value("complete").toBool()
+        || completedIdentityReceipt.value("requestDigest").toString() != identity->requestDigest()
+        || pin.size() != 32 || pin.toBase64() != encoded)
+        return std::nullopt;
+    request.insert("protocolSpec", protocolSpec);
+    return resume(operation, request);
+}
+
+std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::resume(
+    const TwoHopOperation &operation, const QJsonObject &request)
+{
+    auto identityRequest = request;
+    identityRequest.remove("protocolSpec");
+    if (request.size() != 10 || !TwoHopExitIdentityPlan::resume(operation, identityRequest)
+        || !request.value("protocolSpec").isObject())
+        return std::nullopt;
+    const auto spec = request.value("protocolSpec").toObject();
+    const auto protocol = spec.value("protocol").toString();
+    static const QRegularExpression ipv4(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\z"));
+    static const QRegularExpression subnet(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}\\z"));
+    if (spec.size() != 6 || protocol != operation.topology.toJson().value("exitProtocol").toString()
+        || (protocol != "amnezia-wireguard" && protocol != "amnezia-awg2")
+        || !ipv4.match(spec.value("endpoint").toString()).hasMatch()
+        || !subnet.match(spec.value("network").toString()).hasMatch()
+        || !spec.value("port").isDouble() || spec.value("port").toDouble() != spec.value("port").toInt()
+        || spec.value("port").toInt() < 1 || spec.value("port").toInt() > 65535
+        || !spec.value("mtu").isDouble() || spec.value("mtu").toDouble() != spec.value("mtu").toInt()
+        || spec.value("mtu").toInt() < 576 || spec.value("mtu").toInt() > 1420
+        || !spec.value("awg").isObject()
+        || QJsonDocument(spec).toJson(QJsonDocument::Compact).size() > 16384)
+        return std::nullopt;
+    const auto awg = spec.value("awg").toObject();
+    if (protocol == "amnezia-wireguard" && !awg.isEmpty())
+        return std::nullopt;
+    // Only public protocol obfuscation options may enter logged argv. Full
+    // address/network/native-option semantics are also enforced on the exit.
+    static const QStringList fields {
+        "Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4",
+        "I1", "I2", "I3", "I4", "I5", "ContentPaddingAddition",
+        "RekeyAfterTime", "RekeyTimeout", "RejectAfterTime", "KeepaliveTimeout",
+        "MaxHandshakeAttempts", "RandomTrailers", "DisableCookies"
+    };
+    static const QRegularExpression publicValue(QStringLiteral("\\A[ -~]{1,4096}\\z"));
+    for (auto field = awg.begin(); field != awg.end(); ++field) {
+        const auto text = field.value().toString();
+        if (!fields.contains(field.key()) || !field.value().isString()
+            || !publicValue.match(text).hasMatch() || text.contains('$') || text.contains('#'))
+            return std::nullopt;
+    }
+    TwoHopExitMaterialPlan plan;
+    plan.m_request = request;
+    plan.m_requestBytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    return plan;
+}
+
+QString TwoHopExitMaterialPlan::requestDigest() const
+{
+    return hash(m_requestBytes);
+}
+
+TwoHopWorkerResult TwoHopSshWorker::initializeExitMaterialPersisted(const TwoHopOperation &operation,
+    const TwoHopExitMaterialPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    if (!TwoHopExitMaterialPlan::resume(operation, plan.request())
+        || !persistPending(settings, "Conf/twoHopPendingExitMaterial/" + plan.pairId(), operation, plan.request()))
+        return failed();
+    const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
+    QByteArray output;
+    const auto error = transport.runPublicCommand(
+        "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/exit_material_job.py")
+        + " --state-dir " + quote(base + "/state")
+        + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64())), output);
+    if (error != ErrorCode::NoError)
+        return failed(error);
+    const auto receipt = object(output);
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    if (receipt.size() != 13 || !receipt.value("complete").isBool()
+        || !receipt.value("complete").toBool() || receipt.value("requestDigest").toString() != plan.requestDigest()
+        || !digest.match(receipt.value("materialDigest").toString()).hasMatch())
+        return failed();
+    const auto request = plan.request();
+    for (auto field = request.begin(); field != request.end(); ++field) {
+        if (receipt.value(field.key()) != field.value())
+            return failed();
+    }
+    return {ErrorCode::NoError, true, receipt};
+}
+
+std::optional<TwoHopExitMaterialPlan> TwoHopSshWorker::pendingExitMaterial(const QString &pairId,
+    SecureQSettings &settings, TwoHopOperation *operation)
+{
+    TwoHopOperation op;
+    const auto request = pendingRequest(settings, "Conf/twoHopPendingExitMaterial/" + pairId, pairId, op);
+    if (!request)
+        return std::nullopt;
+    auto plan = TwoHopExitMaterialPlan::resume(op, *request);
+    if (plan && operation)
+        *operation = op;
+    return plan;
+}
+
 TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
 {
     if (plan.m_requestBytes.isEmpty())

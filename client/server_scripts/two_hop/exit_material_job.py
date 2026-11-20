@@ -30,6 +30,8 @@ def validate(request):
         "protocol", "endpoint", "port", "network", "mtu", "awg"
     } and spec["protocol"] in ("amnezia-wireguard", "amnezia-awg2")
             and len(canonical(spec)) <= 16384, "invalid_exit_material_protocol")
+    require(isinstance(spec["awg"], dict) and "HeaderProtectionKey" not in spec["awg"],
+            "private_awg_option_in_public_material_request")
     return hashlib.sha256(canonical(request)).hexdigest(), identity
 
 

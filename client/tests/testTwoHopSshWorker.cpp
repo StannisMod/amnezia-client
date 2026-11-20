@@ -97,6 +97,11 @@ public:
                        {"sha256", digest(bytes)}, {"bytes", bytes.size()}};
             if (corrupt == "import")
                 receipt.insert("sha256", QString(64, '0'));
+        } else if (command.contains("/exit_material_job.py")) {
+            receipt = plan.request();
+            receipt.insert("requestDigest", plan.requestDigest());
+            receipt.insert("complete", true);
+            receipt.insert("materialDigest", corrupt == "material" ? QString("invalid") : QString(64, 'd'));
         } else if (command.contains("/exit_identity_job.py")) {
             receipt = plan.request();
             receipt.insert("requestDigest", corrupt == "digest" ? QString(64, '0') : plan.requestDigest());
@@ -135,6 +140,64 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void persistsExitMaterialBeforeEffectsAndRestoresBoundRequest()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        auto op = operation();
+        op.step = TwoHopOperation::Step::PrepareExit;
+        op.topology.exitProtocol = DockerContainer::WireGuard;
+        const auto image = TwoHopImagePlan::create(op);
+        QVERIFY(image);
+        Transport imageTransport(*image);
+        imageTransport.complete = true;
+        const auto built = TwoHopSshWorker::pollImage(*image, imageTransport);
+        const auto identity = TwoHopExitIdentityPlan::create(op, built.receipt);
+        QVERIFY(identity);
+        SecureQSettings settings("TwoHopWorkerTest", "material", nullptr, false);
+        Transport identityTransport(*identity);
+        const auto initialized = TwoHopSshWorker::initializeExitIdentityPersisted(op, *identity, settings, identityTransport);
+        QCOMPARE(initialized.error, ErrorCode::NoError);
+        QJsonObject spec {{"protocol", "amnezia-wireguard"}, {"endpoint", "192.0.2.100"},
+                          {"port", 51820}, {"network", "10.200.0.0/24"}, {"mtu", 1420},
+                          {"awg", QJsonObject {}}};
+        const auto plan = TwoHopExitMaterialPlan::create(op, initialized.receipt, spec);
+        QVERIFY(plan);
+        Transport transport(*plan);
+        transport.onCommand = [&] {
+            const auto stored = QJsonDocument::fromJson(settings.value(
+                "Conf/twoHopPendingExitMaterial/" + plan->pairId()).toByteArray()).object();
+            QCOMPARE(stored.value("request").toObject(), plan->request());
+        };
+        const auto result = TwoHopSshWorker::initializeExitMaterialPersisted(op, *plan, settings, transport);
+        QCOMPARE(result.error, ErrorCode::NoError);
+        QVERIFY(result.complete);
+        QVERIFY(transport.uploads.isEmpty());
+        QVERIFY(op.pending);
+        QVERIFY(!op.canIssueProfiles());
+        QVERIFY(!settings.backupAppConfig().contains("twoHopPendingExitMaterial"));
+        TwoHopOperation recovered;
+        const auto restored = TwoHopSshWorker::pendingExitMaterial(plan->pairId(), settings, &recovered);
+        QVERIFY(restored);
+        QCOMPARE(restored->request(), plan->request());
+        QCOMPARE(recovered.toJson(), op.toJson());
+        transport.corrupt = "material";
+        QVERIFY(TwoHopSshWorker::initializeExitMaterialPersisted(op, *restored, settings, transport).error
+                != ErrorCode::NoError);
+        spec.insert("protocol", "amnezia-openvpn");
+        QVERIFY(!TwoHopExitMaterialPlan::create(op, initialized.receipt, spec));
+        spec.insert("protocol", "amnezia-wireguard");
+        spec.insert("privateKey", "must-not-enter-public-argv");
+        QVERIFY(!TwoHopExitMaterialPlan::create(op, initialized.receipt, spec));
+        spec.remove("privateKey");
+        spec.insert("awg", QJsonObject {{"HeaderProtectionKey", "must-not-enter-public-argv"}});
+        QVERIFY(!TwoHopExitMaterialPlan::create(op, initialized.receipt, spec));
+        auto changed = op;
+        changed.topology.exitServerId = "other";
+        QVERIFY(!TwoHopExitMaterialPlan::resume(changed, plan->request()));
+    }
+
     void persistsExitIdentityRequestAndRecoversWithoutPrivateKeyTransfer()
     {
         QTemporaryDir directory;
