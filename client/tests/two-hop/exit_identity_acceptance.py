@@ -88,6 +88,64 @@ def main():
             pending_entry.update(complete=False, materialDigest=None)
             save_private(entry_state / "entry-material-job.json", pending_entry)
             assert call(*entry_command) == entry_raw and entry_material_path.read_bytes() == entry_bytes
+            entry_native = private_json(entry_material_path)["material"]["nativeProfile"]
+            save_private(entry_state / "gateway.json", {
+                "version": 1, "pairId": entry_pair, "entryProtocol": "amnezia-wireguard",
+                "exitProtocol": "amnezia-wireguard", "wan": "eth0", "nativeProfile": entry_native,
+                "endpoint": "192.0.2.2", "mtu": 1380, "bridgeAddress": "172.31.255.1/30",
+                "health": {"address": "172.30.255.1", "port": 62000,
+                           "key": base64.b64encode(bytes(range(32))).decode()},
+            })
+            entry_host_request = {key: entry_image_request[key] for key in (
+                "version", "pairId", "operationId", "revision", "workerBundle", "topologyDigest")}
+            entry_host_request.update(step="prepare-entry", gatewayDigest=hashlib.sha256(
+                (entry_state / "gateway.json").read_bytes()).hexdigest(), runtime={
+                    "gatewayImage": image["Id"], "entryImage": image["Id"],
+                    "entryProtocol": "amnezia-wireguard", "entryPort": 51821, "entryTransport": "udp",
+                })
+            # Listener-owner acceptance only: no readiness/admission is inferred
+            # from this isolated namespace holder, which publishes no public port.
+            gateway_id = call("docker", "run", "--detach", "--entrypoint", "sleep", image["Id"], "infinity").decode().strip()
+            entry_owner_code = """
+import base64,json,sys
+sys.path.insert(0,sys.argv[1])
+from host_runtime import MaterialEntryRuntime
+request=json.loads(base64.b64decode(sys.argv[3]))
+owner=MaterialEntryRuntime(request,sys.argv[2])
+action=sys.argv[5]
+if action=='create':
+    owner.create_entry({'Id':sys.argv[4]})
+    owner.docker.call(['container','start',owner.entry_name])
+elif action=='remove':
+    owner.remove_entry()
+container=owner.owned(owner.entry_name,'entry')
+print(json.dumps({'running':container is not None and container['State']['Running'],
+                  'observed':container is not None and owner.listener_running(container)}))
+"""
+            def entry_owner(action):
+                return json.loads(call("python3", "-B", "-E", "-s", "-c", entry_owner_code,
+                    entry_installed["workersDirectory"], str(entry_state),
+                    base64.b64encode(json.dumps(entry_host_request).encode()).decode(), gateway_id, action))
+            entry_name = "amnezia-two-hop-" + entry_pair + "-entry"
+            entry_owner("create")
+            deadline = time.monotonic() + 30
+            while not entry_owner("poll")["observed"]:
+                assert time.monotonic() < deadline, "installed entry listener timeout"
+                time.sleep(0.2)
+            first_entry = json.loads(call("docker", "inspect", entry_name))[0]
+            call("docker", "kill", entry_name)
+            assert entry_owner("remove") == {"running": False, "observed": False}
+            entry_owner("create")
+            deadline = time.monotonic() + 30
+            while not entry_owner("poll")["observed"]:
+                assert time.monotonic() < deadline, "installed entry listener recovery timeout"
+                time.sleep(0.2)
+            assert json.loads(call("docker", "inspect", entry_name))[0]["Id"] != first_entry["Id"]
+            assert entry_material_path.read_bytes() == entry_bytes
+            entry_owner("remove")
+            call("docker", "rm", "--force", gateway_id)
+            print("PASS: installed material-backed entry container, hardened mounts/security,"
+                  " instance-bound status and SIGKILL/recreation with unchanged native keys", flush=True)
             entry_material_path.unlink()
             denied_entry = subprocess.run(entry_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
             assert denied_entry.returncode != 0 and not entry_material_path.exists()

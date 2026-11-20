@@ -13,6 +13,18 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- `MaterialEntryRuntime` (actual Docker acceptance passed) now replaces the
+  default pre-staged-volume path in installed `HostJob`: it binds completed entry
+  material/image/source to the prepare-entry operation, validates private gateway
+  network separation, and launches the production listener with read-only material
+  and an explicitly inspected hardened container. Closed preparation requires a
+  fresh listener process observation for its current instance, not merely Docker
+  Running. This still does not implement persistent entry supervision/activation.
+  Python126 passed. Real installed listener startup, SIGKILL/recreation and
+  unchanged native keys passed, along with WG→AWG2/WG traffic/failure suites.
+  Updated full Linux build, 35/35 CTest, real SFTP/bootstrap and installed
+  image-job recovery regressions passed.
+
 - `entry_runtime.py` (real traffic acceptance passed): WG/AWG2 first-leg
   listener using shared immutable native material, namespace/instance guards,
   parent-bound native process, underlay response mark and private ephemeral

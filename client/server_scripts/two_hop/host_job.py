@@ -18,7 +18,7 @@ import subprocess
 import uuid
 
 from gateway_runtime import private_bytes, private_json, require, save_private
-from host_runtime import EntryRuntime
+from host_runtime import MaterialEntryRuntime
 
 
 def canonical_id(value):
@@ -51,7 +51,7 @@ def validate(request):
 
 
 class HostJob:
-    def __init__(self, directory, runtime_factory=EntryRuntime):
+    def __init__(self, directory, runtime_factory=None):
         self.directory = Path(directory)
         self.runtime_factory = runtime_factory
 
@@ -60,7 +60,7 @@ class HostJob:
         settings = request["runtime"]
         # The real factory validates the private directory and image/endpoint
         # constraints before any lock/journal or Docker side effect.
-        runtime = self.runtime_factory(
+        runtime = MaterialEntryRuntime(request, self.directory) if self.runtime_factory is None else self.runtime_factory(
             request["pairId"], self.directory, settings["gatewayImage"], settings["entryImage"],
             settings["entryProtocol"], settings["entryPort"], settings["entryTransport"])
         require(hashlib.sha256(private_bytes(self.directory / "gateway.json")).hexdigest()

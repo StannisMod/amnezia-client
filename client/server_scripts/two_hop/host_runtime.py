@@ -198,21 +198,188 @@ class EntryRuntime:
             self.stop_entry()
             return False
         if entry is None:
-            volumes = json.loads(self.docker.call(["volume", "inspect", self.volume]))
-            require(isinstance(volumes, list) and len(volumes) == 1
-                    and (volumes[0].get("Labels") or {}).get(PAIR_LABEL) == self.pair_id
-                    and (volumes[0].get("Labels") or {}).get(ROLE_LABEL) == "entry-data",
-                    "foreign_or_unstaged_entry_volume")
-            self.docker.call([
-                "container", "create", "--name", self.entry_name, "--restart", "no",
-                *self.labels("entry"), "--network", "container:" + gateway["Id"],
-                "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
-                "--mount", f"type=volume,source={self.volume},target={DATA_TARGETS[self.protocol]}",
-                self.entry_image,
-            ])
+            self.create_entry(gateway)
             self.docker.call(["container", "start", self.entry_name])
             return False
+        return self.listener_running(entry)
+
+    def listener_running(self, entry):
         return True
+
+    def create_entry(self, gateway):
+        volumes = json.loads(self.docker.call(["volume", "inspect", self.volume]))
+        require(isinstance(volumes, list) and len(volumes) == 1
+                and (volumes[0].get("Labels") or {}).get(PAIR_LABEL) == self.pair_id
+                and (volumes[0].get("Labels") or {}).get(ROLE_LABEL) == "entry-data",
+                "foreign_or_unstaged_entry_volume")
+        self.docker.call([
+            "container", "create", "--name", self.entry_name, "--restart", "no",
+            *self.labels("entry"), "--network", "container:" + gateway["Id"],
+            "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
+            "--mount", f"type=volume,source={self.volume},target={DATA_TARGETS[self.protocol]}",
+            self.entry_image,
+        ])
+
+
+class MaterialEntryRuntime(EntryRuntime):
+    """Closed preparation using bound entry material, never a device export."""
+    CONFIG_LABEL = "org.amnezia.two-hop.entry-config"
+    INSTANCE_LABEL = "org.amnezia.two-hop.entry-instance"
+
+    def __init__(self, request, directory, docker=None, clock=time.monotonic):
+        from entry_material_job import EntryMaterialJob, validate
+        from exit_protocol_data import canonical, private_record, validate_wireguard
+        from gateway_runtime import Spec
+        from import_staged import check_directory
+        settings = request["runtime"]
+        super().__init__(request["pairId"], directory, settings["gatewayImage"], settings["entryImage"],
+                         settings["entryProtocol"], settings["entryPort"], settings["entryTransport"], docker, clock)
+        journal = private_record(self.directory / "entry-material-job.json")
+        binding, _ = validate(journal["request"])
+        material_request = journal["request"]
+        require(journal.get("complete") is True and all(material_request[name] == request[name]
+                for name in ("pairId", "operationId", "revision", "workerBundle", "topologyDigest"))
+                and material_request["imageId"] == self.entry_image, "entry_runtime_material_job_mismatch")
+        EntryMaterialJob(self.directory, self.docker).recheck(material_request, None)
+        material_directory = self.directory / "entry-material"
+        check_directory(material_directory, os.geteuid())
+        material = private_record(material_directory / "material.json")
+        protocol, _, network, _ = validate_wireguard(material_request["protocolSpec"])
+        require(material.get("binding") == binding and material.get("spec") == material_request["protocolSpec"]
+                and hashlib.sha256(canonical(material)).hexdigest() == journal["materialDigest"]
+                and protocol == self.protocol and material_request["protocolSpec"]["port"] == self.port,
+                "entry_runtime_material_changed")
+        gateway = Spec(private_json(self.directory / "gateway.json"))
+        # Health and inter-server endpoint must not overlap the device network.
+        import ipaddress
+        require(gateway.pair_id == self.pair_id and gateway.entry == (
+            "wg0" if self.protocol == "amnezia-wireguard" else "awg0")
+                and ipaddress.ip_address(gateway.health_address) not in network
+                and ipaddress.ip_address(private_json(self.directory / "gateway.json")["endpoint"]) not in network,
+                "entry_runtime_network_conflict")
+        self.listener_config = {"version": 1, "pairId": self.pair_id, "binding": binding,
+                                "materialDigest": journal["materialDigest"]}
+        self.listener_digest = hashlib.sha256(canonical(self.listener_config)).hexdigest()
+        self.listener_path = self.directory / "entry-listener.json"
+        if os.path.lexists(self.listener_path):
+            require(private_record(self.listener_path) == self.listener_config, "entry_listener_config_changed")
+        self.listener_work = self.directory / "entry-listener-state"
+        if os.path.lexists(self.listener_work):
+            check_directory(self.listener_work, os.geteuid())
+        self.listener_material = material
+        self.listener_command = ["/opt/amnezia/two_hop/entry_runtime.py", "--config", "/etc/amnezia-entry.json",
+                                 "--material", "/material/material.json", "--state-dir", "/runtime"]
+        self.listener_mounts = {
+            "/etc/amnezia-entry.json": (str(self.listener_path), False),
+            "/material": (str(material_directory), False), "/runtime": (str(self.listener_work), True),
+        }
+
+    def owned(self, name, role):
+        container = super().owned(name, role)
+        if container is None or role != "entry":
+            return container
+        config, host = container["Config"], container["HostConfig"]
+        labels = config.get("Labels") or {}
+        instance = labels.get(self.INSTANCE_LABEL)
+        require(labels.get(self.CONFIG_LABEL) == self.listener_digest
+                and isinstance(instance, str) and str(uuid.UUID(instance)) == instance
+                and uuid.UUID(instance).int, "entry_listener_owner_changed")
+        require(config.get("Image") == self.entry_image and config.get("Entrypoint") == ["python3"]
+                and config.get("Cmd") == self.listener_command and config.get("User") == "0:0"
+                and (config.get("Env") or []).count("AMNEZIA_TWO_HOP_ENTRY_NAMESPACE=" + self.pair_id) == 1
+                and (config.get("Env") or []).count("AMNEZIA_TWO_HOP_ENTRY_INSTANCE=" + instance) == 1,
+                "entry_listener_container_changed")
+        caps = host.get("CapAdd") or []
+        require(isinstance(caps, list) and all(isinstance(cap, str) for cap in caps),
+                "entry_listener_capabilities_changed")
+        require(host.get("Privileged") is False and host.get("ReadonlyRootfs") is True
+                and set(host.get("CapDrop") or []) == {"ALL"}
+                and {cap[4:] if cap.startswith("CAP_") else cap for cap in caps} == {"NET_ADMIN", "NET_BIND_SERVICE"}
+                and "no-new-privileges" in (host.get("SecurityOpt") or [])
+                and (host.get("RestartPolicy") or {}).get("Name") == "no"
+                and host.get("PidMode", "") == "" and host.get("IpcMode") == "private"
+                and not host.get("PortBindings") and not host.get("Sysctls")
+                and host.get("Memory") == 512 * 1024**2 and host.get("MemorySwap") == 512 * 1024**2
+                and host.get("NanoCpus") == 2000000000 and host.get("PidsLimit") == 128,
+                "entry_listener_security_changed")
+        mode = host.get("NetworkMode", "")
+        require(isinstance(mode, str) and re.fullmatch(r"container:[0-9a-f]{64}", mode),
+                "entry_listener_namespace_changed")
+        devices = host.get("Devices") or []
+        require(len(devices) == 1 and devices[0].get("PathOnHost") == "/dev/net/tun"
+                and devices[0].get("PathInContainer") == "/dev/net/tun"
+                and devices[0].get("CgroupPermissions") == "rwm", "entry_listener_devices_changed")
+        tmpfs = host.get("Tmpfs") or {}
+        require(set(tmpfs) == {"/run", "/tmp"}
+                and set(tmpfs["/run"].split(",")) == {
+                    "rw", "nosuid", "nodev", "noexec", "size=16m", "mode=755"}
+                and set(tmpfs["/tmp"].split(",")) == {
+                    "rw", "nosuid", "nodev", "noexec", "size=16m", "mode=1777"},
+                "entry_listener_tmpfs_changed")
+        mounts = container.get("Mounts") or []
+        require(len(mounts) == len(self.listener_mounts)
+                and {mount.get("Destination") for mount in mounts} == set(self.listener_mounts)
+                and all(mount.get("Type") == "bind" and mount.get("Propagation") == "rprivate"
+                        and (mount.get("Source"), mount.get("RW")) == self.listener_mounts[mount["Destination"]]
+                        for mount in mounts), "entry_listener_mounts_changed")
+        return container
+
+    def listener_running(self, entry):
+        from exit_protocol_data import private_record
+        try:
+            status = private_record(self.listener_work / "status.json")
+            observed = status.get("observedMonotonicMs")
+            return set(status) == {"version", "pairId", "binding", "materialDigest", "instanceId",
+                                   "processesRunning", "observedMonotonicMs"} \
+                and type(status["version"]) is int and status["version"] == 1 \
+                and all(status[name] == self.listener_config[name] for name in ("pairId", "binding", "materialDigest")) \
+                and status["instanceId"] == entry["Config"]["Labels"][self.INSTANCE_LABEL] \
+                and status["processesRunning"] is True and type(observed) is int \
+                and 0 <= self.clock() * 1000 - observed < 5000
+        except (OSError, ValueError, TypeError, KeyError):
+            return False
+
+    def create_entry(self, gateway):
+        from exit_protocol_data import private_record, publish_record
+        from gateway_runtime import private_bytes
+        from import_staged import check_directory
+        if os.path.lexists(self.listener_path):
+            require(private_record(self.listener_path) == self.listener_config, "entry_listener_config_changed")
+        else:
+            publish_record(self.listener_path, self.listener_config)
+        self.listener_work.mkdir(mode=0o700, exist_ok=True)
+        check_directory(self.listener_work, os.geteuid())
+        # A killed listener may leave only these exact owned private files.
+        require(set(path.name for path in self.listener_work.iterdir()) <= {"server.conf", "status.json"},
+                "foreign_entry_listener_state")
+        server = self.listener_work / "server.conf"
+        if os.path.lexists(server):
+            require(private_bytes(server) == self.listener_material["material"]["serverConfig"].encode(),
+                    "entry_listener_server_file_changed")
+            server.unlink()
+        status = self.listener_work / "status.json"
+        if os.path.lexists(status):
+            old = private_record(status)
+            require(all(old.get(name) == self.listener_config[name]
+                        for name in ("pairId", "binding", "materialDigest")), "entry_listener_status_changed")
+            status.unlink()
+        instance = str(uuid.uuid4())
+        arguments = [
+            "container", "create", "--name", self.entry_name, "--restart", "no",
+            *self.labels("entry"), "--label", self.CONFIG_LABEL + "=" + self.listener_digest,
+            "--label", self.INSTANCE_LABEL + "=" + instance,
+            "--env", "AMNEZIA_TWO_HOP_ENTRY_NAMESPACE=" + self.pair_id,
+            "--env", "AMNEZIA_TWO_HOP_ENTRY_INSTANCE=" + instance,
+            "--read-only", "--user", "0:0", "--network", "container:" + gateway["Id"], "--ipc", "private",
+            "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_BIND_SERVICE",
+            "--security-opt", "no-new-privileges", "--device", "/dev/net/tun",
+            "--cpus", "2", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
+            "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777", "--entrypoint", "python3",
+        ]
+        for target, (source, writable) in self.listener_mounts.items():
+            arguments += ["--mount", f"type=bind,source={source},target={target}" + ("" if writable else ",readonly")]
+        self.docker.call([*arguments, self.entry_image, *self.listener_command])
 
 
 class ExitRuntime:
