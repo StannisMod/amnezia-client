@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QTemporaryDir>
+#include <QFile>
 #include "secureQSettings.h"
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
 
@@ -164,6 +165,11 @@ private slots:
         QCOMPARE(plan->request().value("workerBundle").toString(), plan->bundleDigest());
         QVERIFY(!QJsonDocument(plan->request()).toJson().contains("SYNTHETIC"));
         QCOMPARE(plan->request().value("revision").toString(), QString("3"));
+        QFile context(":/server_scripts/two_hop/runtime-context.tar.gz");
+        QVERIFY(context.open(QIODevice::ReadOnly));
+        const auto bytes = context.readAll();
+        QVERIFY(bytes.size() > 1000 && bytes.size() <= 2 * 1024 * 1024);
+        QVERIFY(bytes.startsWith(QByteArray::fromHex("1f8b")));
     }
 
     void resumesVerifiedModuleUploadsAndRejectsUnknownReceiptFiles()
@@ -177,7 +183,7 @@ private slots:
             if (file.key().endsWith(".py"))
                 retry.existing.append(file.key().section('/', -1));
         }
-        QCOMPARE(retry.existing.size(), 8);
+        QCOMPARE(retry.existing.size(), 9);
         QCOMPARE(TwoHopSshWorker::prepareEntry(*plan, retry).error, ErrorCode::NoError);
         QCOMPARE(retry.uploads.size(), 2);
         QVERIFY(retry.commands.first().contains(plan->requestDigest()));
@@ -218,7 +224,7 @@ private slots:
         const auto result = TwoHopSshWorker::prepareEntry(*plan, transport);
         QCOMPARE(result.error, ErrorCode::NoError);
         QVERIFY(!result.complete);
-        QCOMPARE(transport.uploads.size(), 10);
+        QCOMPARE(transport.uploads.size(), 11);
         QVERIFY(transport.uploads.value(transport.directory() + "/gateway.pending").contains("SYNTHETIC-ADMIN-KEY"));
         for (const auto &command : transport.commands) {
             QVERIFY(!command.contains("SYNTHETIC-PRIVATE-PAYLOAD"));

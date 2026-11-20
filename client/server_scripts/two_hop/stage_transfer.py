@@ -13,7 +13,7 @@ import stat
 FILES = {
     "client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
     "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py",
-    "gateway.pending", "request.pending",
+    "gateway.pending", "request.pending", "image_job.py",
 }
 LIMIT = 2 * 1024 * 1024
 

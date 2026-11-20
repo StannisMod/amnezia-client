@@ -148,7 +148,7 @@ std::optional<TwoHopEntryPlan> TwoHopEntryPlan::create(const TwoHopOperation &op
         return std::nullopt;
     TwoHopEntryPlan plan;
     const QStringList modules {"client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
-                              "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py"};
+                              "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py", "image_job.py"};
     QJsonObject manifest;
     for (const auto &name : modules) {
         QFile resource(":/server_scripts/two_hop/" + name);
@@ -215,7 +215,7 @@ QString TwoHopEntryPlan::requestDigest() const
 
 TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
 {
-    if (plan.m_requestBytes.isEmpty() || plan.m_modules.size() != 8 || plan.m_transfer.isEmpty())
+    if (plan.m_requestBytes.isEmpty() || plan.m_modules.size() != 9 || plan.m_transfer.isEmpty())
         return failed();
     QJsonObject transferManifest;
     for (auto module = plan.m_modules.cbegin(); module != plan.m_modules.cend(); ++module)

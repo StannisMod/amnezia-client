@@ -25,6 +25,7 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
 qt6_add_resources(TEST_QRC
+    ${TWO_HOP_RUNTIME_QRC}
     ../server_scripts/serverScripts.qrc
     ../resources/countries.qrc
 )

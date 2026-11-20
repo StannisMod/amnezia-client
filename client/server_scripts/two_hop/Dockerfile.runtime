@@ -1,0 +1,32 @@
+# Server-only runtime. The uploaded context contains public source code only.
+# Final locally built images are selected by immutable image ID, never by tag.
+FROM golang:1.27.1 AS native
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOTELEMETRY=off GOMAXPROCS=2 GOFLAGS=-p=2
+WORKDIR /source/routing
+COPY routing/go.mod routing/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY routing/ ./
+# One RUN serializes the builds; each compiler is limited to two jobs.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -o /out/amnezia-two-hop-health ./cmd/amnezia-two-hop-health && \
+    go build -mod=readonly -trimpath -tags with_gvisor \
+    -o /out/amnezia-two-hop-bridge ./cmd/amnezia-two-hop-bridge && \
+    go build -mod=readonly -trimpath -o /out/wireguard-go golang.zx2c4.com/wireguard
+
+# This published AWG index currently supports amd64, like the existing server
+# installer. Do not claim arm64 installation support from this runtime.
+FROM amneziavpn/amneziawg-go@sha256:cbafc02b8373a83f428272db6d8001b37bc02e6211cbd8c0cb4e2e3759b12b72
+RUN test "$(uname -m)" = x86_64 && \
+    apk add --no-cache python3 iproute2 iptables nftables bash wireguard-tools \
+        openvpn easy-rsa openssl curl unzip dumb-init
+# SHA-256 is pinned from the release's Xray-linux-64.zip.dgst, not downloaded
+# beside the executable at install time.
+RUN curl --fail --location --retry 2 \
+      https://github.com/XTLS/Xray-core/releases/download/v26.7.28/Xray-linux-64.zip \
+      -o /tmp/xray.zip && \
+    echo '8195d909f1109b8f3d99eefe401a3c451d7bf4af71f24d3815420f77e5dd2a40  /tmp/xray.zip' | sha256sum -c - && \
+    unzip /tmp/xray.zip xray -d /usr/bin && rm /tmp/xray.zip
+COPY --from=native /out/ /usr/local/bin/
+COPY two_hop/ /opt/amnezia/two_hop/
+ENV PYTHONDONTWRITEBYTECODE=1
+ENTRYPOINT ["dumb-init", "python3", "/opt/amnezia/two_hop/gateway_runtime.py"]

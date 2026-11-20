@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Durable, detached build of the app's public runtime context.
+
+No VPN identity/configuration is accepted here. The caller binds the exact
+source digest, worker bundle and pending operation before any Docker effects.
+"""
+import argparse
+import base64
+import fcntl
+import gzip
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+from gateway_runtime import object_pairs, private_bytes, private_json, require, save_private
+from host_job import canonical_id
+from import_staged import check_directory, read_private
+
+SOURCE_LABEL = "org.amnezia.two-hop.source"
+LIMIT = 2 * 1024 * 1024
+
+
+def validate(request):
+    require(isinstance(request, dict) and set(request) == {
+        "version", "pairId", "operationId", "revision", "sourceDigest", "workerBundle", "role", "topologyDigest",
+    }, "invalid_image_job")
+    require(type(request["version"]) is int and request["version"] == 1, "invalid_image_version")
+    require(canonical_id(request["pairId"]) and canonical_id(request["operationId"]),
+            "invalid_image_identity")
+    revision = request["revision"]
+    require(isinstance(revision, str) and re.fullmatch(r"[1-9][0-9]{0,19}", revision)
+            and int(revision) < (1 << 64) - 1, "invalid_image_revision")
+    require(request["role"] in ("entry", "exit"), "invalid_image_role")
+    for field in ("sourceDigest", "workerBundle", "topologyDigest"):
+        require(isinstance(request[field], str) and re.fullmatch(r"[0-9a-f]{64}", request[field]),
+                "invalid_image_digest")
+    return hashlib.sha256(json.dumps(request, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def validate_context(raw):
+    require(len(raw) <= LIMIT, "image_context_too_large")
+    names, total = set(), 0
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as zipped:
+        expanded = zipped.read(16 * LIMIT + 1)
+    require(len(expanded) <= 16 * LIMIT, "image_context_expansion_limit")
+    with tarfile.open(fileobj=io.BytesIO(expanded), mode="r:") as archive:
+        for item in archive:
+            name = item.name
+            allowed = name == "Dockerfile" or name in ("routing/go.mod", "routing/go.sum") \
+                or re.fullmatch(r"routing/(?:cmd/amnezia-two-hop-(?:health|bridge)|twohophealth|serverbridge)"
+                                r"/[a-zA-Z0-9_]+\.go", name) \
+                or name in {"two_hop/" + file for file in (
+                    "client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
+                    "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py")}
+            require(allowed and item.isfile() and name not in names and 0 <= item.size <= LIMIT,
+                    "unsafe_image_context_member")
+            require(not name.endswith("_test.go"), "unexpected_image_test_source")
+            names.add(name)
+            total += item.size
+            require(total <= 16 * LIMIT and len(names) <= 128, "image_context_expansion_limit")
+            # Force bounded decompression now, before any privileged publication.
+            source = archive.extractfile(item)
+            require(source is not None and len(source.read(item.size + 1)) == item.size,
+                    "truncated_image_context")
+    require({"Dockerfile", "routing/go.mod", "routing/go.sum",
+             "routing/cmd/amnezia-two-hop-health/main_linux.go",
+             "routing/cmd/amnezia-two-hop-bridge/main_linux.go",
+             "two_hop/gateway_runtime.py"} <= names, "incomplete_image_context")
+
+
+def locked(path):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                and info.st_nlink == 1 and info.st_mode & 0o077 == 0, "unsafe_image_lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def serial_builder_config(raw):
+    # Buildx can re-serialize the supplied TOML, adding the parent [worker]
+    # table and indentation. Validate its narrow semantics, not byte identity.
+    if not isinstance(raw, bytes) or len(raw) > 4096:
+        return False
+    section, count = None, 0
+    try:
+        for line in raw.decode("ascii").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            if line in ("[worker]", "[worker.oci]"):
+                section = line
+            elif section == "[worker.oci]" and re.fullmatch(r"max-parallelism\s*=\s*1", line):
+                count += 1
+            else:
+                return False
+    except UnicodeError:
+        return False
+    return count == 1
+
+
+class Builder:
+    lock_fds = ()
+
+    def call(self, args, data=None, missing=False):
+        result = subprocess.run(["docker", *args], input=data, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=7200 if data else 120, check=False,
+                                pass_fds=self.lock_fds)
+        if result.returncode:
+            if missing:
+                return None
+            raise RuntimeError("runtime_image_build_failed")
+        require(len(result.stdout) <= 65536, "oversized_image_build_reply")
+        return result.stdout
+
+    def build(self, raw, digest, directory):
+        # Never --use a builder or alter the operator's selected Docker context.
+        # One host-wide owned builder also bounds orphaned builds after the
+        # SSH/job process dies. max-parallelism=1 prevents overlapping Go RUNs.
+        name = "amnezia-two-hop-runtime-v1"
+        config = b"[worker.oci]\n  max-parallelism = 1\n"
+        config_path = directory / "buildkitd.toml"
+        try:
+            config_fd = os.open(config_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            require(private_bytes(config_path, maximum=4096) == config, "image_builder_config_conflict")
+        else:
+            with os.fdopen(config_fd, "wb") as output:
+                output.write(config)
+                output.flush()
+                os.fsync(output.fileno())
+        created = self.call(["buildx", "inspect", name], missing=True) is None
+        if created:
+            self.call(["buildx", "create", "--name", name, "--driver", "docker-container",
+                       "--buildkitd-config", str(config_path),
+                       "--driver-opt", "memory=4g,memory-swap=4g,cpu-period=100000,cpu-quota=200000,"
+                       "env.GOMAXPROCS=2,env.AMNEZIA_TWO_HOP_BUILDER=1"])
+            self.call(["buildx", "inspect", name, "--bootstrap"])
+        containers = json.loads(self.call(["container", "inspect", "buildx_buildkit_" + name + "0"]))
+        require(isinstance(containers, list) and len(containers) == 1, "invalid_image_builder")
+        host = containers[0].get("HostConfig", {})
+        require((host.get("Memory"), host.get("MemorySwap"), host.get("CpuQuota"), host.get("CpuPeriod"))
+                == (4 * 1024**3, 4 * 1024**3, 200000, 100000), "unbounded_image_builder")
+        require("AMNEZIA_TWO_HOP_BUILDER=1" in containers[0].get("Config", {}).get("Env", []),
+                "foreign_image_builder")
+        if not created:
+            self.call(["buildx", "inspect", name, "--bootstrap"])
+        require(serial_builder_config(self.call(["exec", "buildx_buildkit_" + name + "0",
+                                                 "cat", "/etc/buildkit/buildkitd.toml"])),
+                "parallel_image_builder")
+        result_path = directory / "image-id.pending"
+        try:
+            result_path.unlink(missing_ok=True)
+            self.call(["buildx", "build", "--builder", name, "--load", "--quiet",
+                       "--label", SOURCE_LABEL + "=" + digest, "--iidfile", str(result_path), "-"], raw)
+            # Docker creates the public IID file; it is not a VPN secret.
+            fd = os.open(result_path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as source:
+                info = os.fstat(source.fileno())
+                require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                        and info.st_nlink == 1 and info.st_size <= 128, "unsafe_image_id_file")
+                image = source.read(129).decode("ascii").strip()
+            require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "invalid_runtime_image_id")
+            inspected = json.loads(self.call(["image", "inspect", image]))
+            require(isinstance(inspected, list) and len(inspected) == 1
+                    and inspected[0].get("Id") == image
+                    and (inspected[0].get("Config", {}).get("Labels") or {}).get(SOURCE_LABEL) == digest,
+                    "runtime_image_receipt_mismatch")
+            return image
+        finally:
+            self.call(["buildx", "stop", name])
+            result_path.unlink(missing_ok=True)
+
+
+class ImageJob:
+    def __init__(self, directory, builder=None):
+        self.directory = Path(directory)
+        check_directory(self.directory, os.geteuid())
+        self.builder = builder or Builder()
+
+    def receipt(self, stored):
+        request = stored["request"]
+        digest = validate(request)
+        require(set(stored) == {"request", "complete", "imageId", "failed"}
+                and type(stored["complete"]) is bool and type(stored["failed"]) is bool,
+                "invalid_image_journal")
+        image = stored["imageId"]
+        require((not stored["complete"] and image is None)
+                or (stored["complete"] and not stored["failed"] and isinstance(image, str)
+                    and re.fullmatch(r"sha256:[0-9a-f]{64}", image)), "invalid_image_journal_result")
+        return {"version": 1, **request, "requestDigest": digest, "complete": stored["complete"],
+                "failed": stored["failed"], "imageId": image}
+
+    def stage(self, request, source, uid):
+        validate(request)
+        raw = read_private(Path(source), uid, request["sourceDigest"])
+        validate_context(raw)
+        fd = locked(self.directory / "image-job.lock")
+        try:
+            path = self.directory / "image-job.json"
+            try:
+                stored = private_json(path, maximum=8192)
+            except FileNotFoundError:
+                stored = None
+            if stored is not None:
+                self.receipt(stored)
+                require(stored["request"] == request, "image_job_conflict")
+                return self.receipt(stored)
+            # Source and pending record are durable before spawning or Docker.
+            destination = self.directory / "runtime-context.tar.gz"
+            try:
+                existing = private_bytes(destination)
+            except FileNotFoundError:
+                existing = None
+            if existing is not None:
+                require(existing == raw, "image_source_conflict")
+            else:
+                temporary_fd, temporary_name = tempfile.mkstemp(prefix=".image-source-", dir=self.directory)
+                try:
+                    with os.fdopen(temporary_fd, "wb") as output:
+                        output.write(raw)
+                        output.flush()
+                        os.fsync(output.fileno())
+                    os.link(temporary_name, destination, follow_symlinks=False)
+                finally:
+                    os.unlink(temporary_name)
+            stored = {"request": request, "complete": False, "failed": False, "imageId": None}
+            save_private(path, stored)  # fsyncs the directory, including source publication.
+            return self.receipt(stored)
+        finally:
+            os.close(fd)
+
+    def status(self):
+        return self.receipt(private_json(self.directory / "image-job.json", maximum=8192))
+
+    def run(self, global_lock):
+        fd = locked(self.directory / "image-job.lock")
+        shared = None
+        try:
+            stored = private_json(self.directory / "image-job.json", maximum=8192)
+            receipt = self.receipt(stored)
+            if receipt["complete"]:
+                return receipt
+            raw = private_bytes(self.directory / "runtime-context.tar.gz")
+            require(hashlib.sha256(raw).hexdigest() == stored["request"]["sourceDigest"],
+                    "installed_image_source_changed")
+            validate_context(raw)
+            # Also serialize builds from different pairs on the same host.
+            shared = locked(global_lock)
+            # Docker clients retain both locks if this Python parent is killed.
+            # A retry cannot race an orphan client from the same/another pair.
+            self.builder.lock_fds = (fd, shared)
+            stored["failed"] = False
+            save_private(self.directory / "image-job.json", stored)
+            try:
+                image = self.builder.build(raw, stored["request"]["sourceDigest"], self.directory)
+                require(isinstance(image, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image),
+                        "invalid_image_builder_result")
+            except Exception:
+                stored["failed"] = True
+                save_private(self.directory / "image-job.json", stored)
+                raise
+            stored.update(complete=True, failed=False, imageId=image)
+            save_private(self.directory / "image-job.json", stored)
+            return self.receipt(stored)
+        finally:
+            if shared is not None:
+                os.close(shared)
+            os.close(fd)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--state-dir", required=True)
+    parser.add_argument("--request-base64")
+    parser.add_argument("--source")
+    parser.add_argument("--source-uid", type=int)
+    parser.add_argument("--run", action="store_true")
+    parser.add_argument("--poll", action="store_true")
+    args = parser.parse_args()
+    require(os.geteuid() == 0, "image_job_requires_root")
+    job = ImageJob(args.state_dir)
+    if args.request_base64 is not None:
+        require(not args.run and not args.poll and len(args.request_base64) <= 8192
+                and args.source is not None and args.source_uid is not None and args.source_uid >= 0,
+                "invalid_image_job_arguments")
+        request = json.loads(base64.b64decode(args.request_base64, validate=True), object_pairs_hook=object_pairs)
+        validate(request)
+        require(Path(__file__).resolve().parent.name == request["workerBundle"], "wrong_image_worker_bundle")
+        require(job.directory == Path("/opt/amnezia/two-hop") / request["pairId"] / "state",
+                "wrong_image_state_directory")
+        receipt = job.stage(request, args.source, args.source_uid)
+    else:
+        require(args.run != args.poll and args.source is None and args.source_uid is None,
+                "invalid_image_job_arguments")
+        receipt = job.status()
+        require(Path(__file__).resolve().parent.name == receipt["workerBundle"], "wrong_image_worker_bundle")
+        require(job.directory == Path("/opt/amnezia/two-hop") / receipt["pairId"] / "state",
+                "wrong_image_state_directory")
+        receipt = job.run(Path("/opt/amnezia/two-hop/image-build.lock")) if args.run else receipt
+    # A pending poll also recovers a lost worker/process or waits for another
+    # pair's global build lock without re-uploading the public context. Existing
+    # worker/Docker clients hold the locks, so duplicate children exit harmlessly.
+    if not args.run and not receipt["complete"] and (not receipt["failed"] or args.request_base64 is not None):
+        subprocess.Popen([sys.executable, "-E", "-s", str(Path(__file__).resolve()),
+                          "--state-dir", str(job.directory), "--run"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True)
+    print(json.dumps(receipt, sort_keys=True, separators=(",", ":")), flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, tarfile.TarError,
+            subprocess.SubprocessError):
+        raise SystemExit("two_hop_image_job_failed")

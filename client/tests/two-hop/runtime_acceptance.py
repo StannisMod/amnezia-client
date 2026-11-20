@@ -18,7 +18,9 @@ import tempfile
 import time
 import uuid
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "server_scripts/two_hop"
+SCRIPTS = Path(os.environ.get("AMNEZIA_TWO_HOP_WORKER_DIR",
+                             str(Path(__file__).resolve().parents[2] / "server_scripts/two_hop")))
+HELPERS = Path(os.environ.get("AMNEZIA_TWO_HOP_HELPER_DIR", "/artifacts"))
 sys.path.insert(0, str(SCRIPTS))
 from gateway_runtime import private_json, save_private
 from exit_proxy_config import render as render_exit_proxy
@@ -117,8 +119,8 @@ s.sendall(b"AMZC"+bytes(32));assert s.recv(4)==b"AMZC"
 """
 
 SOCKS_UDP_HEALTH = r"""
-import base64,socket,sys
-sys.path.insert(0,"/src/client/server_scripts/two_hop")
+import base64,os,socket,sys
+sys.path.insert(0,os.environ.get("AMNEZIA_TWO_HOP_WORKER_DIR","/src/client/server_scripts/two_hop"))
 from health import request,accepted
 from gateway_runtime import private_json
 c=socket.socket();c.settimeout(2);c.connect(("127.0.0.1",10820))
@@ -289,7 +291,7 @@ def scenario(protocol):
             spawn("exit", ["python3", "-c", SERVER])
             health_config = directory / "health.json"
             identity_path = directory / "identity.json"
-            initialize = ("/artifacts/amnezia-two-hop-health", "--initialize-identity",
+            initialize = (str(HELPERS / "amnezia-two-hop-health"), "--initialize-identity",
                           str(identity_path), "--pair-id", PAIR)
             public_identity = json.loads(ns("exit", *initialize).stdout)
             assert json.loads(ns("exit", *initialize).stdout) == public_identity
@@ -302,7 +304,7 @@ def scenario(protocol):
                 "signingKey": private_identity["signingKey"],
                 "resolvers": ["198.18.0.2"],
             })
-            spawn("exit", ["/artifacts/amnezia-two-hop-health", "--config", str(health_config)])
+            spawn("exit", [str(HELPERS / "amnezia-two-hop-health"), "--config", str(health_config)])
             spec = {
                 "version": 1, "pairId": PAIR, "entryProtocol": "amnezia-wireguard",
                 "exitProtocol": protocol, "wan": "eth0", "nativeProfile": native,

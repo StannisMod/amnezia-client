@@ -5,6 +5,21 @@ Two-hop building-block contracts and isolated network/bridge fixtures:
 feature or a real VPN protocol-matrix acceptance suite. See
 [two-hop implementation status](../../docs/two-hop-vpn.md).
 
+Additional two-hop checks (run sequentially, not concurrently):
+
+```sh
+bash scripts/local-tests/two-hop-image.sh
+bash scripts/local-tests/two-hop-image-job.sh
+bash scripts/local-tests/two-hop-sftp.sh
+```
+
+The image check builds the same public source context embedded by CMake and
+exercises its installed helpers/workers with five real second-leg protocols.
+The image-job check uses a synthetic offline context in disposable DinD to test
+the installed detached worker, resource-bounded BuildKit and durable receipts.
+It uses the official DinD cgroup-v2 setup rather than weakening resource guards.
+Neither check establishes the full two-leg protocol matrix or a complete installer.
+
 From the repository root:
 
 ```sh
