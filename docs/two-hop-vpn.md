@@ -13,6 +13,11 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Durable device repository sink (full Linux build/35 CTest passed): composes the pinned
+  native profile, saves through ordinary server storage with explicit sync before
+  success/notification, permits exact retries and refuses conflicting existing
+  profiles. It does not change default server. Coordinator/UI wiring pending.
+
 - Native device composition (full Linux build/35 CTest passed): strict snapshot schema and
   pair/protocol/public-pin checks feed the existing WG/AWG native parser, pin
   health on the selected container and retain AWG2 container identity. Composition

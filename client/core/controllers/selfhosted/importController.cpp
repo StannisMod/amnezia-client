@@ -554,6 +554,18 @@ QJsonObject ImportController::extractOpenVpnConfig(const QString &data) const
     return config;
 }
 
+ErrorCode ImportController::saveTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
+    const TwoHopHealthEndpoint &exitHealth)
+{
+    auto profile = composeTwoHopDevice(snapshot, topology, exitHealth);
+    if (profile.isEmpty())
+        return ErrorCode::SshInternalError;
+    // Stable naming makes crash/retry independent of nextAvailableServerName().
+    profile.insert(configKey::description, QStringLiteral("Two-hop ") + topology.id.left(8));
+    return m_serversRepository->saveTwoHopNativeDurably(topology.id, profile)
+        ? ErrorCode::NoError : ErrorCode::SshInternalError;
+}
+
 QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
     const TwoHopHealthEndpoint &exitHealth) const
 {

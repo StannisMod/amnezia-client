@@ -72,6 +72,8 @@ public:
     // on the selected container. Does not import/persist or mark Connected.
     QJsonObject composeTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
         const TwoHopHealthEndpoint &exitHealth) const;
+    ErrorCode saveTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
+        const TwoHopHealthEndpoint &exitHealth);
 
 signals:
     void importFinished();

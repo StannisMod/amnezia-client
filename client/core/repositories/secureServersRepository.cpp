@@ -1,4 +1,5 @@
 #include "secureServersRepository.h"
+#include "core/models/selfhosted/twoHopConnectionCheck.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -226,6 +227,43 @@ QString SecureServersRepository::nextAvailableServerName() const
     } while (usedNames.contains(candidate));
 
     return candidate;
+}
+
+bool SecureServersRepository::saveTwoHopNativeDurably(const QString &pairId, const QJsonObject &serverJson)
+{
+    const auto stripped = withoutStorageServerId(serverJson);
+    const auto containers = stripped.value("containers").toArray();
+    if (!m_settings || pairId.isEmpty() || pairId.trimmed() != pairId
+        || !serverConfigUtils::isConfigFormatVersionSupported(stripped)
+        || serverConfigUtils::configTypeFromJson(stripped) != serverConfigUtils::Native
+        || containers.size() != 1)
+        return false;
+    const auto container = containers.first().toObject();
+    const auto health = TwoHopHealthEndpoint::fromJson(container.value(TwoHopHealthEndpoint::metadataKey).toObject());
+    if (!health || health->pairId != pairId || container.value("container") != stripped.value("defaultContainer"))
+        return false;
+    const auto stored = embedStorageServerId(pairId, stripped);
+    if (m_serverJsonById.contains(pairId) && m_serverJsonById.value(pairId) != stored)
+        return false;
+    QJsonArray records;
+    bool present = false;
+    for (const auto &id : m_orderedServerIds) {
+        if (m_serverJsonById.contains(id))
+            records.append(m_serverJsonById.value(id));
+        present = present || id == pairId;
+    }
+    if (!present)
+        records.append(stored);
+    const auto encoded = QJsonDocument(records).toJson();
+    m_settings->setValue("Servers/serversList", encoded);
+    if (!m_settings->sync() || m_settings->value("Servers/serversList").toByteArray() != encoded)
+        return false;
+    if (!present) {
+        m_serverJsonById.insert(pairId, stored);
+        m_orderedServerIds.append(pairId);
+        emit serverAdded(pairId);
+    }
+    return true;
 }
 
 QString SecureServersRepository::addServer(const QString &serverId, const QJsonObject &serverJson, serverConfigUtils::ConfigType kind)

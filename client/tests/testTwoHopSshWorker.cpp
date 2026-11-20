@@ -232,6 +232,18 @@ private slots:
         QVERIFY(!config.isEmpty());
         QCOMPARE(config.value("containers").toArray().first().toObject().value("twoHopHealth").toObject(), health.toJson());
         QCOMPARE(servers.serversCount(), 0);
+        const auto encodedSnapshot = QJsonDocument(snapshot).toJson(QJsonDocument::Compact);
+        QCOMPARE(importer.saveTwoHopDevice(encodedSnapshot, topology, health), ErrorCode::NoError);
+        QCOMPARE(importer.saveTwoHopDevice(encodedSnapshot, topology, health), ErrorCode::NoError);
+        QCOMPARE(servers.serversCount(), 1);
+        SecureServersRepository reopened(&settings);
+        QCOMPARE(reopened.serversCount(), 1);
+        const auto persisted = reopened.serverJsonById(topology.id);
+        QVERIFY(persisted);
+        QCOMPARE(persisted->value("containers").toArray().first().toObject().value("twoHopHealth").toObject(), health.toJson());
+        auto changedProfile = config;
+        changedProfile.insert("description", "must-not-overwrite");
+        QVERIFY(!servers.saveTwoHopNativeDurably(topology.id, changedProfile));
         snapshot.insert("adminKey", "must-not-enter-profile");
         QVERIFY(compose().isEmpty());
         snapshot.remove("adminKey");
