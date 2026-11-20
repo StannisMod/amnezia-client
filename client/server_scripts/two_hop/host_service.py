@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Durable exit supervisor installation. Process observations are NOT readiness."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import tempfile
+import time
+
+from exit_material_job import validate as validate_material
+from exit_protocol_data import canonical, private_record, publish_record
+from gateway_runtime import object_pairs, require
+from host_job import canonical_id
+from host_runtime import ExitRuntime
+from image_job import locked
+from import_staged import check_directory
+
+
+def revision(value):
+    return isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,19}", value) \
+        and int(value) < (1 << 64) - 1
+
+
+def validate(request):
+    require(isinstance(request, dict) and set(request) == {
+        "version", "pairId", "operationId", "revision", "step", "workerBundle",
+        "topologyDigest", "imageId", "materialRequestDigest", "materialDigest", "runtime"
+    }, "invalid_exit_service_request")
+    require(type(request["version"]) is int and request["version"] == 1
+            and canonical_id(request["pairId"]) and canonical_id(request["operationId"])
+            and revision(request["revision"]) and request["step"] == "prepare-exit",
+            "invalid_exit_service_operation")
+    require(all(isinstance(request[name], str) and re.fullmatch(r"[0-9a-f]{64}", request[name])
+                for name in ("workerBundle", "topologyDigest", "materialRequestDigest", "materialDigest"))
+            and isinstance(request["imageId"], str)
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", request["imageId"])
+            and isinstance(request["runtime"], dict) and len(canonical(request)) <= 32768,
+            "invalid_exit_service_binding")
+    return hashlib.sha256(canonical(request)).hexdigest()
+
+
+class Systemd:
+    def __init__(self, directory=Path("/etc/systemd/system")):
+        self.directory = Path(directory)
+        check_directory(self.directory, 0, private=False)
+        require(self.directory.stat().st_mode & 0o022 == 0, "unsafe_systemd_unit_directory")
+
+    @staticmethod
+    def call(arguments, missing=False):
+        result = subprocess.run(["systemctl", *arguments], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=60, check=False)
+        require(len(result.stdout) <= 32768, "oversized_systemd_reply")
+        require(missing or result.returncode == 0, "two_hop_systemd_command_failed")
+        return result
+
+    def guard(self, name, missing=False):
+        result = self.call(["show", "--property=LoadState", "--property=FragmentPath",
+                            "--property=DropInPaths", name], missing=True)
+        lines = result.stdout.decode().splitlines()
+        require(all("=" in line for line in lines), "invalid_systemd_reply")
+        fields = dict(line.split("=", 1) for line in lines)
+        require(len(lines) == 3 and set(fields) == {"LoadState", "FragmentPath", "DropInPaths"},
+                "invalid_systemd_reply")
+        if fields["LoadState"] == "not-found":
+            require(missing and not fields["FragmentPath"] and not fields["DropInPaths"],
+                    "missing_exit_service_unit")
+        else:
+            require(result.returncode == 0 and fields["LoadState"] == "loaded"
+                    and fields["FragmentPath"] == str(self.directory / name)
+                    and fields["DropInPaths"] == "", "foreign_or_overridden_exit_service_unit")
+
+    def reload(self):
+        self.call(["daemon-reload"])
+
+    def enable(self, name):
+        self.guard(name)
+        self.call(["enable", "--now", name])
+
+    def disable(self, name):
+        self.guard(name, missing=True)
+        self.call(["disable", "--now", name])
+
+    def active(self, name):
+        self.guard(name, missing=True)
+        return self.call(["is-active", "--quiet", name], missing=True).returncode == 0
+
+
+class ExitServiceJob:
+    def __init__(self, directory, manager=None, runtime_factory=ExitRuntime):
+        self.directory = Path(directory)
+        check_directory(self.directory, 0)
+        self._manager = manager
+        self.runtime_factory = runtime_factory
+
+    @property
+    def manager(self):
+        if self._manager is None:
+            self._manager = Systemd()
+        return self._manager
+
+    def paths(self, request):
+        pair = request["pairId"]
+        workers = Path("/opt/amnezia/two-hop") / pair / "workers" / request["workerBundle"]
+        name = "amnezia-two-hop-" + pair + "-exit.service"
+        return name, workers / "host_service.py", self.directory / "exit-service.json"
+
+    def unit(self, request):
+        name, worker, plan = self.paths(request)
+        # Every interpolated value is a validated UUID/digest or canonical
+        # production path. No keys, profiles or arbitrary shell syntax here.
+        return (f"[Unit]\nDescription=Amnezia two-hop exit {request['pairId']}\n"
+                "Requires=docker.service\nPartOf=docker.service\nAfter=docker.service network-online.target\n"
+                "Wants=network-online.target\nStartLimitIntervalSec=0\n\n[Service]\n"
+                "Type=simple\nUser=root\nGroup=root\nUMask=0077\n"
+                f"ExecStart=/usr/bin/python3 -B -E -s {worker} --state-dir {self.directory} --serve\n"
+                "Restart=on-failure\nRestartSec=2\nTimeoutStopSec=20\nKillMode=control-group\n"
+                "Environment=PYTHONDONTWRITEBYTECODE=1\n"
+                "Environment=DOCKER_HOST=unix:///var/run/docker.sock\n"
+                "NoNewPrivileges=true\nProtectSystem=strict\nProtectHome=true\nPrivateTmp=true\n"
+                "ProtectKernelTunables=true\nProtectKernelModules=true\nProtectControlGroups=true\n"
+                "RestrictAddressFamilies=AF_UNIX\nCapabilityBoundingSet=\n"
+                f"ReadWritePaths={self.directory}\n\n[Install]\nWantedBy=multi-user.target\n").encode()
+
+    def stored(self, request):
+        digest = validate(request)
+        record = private_record(self.directory / "exit-service-job.json")
+        require(set(record) == {"request", "requestDigest", "complete"}
+                and record["request"] == request and record["requestDigest"] == digest
+                and type(record["complete"]) is bool, "exit_service_job_conflict")
+        return record
+
+    def control(self, request):
+        digest = validate(request)
+        value = private_record(self.directory / "exit-service-control.json")
+        require(set(value) == {"version", "planDigest", "running", "revision"}
+                and type(value["version"]) is int and value["version"] == 1
+                and value["planDigest"] == digest and type(value["running"]) is bool
+                and revision(value["revision"]) and int(value["revision"]) >= int(request["revision"]),
+                "invalid_exit_service_control")
+        require(not value["running"] or value["revision"] == request["revision"],
+                "exit_service_control_revision_conflict")
+        return value
+
+    def runtime(self, request, removal=False):
+        digest, identity = validate_material(
+            private_record(self.directory / "exit-material-job.json")["request"])
+        require(digest == request["materialRequestDigest"]
+                and all(identity[name] == request[name]
+                        for name in ("pairId", "operationId", "revision", "workerBundle",
+                                     "topologyDigest", "imageId")), "exit_service_material_binding_changed")
+        require(request["runtime"].get("binding") == digest
+                and request["runtime"].get("materialDigest") == request["materialDigest"],
+                "exit_service_runtime_binding_changed")
+        factory = (getattr(self.runtime_factory, "for_removal", self.runtime_factory)
+                   if removal else self.runtime_factory)
+        return factory(self.directory, request["imageId"], request["runtime"])
+
+    def unit_file(self, request, create=False):
+        name, _, _ = self.paths(request)
+        path = self.manager.directory / name
+        expected = self.unit(request)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        except FileNotFoundError:
+            require(create, "missing_exit_service_unit_file")
+            fd, temporary = tempfile.mkstemp(prefix=".amnezia-two-hop-unit-", dir=self.manager.directory)
+            try:
+                with os.fdopen(fd, "wb") as output:
+                    os.fchmod(output.fileno(), 0o644)
+                    output.write(expected)
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.link(temporary, path, follow_symlinks=False)
+            finally:
+                os.unlink(temporary)
+            self.sync_units()
+            return path
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                    and info.st_mode & 0o022 == 0 and info.st_size <= 16384
+                    and source.read(16385) == expected, "foreign_exit_service_unit_file")
+        return path
+
+    def sync_units(self):
+        fd = os.open(self.manager.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def install(self, request):
+        digest = validate(request)
+        name, _, _ = self.paths(request)
+        self.manager.guard(name, missing=True)  # read-only init-system preflight
+        fd = locked(self.directory / "exit-service-job.lock")
+        try:
+            path = self.directory / "exit-service-job.json"
+            if os.path.lexists(path):
+                self.stored(request)
+            else:
+                publish_record(path, {"request": request, "requestDigest": digest, "complete": False})
+            # Journal is durable before config, unit, control or Docker effects.
+            self.runtime(request)
+            _, _, plan = self.paths(request)
+            if os.path.lexists(plan):
+                require(private_record(plan) == request, "exit_service_plan_conflict")
+            else:
+                publish_record(plan, request)
+            control_path = self.directory / "exit-service-control.json"
+            if os.path.lexists(control_path):
+                require(self.control(request)["running"], "exit_service_already_stopped")
+            else:
+                publish_record(control_path, {
+                    "version": 1, "planDigest": digest, "running": True, "revision": request["revision"],
+                })
+            name, _, _ = self.paths(request)
+            self.manager.guard(name, missing=True)
+            self.unit_file(request, create=True)
+            self.manager.reload()
+            self.manager.enable(name)
+        finally:
+            os.close(fd)
+        return self.poll(request)
+
+    def poll(self, request):
+        record = self.stored(request)
+        control = self.control(request)
+        name, _, _ = self.paths(request)
+        if control["running"]:
+            self.unit_file(request)
+            active = self.manager.active(name)
+            runtime = self.runtime(request)
+            container = runtime.owned()
+            processes = bool(container is not None and container["State"]["Running"]
+                             and runtime.status(container) is not None)
+        else:
+            active, processes = False, False
+        return {**{key: request[key] for key in ("version", "pairId", "operationId", "revision", "step")},
+            "requestDigest": record["requestDigest"], "complete": record["complete"],
+            "desiredRunning": control["running"], "unitActive": active, "processesRunning": processes,
+        }
+
+    def tick(self, request):
+        try:
+            fd = locked(self.directory / "exit-service-job.lock")
+        except BlockingIOError:
+            return None
+        try:
+            record = self.stored(request)
+            control = self.control(request)
+            runtime = self.runtime(request, removal=not control["running"])
+            if not control["running"]:
+                runtime.remove()
+                return False
+            if runtime.reconcile_processes() and not record["complete"]:
+                record["complete"] = True
+                publish_record(self.directory / "exit-service-job.json", record)
+            return True
+        finally:
+            os.close(fd)
+
+    def stop(self, request, removal):
+        digest = validate(request)
+        require(isinstance(removal, dict) and set(removal) == {
+            "version", "pairId", "operationId", "revision", "step", "workerBundle", "topologyDigest", "planDigest"
+        } and type(removal["version"]) is int and removal["version"] == 1
+                and all(removal[name] == request[name]
+                        for name in ("pairId", "operationId", "workerBundle", "topologyDigest"))
+                and removal["step"] == "remove-exit" and removal["planDigest"] == digest
+                and revision(removal["revision"]) and int(removal["revision"]) > int(request["revision"]),
+                "invalid_exit_service_removal")
+        fd = locked(self.directory / "exit-service-job.lock")
+        try:
+            self.stored(request)
+            control = self.control(request)
+            require(control["running"] or control["revision"] == removal["revision"],
+                    "exit_service_removal_revision_conflict")
+            publish_record(self.directory / "exit-service-control.json", {
+                "version": 1, "planDigest": digest, "running": False, "revision": removal["revision"],
+            })
+        finally:
+            os.close(fd)
+        # Desired false is durable before stopping systemd or touching Docker.
+        name, _, _ = self.paths(request)
+        path = self.manager.directory / name
+        try:
+            if os.path.lexists(path):
+                self.unit_file(request)
+                self.manager.disable(name)
+        finally:
+            self.runtime(request, removal=True).remove()
+        if os.path.lexists(path):
+            self.unit_file(request)
+            path.unlink()
+            self.sync_units()
+            self.manager.reload()
+        return {**{key: removal[key] for key in ("version", "pairId", "operationId", "revision", "step")},
+            "requestDigest": hashlib.sha256(canonical(removal)).hexdigest(), "complete": True,
+        }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--state-dir", type=Path, required=True)
+    parser.add_argument("--request-base64")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    for name in ("install", "poll", "serve", "stop"):
+        mode.add_argument("--" + name, action="store_true")
+    args = parser.parse_args()
+    require(os.geteuid() == 0, "exit_service_requires_root")
+    if args.serve or args.stop:
+        request = private_record(args.state_dir / "exit-service.json")
+    else:
+        require(isinstance(args.request_base64, str) and len(args.request_base64) <= 49152,
+                "invalid_exit_service_arguments")
+        request = json.loads(base64.b64decode(args.request_base64, validate=True), object_pairs_hook=object_pairs)
+    validate(request)
+    require(args.state_dir == Path("/opt/amnezia/two-hop") / request["pairId"] / "state"
+            and Path(__file__).resolve().parent.name == request["workerBundle"], "wrong_exit_service_location")
+    job = ExitServiceJob(args.state_dir)
+    if args.serve:
+        require(args.request_base64 is None, "invalid_exit_service_serve_arguments")
+        stopping = False
+        def halt(*_):
+            nonlocal stopping
+            stopping = True
+        signal.signal(signal.SIGTERM, halt)
+        signal.signal(signal.SIGINT, halt)
+        while not stopping and job.tick(request) is not False:
+            time.sleep(0.5)
+        return
+    if args.stop:
+        require(isinstance(args.request_base64, str) and len(args.request_base64) <= 8192,
+                "invalid_exit_service_stop_arguments")
+        removal = json.loads(base64.b64decode(args.request_base64, validate=True), object_pairs_hook=object_pairs)
+        receipt = job.stop(request, removal)
+    else:
+        receipt = job.install(request) if args.install else job.poll(request)
+    print(json.dumps(receipt, sort_keys=True, separators=(",", ":")), flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
+        raise SystemExit("two_hop_exit_service_failed")

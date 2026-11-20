@@ -382,7 +382,7 @@ private slots:
             const auto result = TwoHopSshWorker::prepareImagePersisted(op, *plan, settings, transport);
             QCOMPARE(result.error, ErrorCode::NoError);
             QVERIFY(!result.complete);
-            QCOMPARE(transport.uploads.size(), 14);
+            QCOMPARE(transport.uploads.size(), 15);
             QVERIFY(transport.uploads.value(transport.directory() + "/runtime-context.pending")
                         .startsWith(QByteArray::fromHex("1f8b")));
             QVERIFY(!settings.backupAppConfig().contains("twoHopPendingImage"));
@@ -518,7 +518,7 @@ private slots:
             if (file.key().endsWith(".py"))
                 retry.existing.append(file.key().section('/', -1));
         }
-        QCOMPARE(retry.existing.size(), 13);
+        QCOMPARE(retry.existing.size(), 14);
         QCOMPARE(TwoHopSshWorker::prepareEntry(*plan, retry).error, ErrorCode::NoError);
         QCOMPARE(retry.uploads.size(), 2);
         QVERIFY(retry.commands.first().contains(plan->requestDigest()));
@@ -559,7 +559,7 @@ private slots:
         const auto result = TwoHopSshWorker::prepareEntry(*plan, transport);
         QCOMPARE(result.error, ErrorCode::NoError);
         QVERIFY(!result.complete);
-        QCOMPARE(transport.uploads.size(), 15);
+        QCOMPARE(transport.uploads.size(), 16);
         QVERIFY(transport.uploads.value(transport.directory() + "/gateway.pending").contains("SYNTHETIC-ADMIN-KEY"));
         for (const auto &command : transport.commands) {
             QVERIFY(!command.contains("SYNTHETIC-PRIVATE-PAYLOAD"));

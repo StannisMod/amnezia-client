@@ -1,0 +1,10 @@
+FROM docker:29-dind AS setup
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive container=docker PYTHONDONTWRITEBYTECODE=1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    systemd systemd-sysv dbus python3 docker.io iproute2 mount ca-certificates \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+COPY --from=setup /usr/local/bin/dind /usr/local/bin/dind
+COPY systemd-docker.json /etc/docker/daemon.json
+STOPSIGNAL SIGRTMIN+3
+ENTRYPOINT ["/usr/local/bin/dind", "/sbin/init"]

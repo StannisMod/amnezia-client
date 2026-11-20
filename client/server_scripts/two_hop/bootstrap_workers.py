@@ -23,6 +23,7 @@ MODULES = (
     "exit_identity_job.py",
     "exit_material_job.py",
     "exit_protocol_data.py", "exit_runtime.py",
+    "host_service.py",
 )
 MAXIMUM = 2 * 1024 * 1024
 

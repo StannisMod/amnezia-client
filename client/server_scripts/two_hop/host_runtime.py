@@ -251,25 +251,29 @@ class ExitRuntime:
         # Presence/ownership is checked here; the native runtime also verifies
         # actual key consistency against the public pin before networking.
         private_record(self.directory / "exit-identity/identity.json")
-        self.pair_id, self.image, self.config, self.spec = spec.pair, image, config, spec
-        self.docker, self.clock = docker or Docker(), clock
-        self.name = "amnezia-two-hop-" + self.pair_id + "-exit"
-        self.config_digest = hashlib.sha256(canonical(config)).hexdigest()
+        self._configure(self.directory, image, config, spec, docker, clock)
         inspected = json.loads(self.docker.call(["image", "inspect", image]))
         require(isinstance(inspected, list) and len(inspected) == 1 and inspected[0].get("Id") == image
                 and (inspected[0].get("Config", {}).get("Labels") or {}).get("org.amnezia.two-hop.source")
                     == request["sourceDigest"], "exit_host_image_source_mismatch")
-        self.config_path = self.directory / "exit-runtime.json"
         if os.path.lexists(self.config_path):
             require(private_record(self.config_path) == config, "exit_host_config_conflict")
         else:
             publish_record(self.config_path, config)
-        self.work = self.directory / "exit-runtime-state"
         try:
             self.work.mkdir(mode=0o700)
         except FileExistsError:
             pass
         check_directory(self.work, os.geteuid())
+
+    def _configure(self, directory, image, config, spec, docker, clock):
+        self.directory = Path(directory)
+        self.pair_id, self.image, self.config, self.spec = config["pairId"], image, config, spec
+        self.docker, self.clock = docker or Docker(), clock
+        self.name = "amnezia-two-hop-" + self.pair_id + "-exit"
+        self.config_digest = hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        self.config_path = self.directory / "exit-runtime.json"
+        self.work = self.directory / "exit-runtime-state"
         self.mounts = {
             "/etc/amnezia-exit.json": (str(self.config_path), False),
             "/material": (str(self.directory / "exit-material"), False),
@@ -279,6 +283,33 @@ class ExitRuntime:
         self.command = ["/opt/amnezia/two_hop/exit_runtime.py", "--config", "/etc/amnezia-exit.json",
                         "--material", "/material/material.json", "--identity", "/identity/identity.json",
                         "--state-dir", "/runtime"]
+
+    @classmethod
+    def for_removal(cls, directory, image, config, docker=None, clock=time.monotonic):
+        """Removing an owned container must not require surviving private keys."""
+        from exit_material_job import validate as validate_material
+        from exit_protocol_data import private_record
+        from import_staged import check_directory
+        from types import SimpleNamespace
+        directory = Path(directory)
+        check_directory(directory, os.geteuid())
+        require(not any(c in str(directory) for c in (",", "\n", "\r", "\x00")),
+                "unsafe_exit_host_mount")
+        job = private_record(directory / "exit-material-job.json")
+        digest, identity_request = validate_material(job["request"])
+        identity = private_record(directory / "exit-identity-job.json")
+        port = job["request"]["protocolSpec"]["port"]
+        require(job.get("complete") is True and job["request"]["imageId"] == image
+                and private_record(directory / "exit-runtime.json") == config
+                and config["pairId"] == job["request"]["pairId"] and config["binding"] == digest
+                and config["materialDigest"] == job["materialDigest"] and config["wan"] == "eth0"
+                and identity.get("complete") is True and identity.get("request") == identity_request
+                and identity.get("publicKey") == config["publicKey"]
+                and type(port) is int and 1 <= port <= 65535, "exit_host_removal_binding_changed")
+        owner = cls.__new__(cls)
+        owner._configure(directory, image, config,
+                         SimpleNamespace(port=port, binding=digest, digest=job["materialDigest"]), docker, clock)
+        return owner
 
     def owned(self):
         container = self.docker.inspect(self.name)

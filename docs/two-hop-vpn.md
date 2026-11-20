@@ -13,6 +13,21 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- `host_service.py` (real systemd acceptance passed): durable exit-service plan
+  and desired state, owned systemd unit installation, restart-on-failure and
+  Docker restart propagation. Pending precedes effects; stopped desired state
+  rejects old install replay. Exact public ownership checks allow removing an
+  exit container even after private-key loss. Unit/root observation never grants
+  readiness, admission or profile issuance. Python discovery passed 116 tests.
+  Host bundle now has fourteen modules; runtime archive remains ten. App
+  service-plan integration, entry listener/lifecycle and other protocols remain
+  unfinished.
+  Disposable systemd PID 1 acceptance passed actual unit installation, container
+  and supervisor SIGKILL recovery, Docker-service restart, unchanged private keys
+  and durable no-resurrection stop. This does not establish host OS reboot
+  acceptance. Updated full Linux app/service build, 35/35 CTest, real
+  SFTP/bootstrap and installed image-job recovery regressions passed.
+
 - Host `ExitRuntime` validates completed material/
   identity/image-source binding, creates a resource-bounded read-only exit
   container with separate private state and read-only identity/material mounts,

@@ -27,15 +27,19 @@ def call(*args):
 
 def main():
     assert os.environ.get("AMNEZIA_DISPOSABLE_NETWORK_TEST") == "1"
-    daemon = subprocess.Popen(["dockerd", "--storage-driver=vfs", "--iptables=false",
+    systemd_case = os.environ.get("AMNEZIA_TWO_HOP_SYSTEMD_TEST") == "1"
+    daemon = None if systemd_case else subprocess.Popen(["dockerd", "--storage-driver=vfs", "--iptables=false",
                                "--ip6tables=false", "--ip-masq=false"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.monotonic() + 30
         while subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL).returncode:
-            if daemon.poll() is not None or time.monotonic() > deadline:
+            if (daemon is not None and daemon.poll() is not None) or time.monotonic() > deadline:
                 raise RuntimeError("disposable_exit_identity_docker_unavailable")
+            if systemd_case:
+                subprocess.run(["systemctl", "start", "docker.service"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=15, check=False)
             time.sleep(0.1)
         call("docker", "load", "--input", "/fixture-images.tar")
         image = json.loads(call("docker", "image", "inspect", "amnezia-two-hop-server-runtime"))[0]
@@ -218,6 +222,62 @@ except (OSError,ValueError,TypeError,KeyError,RuntimeError) as error:
             assert host().get("error") == "foreign_exit_host_container"
             assert json.loads(call("docker", "inspect", foreign_name))[0]["Id"] == foreign_id
             call("docker", "container", "rm", foreign_name)
+            if systemd_case:
+                service_request = {key: image_request[key] for key in (
+                    "version", "pairId", "operationId", "revision", "workerBundle", "topologyDigest")}
+                service_request.update(step="prepare-exit", imageId=image["Id"],
+                    materialRequestDigest=material_receipt["requestDigest"],
+                    materialDigest=material_receipt["materialDigest"], runtime=host_config)
+                service_worker = str(Path(installed["workersDirectory"]) / "host_service.py")
+                service_encoded = base64.b64encode(json.dumps(service_request).encode()).decode()
+                service_command = ["python3", "-B", "-E", "-s", service_worker, "--state-dir", str(state),
+                                   "--request-base64", service_encoded]
+                service_name = "amnezia-two-hop-" + pair + "-exit.service"
+                call(*service_command, "--install")
+
+                def service_running():
+                    observed = json.loads(call(*service_command, "--poll"))
+                    assert "ready" not in observed and "admitted" not in observed
+                    return observed["complete"] and observed["unitActive"] and observed["processesRunning"]
+
+                def wait_service():
+                    deadline = time.monotonic() + 45
+                    while not service_running():
+                        assert time.monotonic() < deadline, "installed systemd exit service timeout"
+                        time.sleep(0.2)
+                    return json.loads(call("docker", "inspect", foreign_name))[0]
+
+                first_service = wait_service()
+                call("docker", "kill", first_service["Id"])
+                restarted_service = wait_service()
+                assert restarted_service["Id"] != first_service["Id"]
+                main_pid = call("systemctl", "show", "--property=MainPID", "--value", service_name).strip()
+                call("systemctl", "kill", "--signal=SIGKILL", "--kill-whom=main", service_name)
+                deadline = time.monotonic() + 30
+                while True:
+                    observed_pid = call("systemctl", "show", "--property=MainPID", "--value", service_name).strip()
+                    if observed_pid not in (b"0", main_pid) and service_running():
+                        break
+                    assert time.monotonic() < deadline, "systemd did not restart killed exit supervisor"
+                    time.sleep(0.2)
+                call("systemctl", "restart", "docker.service")
+                after_daemon_restart = wait_service()
+                assert after_daemon_restart["Id"] != restarted_service["Id"]
+                assert material_path.read_bytes() == material_bytes and identity_path.read_bytes() == private_bytes
+                removal = {key: service_request[key] for key in (
+                    "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
+                removal.update(revision="3", step="remove-exit", planDigest=hashlib.sha256(
+                    json.dumps(service_request, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
+                stopped = json.loads(call("python3", "-B", "-E", "-s", service_worker, "--state-dir", str(state),
+                    "--request-base64", base64.b64encode(json.dumps(removal).encode()).decode(), "--stop"))
+                assert stopped["complete"] is True
+                assert not Path("/etc/systemd/system", service_name).exists()
+                assert private_json(state / "exit-service-control.json")["running"] is False
+                call("python3", "-B", "-E", "-s", service_worker, "--state-dir", str(state), "--serve")
+                assert not call("docker", "ps", "-a", "--filter", "name=" + foreign_name,
+                                "--format", "{{.ID}}").strip(), "stopped service resurrected its container"
+                print("PASS: actual systemd exit unit, container SIGKILL recovery, supervisor SIGKILL recovery,"
+                      " Docker-service restart, unchanged keys and durable no-resurrection stop", flush=True)
             material_path.unlink()
             missing_material = subprocess.run(material_command, stdout=subprocess.PIPE,
                                                stderr=subprocess.PIPE, timeout=60)
@@ -235,12 +295,13 @@ except (OSError,ValueError,TypeError,KeyError,RuntimeError) as error:
                   " no completed-key regeneration, installed hardened exit host owner,"
                   " SIGKILL/recreation with unchanged keys and foreign-container rejection", flush=True)
     finally:
-        daemon.terminate()
-        try:
-            daemon.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            daemon.kill()
-            daemon.wait(timeout=5)
+        if daemon is not None:
+            daemon.terminate()
+            try:
+                daemon.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                daemon.kill()
+                daemon.wait(timeout=5)
 
 
 if __name__ == "__main__":
