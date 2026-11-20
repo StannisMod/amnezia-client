@@ -24,6 +24,10 @@ public:
     ErrorCode start() override;
     void stop() override;
     void reconnect();
+    bool supportsTunnelHealthProbe() const override;
+    void requestTunnelHealthProbe(quint64 generation, quint64 requestId,
+                                  const QHostAddress &address, quint16 port,
+                                  const QByteArray &request) override;
 
     ErrorCode startMzImpl();
     ErrorCode stopMzImpl();

@@ -13,7 +13,9 @@ import (
 // their capture descriptor and OS rollback, including on a failed StartRuntime.
 type Runtime struct {
 	box         *box.Box
+	ctx         context.Context
 	cancel      context.CancelFunc
+	mu          sync.RWMutex
 	once        sync.Once
 	closeErr    error
 	diagnostics *Diagnostics
@@ -33,9 +35,14 @@ func StartRuntime(ctx context.Context, compiled []byte, cachePath string) (*Runt
 		// The pinned Box.Start unwinds its own scope on failure.
 		return nil, errors.New("routing engine startup failed")
 	}
-	return &Runtime{box: instance, cancel: cancel, diagnostics: diagnostics}, nil
+	return &Runtime{box: instance, ctx: ctx, cancel: cancel, diagnostics: diagnostics}, nil
 }
 func (s *Runtime) Stats() (tunnel.Stats, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.ctx.Err() != nil {
+		return tunnel.Stats{}, errors.New("VPN runtime closed")
+	}
 	out, ok := s.box.Outbound().Outbound("vpn")
 	if !ok {
 		return tunnel.Stats{}, errors.New("VPN outbound unavailable")
@@ -48,6 +55,11 @@ func (s *Runtime) Stats() (tunnel.Stats, error) {
 }
 func (s *Runtime) Diagnostics() DiagnosticSnapshot { return s.diagnostics.Snapshot() }
 func (s *Runtime) Close() error {
-	s.once.Do(func() { s.cancel(); s.closeErr = s.box.Close() })
+	s.once.Do(func() {
+		s.cancel() // Cancels a health dial/read before waiting for its read lock.
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.closeErr = s.box.Close()
+	})
 	return s.closeErr
 }

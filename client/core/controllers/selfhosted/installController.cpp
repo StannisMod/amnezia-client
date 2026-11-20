@@ -279,6 +279,9 @@ ErrorCode InstallController::setupContainer(const ServerCredentials &credentials
 ErrorCode InstallController::updateServerConfig(const QString &serverId, DockerContainer container, const ContainerConfig &oldConfig,
                                                 ContainerConfig &newConfig, bool acceptXrayKeyLoss)
 {
+    // Protocol settings editors do not own the pinned exit identity. Rebuilding
+    // a protocol model must not silently remove strict two-hop verification.
+    newConfig.twoHopHealth = oldConfig.twoHopHealth;
     const bool serverSettingsChanged = isUpdateDockerContainerRequired(container, oldConfig, newConfig);
 
     auto adminConfig = m_serversRepository->selfHostedAdminConfig(serverId);
@@ -454,6 +457,7 @@ ErrorCode InstallController::updateClientConfig(const QString &serverId, DockerC
         if (!config.has_value()) {
             return ErrorCode::InternalError;
         }
+        newConfig.twoHopHealth = config->containerConfig(container).twoHopHealth;
         config->updateContainerConfig(container, newConfig);
         m_serversRepository->editServer(serverId, config->toJson(), serverConfigUtils::ConfigType::SelfHostedAdmin);
         return ErrorCode::NoError;
@@ -463,6 +467,7 @@ ErrorCode InstallController::updateClientConfig(const QString &serverId, DockerC
         if (!config.has_value()) {
             return ErrorCode::InternalError;
         }
+        newConfig.twoHopHealth = config->containerConfig(container).twoHopHealth;
         config->updateContainerConfig(container, newConfig);
         m_serversRepository->editServer(serverId, config->toJson(), serverConfigUtils::ConfigType::SelfHostedUser);
         return ErrorCode::NoError;
@@ -472,6 +477,7 @@ ErrorCode InstallController::updateClientConfig(const QString &serverId, DockerC
         if (!config.has_value()) {
             return ErrorCode::InternalError;
         }
+        newConfig.twoHopHealth = config->containerConfig(container).twoHopHealth;
         config->updateContainerConfig(container, newConfig);
         m_serversRepository->editServer(serverId, config->toJson(), serverConfigUtils::ConfigType::Native);
         return ErrorCode::NoError;

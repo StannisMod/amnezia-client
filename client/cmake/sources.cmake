@@ -2,6 +2,7 @@ set(CLIENT_ROOT_DIR ${CMAKE_CURRENT_LIST_DIR}/..)
 
 set(HEADERS ${HEADERS}
     ${CLIENT_ROOT_DIR}/core/utils/connectionUpdates.h
+    ${CLIENT_ROOT_DIR}/core/utils/tunnelHealthProbe.h
     ${CLIENT_ROOT_DIR}/core/utils/migrations.h
     ${CLIENT_ROOT_DIR}/../ipc/ipc.h
     ${CLIENT_ROOT_DIR}/amneziaApplication.h
@@ -25,9 +26,12 @@ set(HEADERS ${HEADERS}
     ${CLIENT_ROOT_DIR}/core/utils/selfhosted/connectionUpdatesCommand.h
     ${CLIENT_ROOT_DIR}/core/utils/selfhosted/pinnedSshSession.h
     ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshSession.h
+    ${CLIENT_ROOT_DIR}/core/utils/selfhosted/privateSftpUpload.h
+    ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshTransportDeadline.h
     ${CLIENT_ROOT_DIR}/core/controllers/serversController.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/usersController.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/installController.h
+    ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopSshWorker.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/exportController.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/serverMigrationController.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/connectionUpdatesController.h
@@ -107,6 +111,7 @@ endif()
 
 set(SOURCES ${SOURCES}
     ${CLIENT_ROOT_DIR}/core/utils/connectionUpdates.cpp
+    ${CLIENT_ROOT_DIR}/core/utils/tunnelHealthProbe.cpp
     ${CLIENT_ROOT_DIR}/core/utils/migrations.cpp
     ${CLIENT_ROOT_DIR}/amneziaApplication.cpp
     ${CLIENT_ROOT_DIR}/core/utils/errorStrings.cpp
@@ -119,9 +124,11 @@ set(SOURCES ${SOURCES}
     ${CLIENT_ROOT_DIR}/core/controllers/gatewayController.cpp
     ${CLIENT_ROOT_DIR}/core/utils/selfhosted/pinnedSshSession.cpp
     ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshSession.cpp
+    ${CLIENT_ROOT_DIR}/core/utils/selfhosted/privateSftpUpload.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/serversController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/usersController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/installController.cpp
+    ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopSshWorker.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/exportController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/serverMigrationController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/connectionUpdatesController.cpp

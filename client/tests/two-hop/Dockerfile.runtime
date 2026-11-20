@@ -1,0 +1,11 @@
+FROM amneziavpn/amneziawg-go:latest AS awg
+FROM docker:29-dind
+RUN apk add --no-cache python3 iproute2 iptables nftables bash \
+    wireguard-tools wireguard-go openvpn easy-rsa openssl curl unzip
+ARG XRAY_RELEASE="v26.7.28"
+RUN curl --fail --location --retry 2 \
+    "https://github.com/XTLS/Xray-core/releases/download/${XRAY_RELEASE}/Xray-linux-64.zip" \
+    -o /tmp/xray.zip && unzip /tmp/xray.zip xray -d /usr/bin && rm /tmp/xray.zip \
+    && ln -s /artifacts/amnezia-two-hop-bridge /usr/local/bin/amnezia-two-hop-bridge
+COPY --from=awg /usr/bin/amneziawg-go /usr/bin/awg /usr/bin/awg-quick /usr/bin/
+ENV PYTHONDONTWRITEBYTECODE=1

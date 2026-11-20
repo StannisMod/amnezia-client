@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22)
+project(PrivateSftpAcceptance LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+find_package(Qt6 REQUIRED COMPONENTS Core Network)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LIBSSH REQUIRED IMPORTED_TARGET libssh)
+add_executable(private_sftp_client client.cpp ../../core/utils/selfhosted/privateSftpUpload.cpp
+    ../../core/utils/selfhosted/pinnedSshSession.cpp)
+target_include_directories(private_sftp_client PRIVATE ../..)
+target_link_libraries(private_sftp_client PRIVATE Qt6::Core Qt6::Network PkgConfig::LIBSSH)

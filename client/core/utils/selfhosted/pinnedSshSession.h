@@ -37,7 +37,10 @@ public:
     QString download(const QString &remoteFile, QIODevice &destination, qint64 expectedBytes,
                      const QByteArray &expectedSha256, const std::atomic_bool *cancel = nullptr);
     QString upload(QIODevice &source, const QString &remoteFile, qint64 expectedBytes,
-                   const std::atomic_bool *cancel = nullptr);
+                    const std::atomic_bool *cancel = nullptr);
+    // Reuse this reviewed SSH connection without changing migration behavior.
+    SshCommandResult executeBoundedPublic(const QString &command);
+    QString uploadPrivate(const QString &remoteFile, const QByteArray &payload);
 private:
     struct State;
     std::unique_ptr<State> m_state;

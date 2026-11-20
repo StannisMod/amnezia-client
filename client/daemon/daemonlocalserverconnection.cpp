@@ -116,6 +116,18 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
   }
 
   if (type == "cancel_endpoint_lookup") { m_endpointDns.cancel(); return; }
+  if (type == "health_probe") {
+    const auto id = obj.value("id");
+#if defined(MZ_LINUX) || defined(MZ_WINDOWS)
+    DesktopRoutingProcess::instance()->probeHealth(this, obj, [this, id](const QByteArray &packet) {
+      write(QJsonObject{{"type", "health_response"}, {"id", id},
+                       {"response", QString::fromLatin1(packet.toBase64())}});
+    });
+#else
+    write(QJsonObject{{"type", "health_response"}, {"id", id}, {"response", ""}});
+#endif
+    return;
+  }
   if (type == "resolve_endpoint") {
     const auto id = obj.value("lookup_id");
     // Fixed public bootstrap resolvers: an IPC client cannot turn this into an

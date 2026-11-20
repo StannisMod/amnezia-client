@@ -20,6 +20,8 @@ public:
     QVariant value(const QString &key, const QVariant &defaultValue = QVariant()) const;
     void setValue(const QString &key, const QVariant &value);
     void remove(const QString &key);
+    // Flush pending writes before a caller performs irreversible remote work.
+    bool sync();
 
     QByteArray backupAppConfig() const;
     bool restoreAppConfig(const QByteArray &json);
@@ -50,7 +52,7 @@ private:
     };
 
     QStringList m_fieldsExcludedFromBackup = {
-        "Conf/installationUuid", "Conf/proxyUrls/", "Conf/serverMigration",
+        "Conf/installationUuid", "Conf/proxyUrls/", "Conf/serverMigration", "Conf/twoHopPendingEntry/",
     };
 
     mutable QByteArray m_key;

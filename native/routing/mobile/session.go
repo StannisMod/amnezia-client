@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/netip"
 	"sync"
 
 	"github.com/StannisMod/amnezia-client/native/routing/engine"
@@ -23,6 +24,9 @@ type Session struct {
 
 func (s *Session) Stats() (tunnel.Stats, error)           { return s.core.Stats() }
 func (s *Session) Diagnostics() engine.DiagnosticSnapshot { return s.core.Diagnostics() }
+func (s *Session) ProbeTunnelHealth(ctx context.Context, address netip.AddrPort, request []byte) ([]byte, error) {
+	return s.core.ProbeTunnelHealth(ctx, address, request)
+}
 
 // Start consumes the platform and closes it on every failed-start path. No
 // fallback to the legacy backend is allowed once a routed session is requested.

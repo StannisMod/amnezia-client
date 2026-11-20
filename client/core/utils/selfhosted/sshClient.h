@@ -28,7 +28,7 @@ namespace libssh {
         Client() = default;
         ~Client() = default;
 
-        ErrorCode connectToHost(const ServerCredentials &credentials);
+        ErrorCode connectToHost(const ServerCredentials &credentials, long timeoutSeconds = 0);
         void disconnectFromHost();
         ErrorCode executeCommand(const QString &data,
                                  const std::function<ErrorCode (const QString &, Client &)> &cbReadStdOut,
@@ -37,7 +37,10 @@ namespace libssh {
         ErrorCode scpFileCopy(const ScpOverwriteMode overwriteMode,
                                const QString &localPath,
                                const QString &remotePath,
-                               const QString &fileDesc);
+                                const QString &fileDesc);
+        ErrorCode uploadPrivateFile(const QString &remotePath, const QByteArray &data);
+        ErrorCode executeBoundedCommand(const QString &data,
+                                       const std::function<ErrorCode (const QString &, Client &)> &cbReadStdOut);
         ErrorCode getDecryptedPrivateKey(const ServerCredentials &credentials, QString &decryptedPrivateKey, const std::function<QString()> &passphraseCallback);
     private:
         ErrorCode closeChannel();

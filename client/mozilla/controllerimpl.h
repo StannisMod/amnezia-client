@@ -49,6 +49,8 @@ class ControllerImpl : public QObject {
   virtual void deactivateWithAck() { deactivate(); }
   virtual void resolveEndpoint(const QString &, std::function<void(QList<QHostAddress>)> complete) { complete({}); }
   virtual void cancelEndpointLookup() {}
+  virtual void requestTunnelHealthProbe(const QString &, const QHostAddress &, quint16,
+                                       const QByteArray &, std::function<void(QByteArray)> complete) { complete({}); }
 
   // This method is used to retrieve the VPN tunnel status (mainly the number
   // of bytes sent and received). It's called always when the VPN tunnel is

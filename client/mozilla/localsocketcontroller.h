@@ -30,6 +30,8 @@ class LocalSocketController final : public ControllerImpl {
   void deactivateWithAck() override;
   void resolveEndpoint(const QString &host, std::function<void(QList<QHostAddress>)> complete) override;
   void cancelEndpointLookup() override;
+  void requestTunnelHealthProbe(const QString &expectedPeer, const QHostAddress &address, quint16 port,
+                                const QByteArray &request, std::function<void(QByteArray)> complete) override;
 
   void checkStatus() override;
 
@@ -42,6 +44,7 @@ class LocalSocketController final : public ControllerImpl {
  private:
   void initializeInternal();
   void disconnectInternal();
+  void cancelHealthProbe();
 
   void daemonConnected();
   void errorOccurred(QLocalSocket::LocalSocketError socketError);
@@ -67,6 +70,8 @@ class LocalSocketController final : public ControllerImpl {
   quint32 m_endpointLookupId = 0;
   quint32 m_endpointResolverAttempt = 0;
   std::function<void(QList<QHostAddress>)> m_endpointCompletion;
+  QString m_healthProbeId;
+  std::function<void(QByteArray)> m_healthCompletion;
   bool m_pendingConfirmedDeactivation = false;
   std::function<void(const QString&)> m_logCallback = nullptr;
 

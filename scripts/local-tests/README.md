@@ -1,5 +1,10 @@
 # Local Docker validation
 
+Two-hop building-block contracts and isolated network/bridge fixtures:
+`bash scripts/local-tests/two-hop.sh all`. This is not yet a deployable app
+feature or a real VPN protocol-matrix acceptance suite. See
+[two-hop implementation status](../../docs/two-hop-vpn.md).
+
 From the repository root:
 
 ```sh

@@ -1,4 +1,7 @@
 #include "sshClient.h"
+#include "privateSftpUpload.h"
+#include "sshTransportDeadline.h"
+#include <memory>
 
 #include <QEventLoop>
 #include <QtConcurrent>
@@ -14,6 +17,28 @@ namespace libssh {
 
     std::function<QString()> Client::m_passphraseCallback;
 
+    ErrorCode Client::uploadPrivateFile(const QString &remotePath, const QByteArray &data)
+    {
+        QFutureWatcher<PrivateUploadResult> watcher;
+        QEventLoop wait;
+        connect(&watcher, &QFutureWatcher<PrivateUploadResult>::finished, &wait, &QEventLoop::quit);
+        watcher.setFuture(QtConcurrent::run([this, remotePath, data] {
+            return uploadPrivateSftpFile(m_session, remotePath, data);
+        }));
+        wait.exec(QEventLoop::ExcludeUserInputEvents);
+        switch (watcher.result()) {
+        case PrivateUploadResult::Success: return ErrorCode::NoError;
+        case PrivateUploadResult::InvalidRequest:
+        case PrivateUploadResult::UnsafePath: return ErrorCode::PermissionsError;
+        case PrivateUploadResult::TransferFailed:
+            shutdownTransport(m_session);
+            closeChannel();
+            disconnectFromHost();
+            return ErrorCode::SshInternalError;
+        }
+        return ErrorCode::SshInternalError;
+    }
+
     int Client::callback(const char *prompt, char *buf, size_t len, int echo, int verify, void *userdata)
     {
         auto passphrase = m_passphraseCallback();
@@ -21,7 +46,23 @@ namespace libssh {
         return 0;
     }
 
-    ErrorCode Client::connectToHost(const ServerCredentials &credentials)
+    ErrorCode Client::executeBoundedCommand(const QString &data,
+                                           const std::function<ErrorCode (const QString &, Client &)> &cbReadStdOut)
+    {
+        if (!m_session || !ssh_is_connected(m_session))
+            return ErrorCode::SshRequestDeniedError;
+        TransportDeadline deadline(m_session);
+        const auto error = executeCommand(data, cbReadStdOut, nullptr);
+        const bool expired = deadline.finish();
+        if (expired || error != ErrorCode::NoError) {
+            shutdownTransport(m_session);
+            closeChannel();
+            disconnectFromHost();
+        }
+        return expired ? ErrorCode::SshTimeoutError : error;
+    }
+
+    ErrorCode Client::connectToHost(const ServerCredentials &credentials, long timeoutSeconds)
     {
         if (m_session != nullptr) {
             if (!ssh_is_connected(m_session)) {
@@ -47,6 +88,8 @@ namespace libssh {
             ssh_options_set(m_session, SSH_OPTIONS_PORT, &port);
             ssh_options_set(m_session, SSH_OPTIONS_USER, hostUsername.c_str());
             ssh_options_set(m_session, SSH_OPTIONS_LOG_VERBOSITY, &logVerbosity);
+            if (timeoutSeconds > 0)
+                ssh_options_set(m_session, SSH_OPTIONS_TIMEOUT, &timeoutSeconds);
 
             QFutureWatcher<int> watcher;
             QFuture<int> future = QtConcurrent::run([this]() {
@@ -63,6 +106,9 @@ namespace libssh {
             if (connectionResult != SSH_OK) {
                 return fromLibsshErrorCode();
             }
+            std::unique_ptr<TransportDeadline> authDeadline;
+            if (timeoutSeconds > 0)
+                authDeadline = std::make_unique<TransportDeadline>(m_session);
 
             std::string authUsername = credentials.userName.toStdString();
 

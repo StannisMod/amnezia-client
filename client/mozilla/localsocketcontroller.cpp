@@ -20,6 +20,7 @@
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTimer>
+#include <QUuid>
 
 #include "leakdetector.h"
 #include "logger.h"
@@ -80,6 +81,7 @@ void LocalSocketController::errorOccurred(
 }
 
 void LocalSocketController::disconnectInternal() {
+  cancelHealthProbe();
   // We're still eReady as the Deamon is alive
   // and can make a new connection.
   m_daemonState = eReady;
@@ -275,6 +277,7 @@ void LocalSocketController::activate(const QJsonObject &rawConfig) {
 }
 
 void LocalSocketController::deactivate() {
+  cancelHealthProbe();
   logger.debug() << "Deactivating";
 
   if (m_daemonState != eReady) {
@@ -290,6 +293,7 @@ void LocalSocketController::deactivate() {
 }
 
 void LocalSocketController::deactivateWithAck() {
+  cancelHealthProbe();
   // No synthetic completion. A disconnected socket does not prove that the
   // privileged service has restored DNS and removed its capture routes.
   m_pendingConfirmedDeactivation = true;
@@ -303,6 +307,30 @@ void LocalSocketController::cancelEndpointLookup() {
   ++m_endpointLookupId;
   if (m_socket->state() == QLocalSocket::ConnectedState)
     write(QJsonObject{{"type", "cancel_endpoint_lookup"}});
+}
+
+void LocalSocketController::cancelHealthProbe() {
+  m_healthProbeId.clear();
+  const auto complete = std::move(m_healthCompletion);
+  if (complete) complete({});
+}
+
+void LocalSocketController::requestTunnelHealthProbe(const QString &expectedPeer, const QHostAddress &address,
+    quint16 port, const QByteArray &request, std::function<void(QByteArray)> complete) {
+  if (!complete) return;
+  if (m_daemonState != eReady || m_socket->state() != QLocalSocket::ConnectedState || m_healthCompletion) {
+    complete({});
+    return;
+  }
+  m_healthProbeId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  m_healthCompletion = std::move(complete);
+  const auto id = m_healthProbeId;
+  write(QJsonObject{{"type", "health_probe"}, {"id", id}, {"expectedPeer", expectedPeer},
+                    {"address", address.toString()}, {"port", port},
+                    {"request", QString::fromLatin1(request.toBase64())}});
+  QTimer::singleShot(2000, this, [this, id] {
+    if (m_healthProbeId == id) cancelHealthProbe();
+  });
 }
 
 void LocalSocketController::resolveEndpoint(const QString &host, std::function<void(QList<QHostAddress>)> complete) {
@@ -459,6 +487,16 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
     }
     const auto complete = std::move(m_endpointCompletion);
     complete(addresses);
+    return;
+  }
+
+  if (type == "health_response") {
+    if (!m_healthCompletion || obj.value("id").toString() != m_healthProbeId) return;
+    const auto encoded = obj.value("response").toString().toLatin1();
+    const auto packet = QByteArray::fromBase64(encoded);
+    const auto complete = std::move(m_healthCompletion);
+    m_healthProbeId.clear();
+    complete(packet.size() == 101 && packet.toBase64() == encoded ? packet : QByteArray{});
     return;
   }
 

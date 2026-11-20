@@ -35,6 +35,7 @@
 #include "core/utils/serverConfigUtils.h"
 #include "vpnConnection.h"
 #include "core/utils/splitDnsConfig.h"
+#include "core/models/selfhosted/twoHopConfig.h"
 
 using namespace ProtocolUtils;
 
@@ -43,8 +44,12 @@ VpnConnection::VpnConnection(SecureServersRepository* serversRepository, SecureA
       m_serversRepository(serversRepository),
       m_appSettingsRepository(appSettingsRepository),
       m_checkTimer(this),
+      m_twoHopTimer(this),
       m_connectionState(Vpn::ConnectionState::Disconnected)
 {
+    m_twoHopClock.start();
+    m_twoHopTimer.setInterval(100);
+    connect(&m_twoHopTimer, &QTimer::timeout, this, &VpnConnection::advanceTwoHopCheck);
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     m_checkTimer.setInterval(1000);
     connect(IosController::Instance(), &IosController::connectionStateChanged, this, &VpnConnection::setConnectionState);
@@ -54,6 +59,16 @@ VpnConnection::VpnConnection(SecureServersRepository* serversRepository, SecureA
 
 VpnConnection::~VpnConnection()
 {
+    m_twoHopStopRequested = true;
+    m_twoHopTimer.stop();
+    m_twoHopCheck.cancel();
+    m_connectionState = Vpn::Disconnecting;
+    // Release protocol callbacks while the verification gate still exists,
+    // rather than during later member destruction after the gate is gone.
+    if (m_vpnProtocol) {
+        disconnect(m_vpnProtocol.data(), nullptr, this, nullptr);
+        m_vpnProtocol.clear();
+    }
 }
 
 void VpnConnection::onBytesChanged(quint64 receivedBytes, quint64 sentBytes)
@@ -307,6 +322,8 @@ void VpnConnection::disconnectSlots()
 
 ErrorCode VpnConnection::lastError() const
 {
+    if (m_twoHopError != ErrorCode::NoError)
+        return m_twoHopError;
 #ifdef Q_OS_ANDROID
     return ErrorCode::AndroidError;
 #endif
@@ -339,7 +356,8 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
 #if defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
     // These desktop app modes require the flow engine. Never silently start a
     // legacy backend that cannot enforce the saved application scope.
-    const bool routedSession = m_appSettingsRepository->isSingBoxRoutingEnabled()
+    const bool routedSession = (m_appSettingsRepository->isSingBoxRoutingEnabled()
+        || !vpnConfiguration.value(TwoHopHealthEndpoint::metadataKey).isUndefined())
         && ProtocolUtils::supportsDomainRouting(ProtocolUtils::protoFromString(vpnConfiguration.value(configKey::vpnProto).toString()));
     if (m_appSettingsRepository->isAppsSplitTunnelingEnabled() && !routedSession
         && !m_appSettingsRepository->vpnApps(m_appSettingsRepository->appsRouteMode()).isEmpty()
@@ -362,6 +380,7 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
         : NetworkUtilities::getIPAddress(vpnConfiguration.value(configKey::hostName).toString());
     setConnectionState(Vpn::ConnectionState::Connecting);
 
+    const bool previousTwoHop = m_twoHopRequired;
     m_vpnConfiguration = vpnConfiguration;
 
 #ifdef AMNEZIA_DESKTOP
@@ -372,6 +391,11 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
     }
     appendKillSwitchConfig();
 #endif
+
+    if (!beginTwoHopCheck(vpnConfiguration, container))
+        return;
+    if (previousTwoHop || m_twoHopRequired)
+        setConnectionState(Vpn::Connecting);
 
     appendSplitTunnelingConfig();
 
@@ -388,6 +412,15 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
 
     m_vpnProtocol.reset(androidVpnProtocol);
 #elif defined Q_OS_IOS || defined(MACOS_NE)
+    // No raw GUI-socket fallback: the NE provider must implement a probe through
+    // its own packet-flow transport before two-hop can be enabled on this path.
+    if (m_twoHopRequired) {
+        m_twoHopTimer.stop();
+        m_twoHopError = ErrorCode::TwoHopHealthProbeUnsupported;
+        setConnectionState(Vpn::Error);
+        emit vpnProtocolError(m_twoHopError);
+        return;
+    }
     Proto proto = ContainerUtils::defaultProtocol(container);
     IosController::Instance()->connectVpn(proto, m_vpnConfiguration);
     connect(&m_checkTimer, &QTimer::timeout, IosController::Instance(), &IosController::checkStatus);
@@ -395,6 +428,15 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
 #endif
 
     createProtocolConnections();
+
+    if (m_twoHopRequired && !m_vpnProtocol->supportsTunnelHealthProbe()) {
+        m_twoHopTimer.stop();
+        m_twoHopError = ErrorCode::TwoHopHealthProbeUnsupported;
+        setConnectionState(Vpn::Error);
+        emit vpnProtocolError(m_twoHopError);
+        m_vpnProtocol.reset();
+        return;
+    }
 
     if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
         setConnectionState(Vpn::ConnectionState::Error);
@@ -406,6 +448,12 @@ void VpnConnection::createProtocolConnections()
 {
     connect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::vpnProtocolError);
     connect(m_vpnProtocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
+    connect(m_vpnProtocol.data(), &VpnProtocol::tunnelHealthProbeFinished, this,
+            [this](quint64 generation, quint64 requestId, const QByteArray &response) {
+        if (m_twoHopRequired && !m_twoHopStopRequested
+            && m_twoHopCheck.receive(generation, requestId, response, m_twoHopClock.elapsed()))
+            publishTwoHopState();
+    });
     connect(m_vpnProtocol.data(), SIGNAL(bytesChanged(quint64, quint64)), this, SLOT(onBytesChanged(quint64, quint64)));
 
 #ifdef AMNEZIA_DESKTOP
@@ -523,7 +571,11 @@ void VpnConnection::appendSplitTunnelingConfig()
     m_vpnConfiguration.insert(configKey::splitTunnelSites, sitesJsonArray);
 
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS) || defined(Q_OS_LINUX) || defined(Q_OS_WIN)
-    if (m_appSettingsRepository->isSingBoxRoutingEnabled()
+    bool requireRoutedHealth = false;
+#if defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
+    requireRoutedHealth = m_twoHopRequired;
+#endif
+    if ((m_appSettingsRepository->isSingBoxRoutingEnabled() || requireRoutedHealth)
             && ProtocolUtils::supportsDomainRouting(ProtocolUtils::protoFromString(protocolName))) {
         m_vpnConfiguration.insert("sing_box_routing", m_appSettingsRepository->isSitesSplitTunnelingEnabled()
             ? m_appSettingsRepository->domainRoutingConfig()
@@ -631,6 +683,11 @@ void VpnConnection::reconnectToVpn() {
 
 void VpnConnection::disconnectFromVpn()
 {
+    if (m_twoHopRequired) {
+        m_twoHopStopRequested = true;
+        m_twoHopTimer.stop();
+        m_twoHopCheck.cancel();
+    }
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     // iOS/macOS NE use IosController directly; m_vpnProtocol is not set there.
     IosController::Instance()->disconnectVpn();
@@ -692,11 +749,112 @@ void VpnConnection::disconnectFromVpn()
 }
 
 void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
+    if (m_twoHopRequired && state == Vpn::Connected
+        && (m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError))
+        return;
     onConnectionStateChanged(state);
+
+    if (m_twoHopRequired) {
+        if (state == Vpn::Connected) {
+            if (m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError)
+                return;
+            m_twoHopCheck.transportReady(m_twoHopClock.elapsed());
+            advanceTwoHopCheck();
+            return; // Only a fresh authenticated exit reply publishes Connected.
+        }
+        if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting
+            && !m_twoHopStopRequested && m_twoHopError == ErrorCode::NoError) {
+            m_twoHopCheck.transportLost(m_twoHopClock.elapsed());
+        } else if (state == Vpn::Disconnected || state == Vpn::Error) {
+            m_twoHopTimer.stop();
+            m_twoHopCheck.cancel();
+        } else if (state == Vpn::Connecting || state == Vpn::Reconnecting) {
+            m_twoHopCheck.transportLost(m_twoHopClock.elapsed());
+        }
+        if (m_twoHopError != ErrorCode::NoError)
+            state = Vpn::Error;
+    }
 
     if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)
         return;
 
     m_connectionState = state;
     emit connectionStateChanged(state);
+}
+
+bool VpnConnection::beginTwoHopCheck(const QJsonObject &configuration, DockerContainer container)
+{
+    m_twoHopTimer.stop();
+    m_twoHopCheck.cancel();
+    m_twoHopError = ErrorCode::NoError;
+    m_twoHopStopRequested = false;
+    const QJsonValue metadata = configuration.value(TwoHopHealthEndpoint::metadataKey);
+    m_twoHopRequired = !metadata.isUndefined();
+    if (!m_twoHopRequired)
+        return true;
+    const auto endpoint = metadata.isObject()
+        ? TwoHopHealthEndpoint::fromJson(metadata.toObject()) : std::nullopt;
+    if (!endpoint || !TwoHopConfig::supports(container)
+        || !m_twoHopCheck.start(*endpoint, m_twoHopClock.elapsed())) {
+        m_twoHopError = ErrorCode::TwoHopHealthConfigInvalid;
+        setConnectionState(Vpn::Error);
+        emit vpnProtocolError(m_twoHopError);
+        return false;
+    }
+    m_twoHopTimer.start();
+    return true;
+}
+
+void VpnConnection::advanceTwoHopCheck()
+{
+    if (!m_twoHopRequired || m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError)
+        return;
+    const auto probe = m_twoHopCheck.poll(m_twoHopClock.elapsed());
+    if (m_twoHopCheck.state() == TwoHopConnectionCheck::State::Failed) {
+        failTwoHopCheck(ErrorCode::TwoHopHealthCheckFailed);
+        return;
+    }
+    publishTwoHopState();
+    if (!probe)
+        return;
+    if (!m_vpnProtocol || !m_vpnProtocol->supportsTunnelHealthProbe()) {
+        failTwoHopCheck(ErrorCode::TwoHopHealthProbeUnsupported);
+        return;
+    }
+    m_vpnProtocol->requestTunnelHealthProbe(probe->generation, probe->id,
+        QHostAddress(probe->endpoint.address), static_cast<quint16>(probe->endpoint.port), probe->packet);
+}
+
+void VpnConnection::publishTwoHopState()
+{
+    if (!m_twoHopRequired || m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError)
+        return;
+    Vpn::ConnectionState state;
+    switch (m_twoHopCheck.state()) {
+    case TwoHopConnectionCheck::State::Connected:
+        if (!m_twoHopCheck.connected(m_twoHopClock.elapsed()))
+            return;
+        state = Vpn::Connected;
+        break;
+    case TwoHopConnectionCheck::State::Checking: state = Vpn::Connecting; break;
+    case TwoHopConnectionCheck::State::Recovering: state = Vpn::Reconnecting; break;
+    default: return;
+    }
+    if (m_connectionState != state) {
+        m_connectionState = state;
+        emit connectionStateChanged(state);
+    }
+}
+
+void VpnConnection::failTwoHopCheck(ErrorCode error)
+{
+    if (m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError)
+        return;
+    m_twoHopError = error;
+    // Keep required/error latched through asynchronous teardown: a late backend
+    // Connected event must never overwrite this terminal verification failure.
+    disconnectFromVpn();
+    m_connectionState = Vpn::Error;
+    emit connectionStateChanged(Vpn::Error);
+    emit vpnProtocolError(error);
 }

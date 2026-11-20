@@ -15,6 +15,8 @@
 #include "core/utils/protocolEnum.h"
 #include "core/models/containerConfig.h"
 #include "core/models/protocolConfig.h"
+#include "core/models/selfhosted/twoHopConfig.h"
+#include "core/models/selfhosted/twoHopConnectionCheck.h"
 
 using namespace amnezia;
 using namespace ProtocolUtils;
@@ -210,6 +212,12 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
         return ErrorCode::InternalError;
     }
 
+    if (!containerConfigModel.twoHopHealth.isUndefined()
+        && (!containerConfigModel.twoHopHealth.isObject()
+            || !TwoHopHealthEndpoint::fromJson(containerConfigModel.twoHopHealth.toObject())
+            || !TwoHopConfig::supports(container)))
+        return ErrorCode::TwoHopHealthConfigInvalid;
+
     vpnConfiguration = createConnectionConfiguration(dns, isApiConfig, hostName, description, configVersion,
                                                      containerConfigModel, container);
 
@@ -310,6 +318,8 @@ QJsonObject ConnectionController::createConnectionConfiguration(const QPair<QStr
     vpnConfiguration[configKey::hostName] = hostName;
     vpnConfiguration[configKey::description] = description;
     vpnConfiguration[configKey::configVersion] = configVersion;
+    if (!containerConfig.twoHopHealth.isUndefined())
+        vpnConfiguration[TwoHopHealthEndpoint::metadataKey] = containerConfig.twoHopHealth;
 
     return vpnConfiguration;
 }

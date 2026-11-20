@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""Real second-hop runtime acceptance, not a complete entry/exit VPN matrix.
+
+Uses stock WireGuard and obfuscated AWG exit peers. The first leg is a synthetic
+veth IP ingress, not a device VPN. All keys, namespaces and traffic are disposable.
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+import signal
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "server_scripts/two_hop"
+sys.path.insert(0, str(SCRIPTS))
+from gateway_runtime import private_json, save_private
+from exit_proxy_config import render as render_exit_proxy
+
+PAIR = "11223344-5566-7788-9900-aabbccddeeff"
+PARAMETERS = "Jc = 2\nJmin = 40\nJmax = 80\nS1 = 16\nS2 = 24\nH1 = 1001\nH2 = 1002\nH3 = 1003\nH4 = 1004\n"
+
+SERVER = r"""
+import socket,struct,threading
+def answer(packet):
+    # Fixed root NS question only; synthetic DNS, not Internet acceptance.
+    if len(packet)!=17 or packet[12:]!=b"\0\0\2\0\1":return None
+    return packet[:2]+b"\x81\x80\0\1\0\1\0\0\0\0"+packet[12:]+b"\xc0\x0c\0\2\0\1\0\0\0\x3c\0\1\0"
+def udp():
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(("198.18.0.2",53))
+    while True:
+        packet,peer=s.recvfrom(128)
+        result=answer(packet)
+        if result is not None:s.sendto(result,peer)
+def exact(c,n):
+    result=b""
+    while len(result)<n:
+        chunk=c.recv(n-len(result))
+        if not chunk:raise EOFError()
+        result+=chunk
+    return result
+def tcp():
+    s=socket.socket();s.bind(("198.18.0.2",53));s.listen()
+    while True:
+        c,_=s.accept()
+        with c:
+            c.settimeout(1)
+            try:
+                result=answer(exact(c,struct.unpack("!H",exact(c,2))[0]))
+                if result:c.sendall(struct.pack("!H",len(result))+result)
+            except (OSError,EOFError):pass
+def echo():
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(("198.18.0.2",23000))
+    while True:
+        packet,peer=s.recvfrom(4096);s.sendto(packet,peer)
+def private_echo():
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(("172.30.255.1",62002))
+    while True:
+        packet,peer=s.recvfrom(4096);s.sendto(packet,peer)
+for target in (udp,tcp,echo,private_echo):
+    threading.Thread(target=target,daemon=True).start()
+threading.Event().wait()
+"""
+
+PROBE = r"""
+import socket
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(1)
+s.connect(("198.18.0.2",23000));s.send(b"real-hop-runtime")
+assert s.recv(4096)==b"real-hop-runtime"
+"""
+
+CLIENT_HEALTH = r"""
+import base64,os,socket,subprocess,sys,tempfile
+from pathlib import Path
+nonce=os.urandom(32)
+s=socket.socket();s.settimeout(2);s.setsockopt(socket.SOL_SOCKET,socket.SO_MARK,0xa203)
+s.connect(("172.30.255.1",62001));s.sendall(b"AMZC"+nonce)
+packet=b""
+while len(packet)<101:
+    chunk=s.recv(101-len(packet))
+    if not chunk:raise AssertionError("truncated health response")
+    packet+=chunk
+assert packet[:4]==b"AMZC" and packet[4:36]==nonce and packet[36]==int(sys.argv[1])
+message=b"amnezia-two-hop-client-health-v1\0"+b"11223344-5566-7788-9900-aabbccddeeff\0"+nonce+packet[36:37]
+with tempfile.TemporaryDirectory() as temporary:
+    root=Path(temporary)
+    # Only the pinned public key is available to this synthetic device.
+    pin=base64.b64decode(sys.argv[2],validate=True);assert len(pin)==32
+    (root/"public.der").write_bytes(bytes.fromhex("302a300506032b6570032100")+pin)
+    (root/"message").write_bytes(message)
+    (root/"signature").write_bytes(packet[37:])
+    assert subprocess.run(["openssl","pkeyutl","-verify","-pubin","-keyform","DER",
+        "-inkey",str(root/"public.der"),"-rawin","-in",str(root/"message"),
+        "-sigfile",str(root/"signature")],stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL).returncode==0
+"""
+
+SOCKS_HEALTH = r"""
+import socket
+s=socket.socket();s.settimeout(3);s.connect(("127.0.0.1",10820))
+print("local-connected",flush=True)
+s.sendall(b"\5\1\0");assert s.recv(2)==b"\5\0"
+print("local-negotiated",flush=True)
+s.sendall(b"\5\1\0\1"+socket.inet_aton("172.30.255.1")+(62001).to_bytes(2,"big"))
+header=s.recv(4);assert len(header)==4 and header[:2]==b"\5\0"
+print("remote-connected",flush=True)
+left=6 if header[3]==1 else 18
+while left:
+    data=s.recv(left);assert data;left-=len(data)
+s.sendall(b"AMZC"+bytes(32));assert s.recv(4)==b"AMZC"
+"""
+
+SOCKS_UDP_HEALTH = r"""
+import base64,socket,sys
+sys.path.insert(0,"/src/client/server_scripts/two_hop")
+from health import request,accepted
+from gateway_runtime import private_json
+c=socket.socket();c.settimeout(2);c.connect(("127.0.0.1",10820))
+c.sendall(b"\5\1\0");assert c.recv(2)==b"\5\0"
+c.sendall(b"\5\3\0\1"+bytes(6))
+def exact(n):
+    result=b""
+    while len(result)<n:
+        chunk=c.recv(n-len(result));assert chunk;result+=chunk
+    return result
+header=exact(4);assert header[:2]==b"\5\0" and header[3]==1
+tail=exact(6)
+host=socket.inet_ntoa(tail[:4]);port=int.from_bytes(tail[4:],"big")
+print("udp-associate",host,port,flush=True)
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(2)
+pair="11223344-5566-7788-9900-aabbccddeeff";nonce=bytes(32)
+key=base64.b64decode(private_json(sys.argv[1])["health"]["key"])
+s.sendto(b"\0\0\0\1"+socket.inet_aton("172.30.255.1")+(62000).to_bytes(2,"big")+request(pair,key,nonce),(host,port))
+packet,_=s.recvfrom(256)
+assert accepted(pair,key,nonce,packet[10:])
+print("udp-health-ready",flush=True)
+"""
+
+
+def run(*args, data=None, check=True):
+    result = subprocess.run(args, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            check=False, timeout=30)
+    if check and result.returncode:
+        # Tool output can contain keys; never include it in a fixture failure.
+        raise RuntimeError("runtime_fixture_command_failed: " + args[0])
+    return result
+
+
+def wait_for(check, description, timeout=25):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if check():
+            return
+        time.sleep(0.1)
+    raise AssertionError(description)
+
+
+def setup_peer(protocol, directory, ns, spawn):
+    if protocol in ("amnezia-xray", "amnezia-ssxray"):
+        if protocol == "amnezia-xray":
+            certificate, key = directory / "tls.crt", directory / "tls.key"
+            run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+                "-nodes", "-keyout", str(key), "-out", str(certificate), "-days", "1",
+                "-subj", "/CN=fixture.test", "-addext", "subjectAltName=DNS:fixture.test")
+            os.chmod(key, 0o600)
+            inbound = {"protocol": "vless", "settings": {
+                "clients": [{"id": PAIR}], "decryption": "none"},
+                "streamSettings": {"network": "tcp", "security": "tls", "tlsSettings": {
+                    "certificates": [{"certificateFile": str(certificate), "keyFile": str(key)}]}}}
+            outbound = {"protocol": "vless", "settings": {
+                "vnext": [{"address": "192.0.2.100", "port": 443,
+                           "users": [{"id": PAIR, "encryption": "none"}]}]},
+                "streamSettings": {"network": "tcp", "security": "tls", "tlsSettings": {
+                    "serverName": "fixture.test", "pinnedPeerCertSha256": hashlib.sha256(
+                        ssl.PEM_cert_to_DER_cert(certificate.read_text())).hexdigest()}}}
+        else:
+            password = base64.b64encode(os.urandom(32)).decode()
+            settings = {"method": "2022-blake3-aes-256-gcm", "password": password}
+            inbound = {"protocol": "shadowsocks", "settings": {**settings, "network": "tcp,udp"}}
+            outbound = {"protocol": "shadowsocks", "settings": {
+                "servers": [{**settings, "address": "192.0.2.100", "port": 443}]}}
+        inbound.update({"listen": "192.0.2.100", "port": 443})
+        server = directory / "xray.json"
+        native_server = {
+            "log": {"loglevel": "debug", "error": str(directory / "exit-debug.log")},
+            "inbounds": [inbound],
+            "outbounds": [{"protocol": "freedom", "settings": {"finalRules": [
+                {"action": "allow", "ip": ["198.18.0.2/32"], "port": "23000"},
+            ]}}],
+        }
+        save_private(server, render_exit_proxy(native_server, PAIR, "172.30.255.1", 62000, 62001))
+        spawn("exit", ["xray", "-config", str(server)])
+        return json.dumps({"outbounds": [outbound]}), 443
+    if protocol == "amnezia-openvpn":
+        def openssl(*arguments):
+            run("openssl", *map(str, arguments))
+        ca, ca_key = directory / "ca.crt", directory / "ca.key"
+        openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+                "-nodes", "-keyout", ca_key, "-out", ca, "-days", "1", "-subj", "/CN=fixture-ca",
+                "-addext", "basicConstraints=critical,CA:TRUE")
+        for role, usage in (("server", "serverAuth"), ("client", "clientAuth")):
+            key, csr, cert = (directory / (role + suffix) for suffix in (".key", ".csr", ".crt"))
+            extensions = directory / (role + ".extensions")
+            extensions.write_text("basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\n"
+                                  f"extendedKeyUsage={usage}\n")
+            openssl("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+                    "-nodes", "-keyout", key, "-out", csr, "-subj", "/CN=fixture-" + role)
+            openssl("x509", "-req", "-in", csr, "-CA", ca, "-CAkey", ca_key,
+                    "-CAcreateserial", "-out", cert, "-days", "1", "-extfile", extensions)
+            os.chmod(key, 0o600)
+        server = directory / "server.ovpn"
+        server.write_text(
+            f"local 192.0.2.100\nport 1194\nproto udp4\ndev exitovpn\ndev-type tun\n"
+            f"ca {ca}\ncert {directory / 'server.crt'}\nkey {directory / 'server.key'}\n"
+            "dh none\ntopology subnet\nserver 10.200.0.0 255.255.255.0\n"
+            "data-ciphers AES-256-GCM\ntun-mtu 1420\nkeepalive 1 10\nverb 0\n")
+        spawn("exit", ["openvpn", "--config", str(server)])
+        native = ("client\nproto udp4\nremote 192.0.2.100 1194\nremote-cert-tls server\n"
+                  "data-ciphers AES-256-GCM\nconnect-retry 1 1\nping 1\nping-restart 10\n")
+        for block, file in (("ca", ca), ("cert", directory / "client.crt"), ("key", directory / "client.key")):
+            native += f"<{block}>\n{file.read_text()}</{block}>\n"
+        return native, 1194
+    tool = "awg" if protocol == "amnezia-awg2" else "wg"
+    binary = "amneziawg-go" if protocol == "amnezia-awg2" else "wireguard-go"
+    peer_name = "exitawg" if protocol == "amnezia-awg2" else "exitwg"
+    private_a = run(tool, "genkey").stdout.strip().decode()
+    private_b = run(tool, "genkey").stdout.strip().decode()
+    public_a = run(tool, "pubkey", data=(private_a + "\n").encode()).stdout.strip().decode()
+    public_b = run(tool, "pubkey", data=(private_b + "\n").encode()).stdout.strip().decode()
+    daemon = spawn("exit", [binary, "-f", peer_name])
+    wait_for(lambda: daemon.poll() is None
+             and ns("exit", "ip", "link", "show", "dev", peer_name, check=False).returncode == 0,
+             "exit peer did not create its interface")
+    ns("exit", "ip", "addr", "add", "10.200.0.1/24", "dev", peer_name)
+    ns("exit", "ip", "link", "set", peer_name, "up")
+    parameters = PARAMETERS if protocol == "amnezia-awg2" else ""
+    server = directory / "exit.conf"
+    server.write_text(f"[Interface]\nPrivateKey = {private_b}\nListenPort = 51820\n{parameters}"
+                      f"[Peer]\nPublicKey = {public_a}\nAllowedIPs = 10.200.0.2/32\n")
+    os.chmod(server, 0o600)
+    ns("exit", tool, "setconf", peer_name, str(server))
+    return (f"[Interface]\nPrivateKey = {private_a}\nAddress = 10.200.0.2/32\n{parameters}"
+            f"[Peer]\nPublicKey = {public_b}\nAllowedIPs = 0.0.0.0/0\n"
+            "Endpoint = 192.0.2.100:51820\nPersistentKeepalive = 1\n"), 51820
+
+
+def scenario(protocol):
+    names = {role: "amz2-rt-" + uuid.uuid4().hex[:8] + "-" + role for role in ("entry", "exit", "client")}
+    children = []
+    def ns(role, *args, **kwargs):
+        return run("ip", "netns", "exec", names[role], *args, **kwargs)
+    def spawn(role, arguments, env=None):
+        process = subprocess.Popen(["ip", "netns", "exec", names[role], *arguments],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+        children.append(process)
+        return process
+    def link(first_role, first_name, first_address, second_role, second_name, second_address):
+        first, second = "a" + uuid.uuid4().hex[:6], "b" + uuid.uuid4().hex[:6]
+        run("ip", "link", "add", first, "type", "veth", "peer", "name", second)
+        for original, role, name, address in (
+                (first, first_role, first_name, first_address), (second, second_role, second_name, second_address)):
+            run("ip", "link", "set", original, "netns", names[role])
+            ns(role, "ip", "link", "set", original, "name", name)
+            ns(role, "ip", "addr", "add", address, "dev", name)
+            ns(role, "ip", "link", "set", name, "up")
+    try:
+        for name in names.values():
+            run("ip", "netns", "add", name)
+        for role in names:
+            ns(role, "ip", "link", "set", "lo", "up")
+        link("entry", "eth0", "192.0.2.2/24", "exit", "eth0", "192.0.2.100/24")
+        link("entry", "wg0", "10.201.0.1/24", "client", "wg0", "10.201.0.2/24")
+        ns("entry", "ip", "route", "add", "default", "via", "192.0.2.100")
+        ns("client", "ip", "route", "add", "default", "via", "10.201.0.1")
+        for target in ("172.30.255.1/32", "198.18.0.2/32"):
+            ns("exit", "ip", "addr", "add", target, "dev", "lo")
+        ns("entry", "sysctl", "-qw", "net.ipv4.ip_forward=1")
+        for interface in ("all", "default", "eth0", "wg0"):
+            ns("entry", "sysctl", "-qw", f"net.ipv4.conf.{interface}.rp_filter=0")
+        with tempfile.TemporaryDirectory(prefix="amnezia-two-hop-runtime-") as temporary:
+            directory = Path(temporary)
+            native, transport_port = setup_peer(protocol, directory, ns, spawn)
+            spawn("exit", ["python3", "-c", SERVER])
+            health_config = directory / "health.json"
+            identity_path = directory / "identity.json"
+            initialize = ("/artifacts/amnezia-two-hop-health", "--initialize-identity",
+                          str(identity_path), "--pair-id", PAIR)
+            public_identity = json.loads(ns("exit", *initialize).stdout)
+            assert json.loads(ns("exit", *initialize).stdout) == public_identity
+            assert set(public_identity) == {"version", "pairId", "publicKey"}
+            private_identity = private_json(identity_path)
+            save_private(health_config, {
+                "version": 1, "pairId": PAIR, "address": "172.30.255.1",
+                "adminPort": 62000, "clientPort": 62001,
+                "adminKey": private_identity["adminKey"],
+                "signingKey": private_identity["signingKey"],
+                "resolvers": ["198.18.0.2"],
+            })
+            spawn("exit", ["/artifacts/amnezia-two-hop-health", "--config", str(health_config)])
+            spec = {
+                "version": 1, "pairId": PAIR, "entryProtocol": "amnezia-wireguard",
+                "exitProtocol": protocol, "wan": "eth0", "nativeProfile": native,
+                "endpoint": "192.0.2.100", "mtu": 1420, "bridgeAddress": "172.31.255.1/30",
+                "health": {"address": "172.30.255.1", "port": 62000,
+                            "key": private_identity["adminKey"]},
+            }
+            source = directory / "gateway.json"
+            save_private(source, spec)
+            state = directory / "state"
+            state.mkdir(mode=0o700)
+            environment = {**os.environ, "AMNEZIA_TWO_HOP_NAMESPACE": PAIR}
+            gateway = spawn("entry", ["python3", str(SCRIPTS / "gateway_runtime.py"),
+                "--config", str(source), "--state-dir", str(state)], environment)
+            def status():
+                if gateway.poll() is not None:
+                    raise AssertionError("gateway runtime exited")
+                try:
+                    return private_json(state / "status.json")
+                except FileNotFoundError:
+                    return {}
+            try:
+                wait_for(lambda: status().get("hopHealthy") is True, "real hop health never became ready")
+            except AssertionError:
+                print("gateway diagnostic status:", status(), flush=True)
+                print("entry links:", ns("entry", "ip", "-br", "link").stdout.decode(), flush=True)
+                print("entry listeners:", ns("entry", "ss", "-ltn").stdout.decode(), flush=True)
+                if protocol in ("amnezia-xray", "amnezia-ssxray"):
+                    print("entry xray config test exit:", ns("entry", "xray", "-test", "-config",
+                          str(state / "hop-client.json"), check=False).returncode, flush=True)
+                    print("exit xray config test exit:", ns("exit", "xray", "-test", "-config",
+                          str(directory / "xray.json"), check=False).returncode, flush=True)
+                    print("exit listeners:", ns("exit", "ss", "-ltn").stdout.decode(), flush=True)
+                    diagnostic = ns("entry", "python3", "-c", SOCKS_HEALTH, check=False)
+                    print("direct local SOCKS health:", diagnostic.returncode,
+                          diagnostic.stdout.decode(), flush=True)
+                    udp_diagnostic = ns("entry", "python3", "-c", SOCKS_UDP_HEALTH, str(source), check=False)
+                    print("direct SOCKS UDP health:", udp_diagnostic.returncode,
+                          udp_diagnostic.stdout.decode(), flush=True)
+                    print("entry UDP:", ns("entry", "ss", "-lun").stdout.decode(), flush=True)
+                    debug_config = private_json(state / "hop-client.json")
+                    debug_config["inbounds"][0]["port"] = 10821
+                    debug_log = directory / "diagnostic.log"
+                    debug_config["log"] = {"loglevel": "debug", "error": str(debug_log)}
+                    debug_path = directory / "diagnostic.json"
+                    save_private(debug_path, debug_config)
+                    spawn("entry", ["xray", "-config", str(debug_path)])
+                    time.sleep(0.3)
+                    ns("entry", "python3", "-c", SOCKS_HEALTH.replace("10820", "10821"), check=False)
+                    if debug_log.exists():
+                        text = debug_log.read_text().lower()
+                        categories = ("certificate", "tls", "timeout", "refused", "unreachable",
+                                      "failed", "invalid", "vless", "handshake")
+                        print("xray diagnostic categories:",
+                              {category: text.count(category) for category in categories}, flush=True)
+                        print("xray bounded diagnostic:",
+                              re.sub(r"[a-zA-Z0-9_+/=-]{24,}", "[redacted]", text[-3000:]), flush=True)
+                    print("entry TCP:", ns("entry", "ss", "-tn").stdout.decode(), flush=True)
+                    print("exit TCP:", ns("exit", "ss", "-tn").stdout.decode(), flush=True)
+                    exit_log = directory / "exit-debug.log"
+                    if exit_log.exists():
+                        print("exit bounded diagnostic:", re.sub(r"[a-zA-Z0-9_+/=-]{24,}",
+                              "[redacted]", exit_log.read_text().lower()[-3000:]), flush=True)
+                raise
+            assert status()["admitted"] is False, "health alone admitted users before activation"
+            ns("entry", "python3", "-c", CLIENT_HEALTH, "1", public_identity["publicKey"])
+            assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
+            save_private(state / "control.json", {"version": 1, "pairId": PAIR, "admit": True})
+            wait_for(lambda: status().get("admitted") is True, "activation never admitted users")
+            ns("client", "python3", "-c", PROBE)
+            if protocol in ("amnezia-xray", "amnezia-ssxray"):
+                assert ns("client", "python3", "-c",
+                          PROBE.replace("198.18.0.2", "172.30.255.1").replace("23000", "62002"),
+                          check=False).returncode != 0, "health exception opened another private port"
+            ns("exit", "nft", "-f", "-", data=b"""
+add table ip amnezia_runtime_dns
+add chain ip amnezia_runtime_dns egress { type filter hook output priority 120; policy accept; }
+add rule ip amnezia_runtime_dns egress ip daddr 198.18.0.2 udp dport 53 drop
+add rule ip amnezia_runtime_dns egress ip daddr 198.18.0.2 tcp dport 53 drop
+""")
+            wait_for(lambda: status().get("admitted") is False,
+                     "exit DNS egress failure did not close admission")
+            ns("entry", "python3", "-c", CLIENT_HEALTH, "0", public_identity["publicKey"])
+            assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
+            ns("exit", "nft", "delete", "table", "ip", "amnezia_runtime_dns")
+            wait_for(lambda: status().get("admitted") is True,
+                     "exit readiness recovery did not restore admission")
+            # Keep hop0 alive but cut its encrypted transport: admission must
+            # follow end-to-end health rather than interface existence.
+            ns("entry", "nft", "-f", "-", data=b"""
+add table ip amnezia_runtime_fixture
+add chain ip amnezia_runtime_fixture egress { type filter hook postrouting priority 120; policy accept; }
+add rule ip amnezia_runtime_fixture egress oifname "eth0" udp dport TRANSPORT_PORT drop
+add rule ip amnezia_runtime_fixture egress oifname "eth0" tcp dport TRANSPORT_PORT drop
+""".replace(b"TRANSPORT_PORT", str(transport_port).encode()))
+            wait_for(lambda: status().get("admitted") is False, "dead encrypted transport remained admitted")
+            assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
+            ns("entry", "nft", "delete", "table", "ip", "amnezia_runtime_fixture")
+            wait_for(lambda: status().get("admitted") is True, "transport recovery never reopened admission")
+            ns("client", "python3", "-c", PROBE)
+            generation = status()["adapterGeneration"]
+            ns("entry", "ip", "link", "del", "hop0")
+            wait_for(lambda: status().get("admitted") is True
+                     and status().get("adapterGeneration", 0) > generation,
+                     "adapter restart did not restore readiness")
+            ns("client", "python3", "-c", PROBE)
+            # SIGKILL cannot run finally or rewrite status.json. Its independent
+            # kernel readiness lease must still close forwarding.
+            gateway.kill()
+            gateway.wait(timeout=5)
+            time.sleep(11)
+            assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
+            previous_instance = private_json(state / "status.json")["instanceId"]
+            gateway = spawn("entry", ["python3", str(SCRIPTS / "gateway_runtime.py"),
+                "--config", str(source), "--state-dir", str(state)], environment)
+            wait_for(lambda: status().get("admitted") is True
+                     and status().get("instanceId") != previous_instance,
+                     "supervisor restart did not reconcile its owned leftover interface")
+            ns("client", "python3", "-c", PROBE)
+            gateway.terminate()
+            gateway.wait(timeout=15)
+            assert private_json(state / "status.json")["admitted"] is False
+            assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
+            print("PASS: real", protocol,
+                  "compiled exit health, DNS failure/recovery, closed staging, encrypted-link failure,"
+                  " interface recovery, SIGKILL lease expiry and supervisor restart")
+    finally:
+        for child in reversed(children):
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait(timeout=5)
+        for name in names.values():
+            # Quick scripts can spawn a daemon. Kill only processes belonging to
+            # this fixture's private network namespace, never global processes.
+            for pid in run("ip", "netns", "pids", name, check=False).stdout.split():
+                try:
+                    os.kill(int(pid), signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+            run("ip", "netns", "del", name, check=False)
+
+
+if __name__ == "__main__":
+    assert os.environ.get("AMNEZIA_DISPOSABLE_NETWORK_TEST") == "1"
+    supported = ("amnezia-awg2", "amnezia-wireguard", "amnezia-openvpn",
+                 "amnezia-xray", "amnezia-ssxray")
+    selected = os.environ.get("AMNEZIA_TWO_HOP_TEST_PROTOCOLS", "")
+    protocols = selected.split(",") if selected else supported
+    assert protocols and all(protocol in supported for protocol in protocols)
+    for protocol in protocols:
+        scenario(protocol)

@@ -6,10 +6,13 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -79,6 +82,7 @@ func main() {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	connected := false
+	probes := make(chan struct{}, 4)
 	for {
 		select {
 		case <-ctx.Done():
@@ -91,6 +95,36 @@ func main() {
 			}
 			if command == "stop" {
 				return
+			}
+			if len(command) <= 1024 {
+				var probe struct {
+					Type    string `json:"type"`
+					ID      string `json:"id"`
+					Address string `json:"address"`
+					Port    uint16 `json:"port"`
+					Request []byte `json:"request"`
+				}
+				decoder := json.NewDecoder(bytes.NewBufferString(command))
+				decoder.DisallowUnknownFields()
+				if decoder.Decode(&probe) == nil && decoder.Decode(new(any)) == io.EOF &&
+					probe.Type == "health_probe" && len(probe.ID) == 36 {
+					address, err := netip.ParseAddr(probe.Address)
+					if err != nil || !address.Is4() || !address.IsPrivate() || probe.Port == 0 ||
+						len(probe.Request) != 36 || !bytes.Equal(probe.Request[:4], []byte("AMZC")) {
+						write(map[string]any{"type": "health_response", "id": probe.ID, "response": []byte{}})
+						continue
+					}
+					select {
+					case probes <- struct{}{}:
+						go func() {
+							defer func() { <-probes }()
+							packet, _ := session.ProbeTunnelHealth(ctx, netip.AddrPortFrom(address, probe.Port), probe.Request)
+							write(map[string]any{"type": "health_response", "id": probe.ID, "response": packet})
+						}()
+					default:
+						write(map[string]any{"type": "health_response", "id": probe.ID, "response": []byte{}})
+					}
+				}
 			}
 		case <-ticker.C:
 			stats, err := session.Stats()

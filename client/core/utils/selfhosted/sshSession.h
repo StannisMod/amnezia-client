@@ -45,7 +45,11 @@ public:
                                      const std::function<QString()> &callback);
 
     ErrorCode uploadFileToHost(const ServerCredentials &credentials, const QByteArray &data, const QString &remotePath,
-                               libssh::ScpOverwriteMode overwriteMode = libssh::ScpOverwriteMode::ScpOverwriteExisting);
+                                libssh::ScpOverwriteMode overwriteMode = libssh::ScpOverwriteMode::ScpOverwriteExisting);
+    ErrorCode uploadPrivateFileToHost(const ServerCredentials &credentials, const QByteArray &data,
+                                     const QString &remoteStagingPath);
+    ErrorCode runBoundedPublicCommand(const ServerCredentials &credentials, const QString &command,
+        const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdOut);
 
 private:
     libssh::Client m_sshClient;

@@ -4,6 +4,7 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 git_metadata=$(git -C "$repo" rev-parse --absolute-git-dir)
 git_common_metadata=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
 rebuild=${1:-}
+build_volume=${AMNEZIA_LOCAL_FULL_BUILD_VOLUME:-amnezia-local-full-build}
 if [[ -n "$rebuild" && "$rebuild" != --rebuild ]]; then
     echo 'Usage: build-full.sh [--rebuild]' >&2
     exit 2
@@ -18,14 +19,15 @@ ensure_image amnezia-local-qt-tests Dockerfile.qt
 ensure_image amnezia-local-full-build Dockerfile.full
 # Dependencies and build artifacts persist in this dedicated Docker volume;
 # source changes made by CMake/Qt translation tools stay in the private copy.
-docker run --rm --network host \
+docker run --rm --network host --cpus 2 --memory 4g --memory-swap 4g \
     -e CONAN_HOME=/work/conan -e GOMODCACHE=/work/go/modules \
     -e GOCACHE=/work/go/build-cache -e CCACHE_DIR=/work/ccache \
     -e LANG=C.UTF-8 -e LC_ALL=C.UTF-8 \
+    -e CMAKE_BUILD_PARALLEL_LEVEL=2 -e GOMAXPROCS=2 -e GOFLAGS=-p=2 \
     --mount "type=bind,source=$repo,target=/src,readonly" \
     --mount "type=bind,source=$git_metadata,target=/input/worktree-git,readonly" \
     --mount "type=bind,source=$git_common_metadata,target=/input/common-git,readonly" \
-    --mount type=volume,source=amnezia-local-full-build,target=/work \
+    --mount "type=volume,source=$build_volume,target=/work" \
     amnezia-local-full-build bash -ec '
         # Source must exactly match this worktree; dependencies/build caches live elsewhere.
         rm -rf /work/src
@@ -43,7 +45,8 @@ docker run --rm --network host \
         fi
         git config --global --add safe.directory /work/src
         conan profile detect --force
+        printf "\n[conf]\ntools.build:jobs=2\n" >> /work/conan/profiles/default
         cmake -S /work/src -B /work/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMNEZIA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-        cmake --build /work/build -j 6
+        cmake --build /work/build -j 2
         ctest --test-dir /work/build/client/tests --output-on-failure --timeout 120
     '

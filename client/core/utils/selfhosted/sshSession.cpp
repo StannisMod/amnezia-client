@@ -190,6 +190,29 @@ QByteArray SshSession::getTextFileFromContainer(DockerContainer container, const
     return QByteArray::fromHex(stdOut.toUtf8());
 }
 
+ErrorCode SshSession::uploadPrivateFileToHost(const ServerCredentials &credentials, const QByteArray &data,
+                                             const QString &remoteStagingPath)
+{
+    const auto error = m_sshClient.connectToHost(credentials, 15);
+    if (error != ErrorCode::NoError)
+        return error;
+    return m_sshClient.uploadPrivateFile(remoteStagingPath, data);
+}
+
+ErrorCode SshSession::runBoundedPublicCommand(const ServerCredentials &credentials, const QString &command,
+    const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdOut)
+{
+    if (command.contains('\n') || command.contains('\r') || command.contains(QChar('\0')))
+        return ErrorCode::SshRequestDeniedError;
+    const auto error = m_sshClient.connectToHost(credentials, 15);
+    if (error != ErrorCode::NoError)
+        return error;
+    // This API is only for public bootstrap/receipt commands. Payloads belong
+    // in uploadPrivateFileToHost, never interpolated into this command.
+    qDebug().noquote() << "SshSession::twoHopPublicCommand" << command;
+    return m_sshClient.executeBoundedCommand(command, cbReadStdOut);
+}
+
 ErrorCode SshSession::uploadFileToHost(const ServerCredentials &credentials, const QByteArray &data, const QString &remotePath,
                                        libssh::ScpOverwriteMode overwriteMode)
 {

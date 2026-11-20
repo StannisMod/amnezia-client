@@ -4,6 +4,9 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QProcess>
+#include <QHash>
+#include <QPointer>
+#include <functional>
 
 // The service owns this child across GUI IPC connections. The child owns the
 // sole TUN reader, DNS link and policy routes for an experimental routed AWG.
@@ -15,6 +18,8 @@ public:
     void stop(bool notify = true);
     bool isActive() const;
     QJsonObject status() const;
+    void probeHealth(QObject *owner, const QJsonObject &request,
+                     const std::function<void(QByteArray)> &complete);
 signals:
     void connected(const QString &publicKey);
     void disconnected();
@@ -22,9 +27,16 @@ signals:
 private:
     explicit DesktopRoutingProcess(QObject *parent);
     void readOutput();
+    void finishHealth(const QString &id, const QByteArray &response);
+    struct PendingHealth {
+        QPointer<QObject> owner;
+        std::function<void(QByteArray)> complete;
+    };
+    QHash<QString, PendingHealth> m_health;
     QProcess m_process;
     QByteArray m_buffer;
     QJsonObject m_status;
+    QString m_peerPublicKey;
     bool m_stopping = false;
     bool m_owned = false;
 };

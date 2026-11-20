@@ -12,6 +12,56 @@ class TestEndpointIpc : public QObject
 {
     Q_OBJECT
 private slots:
+    void healthReplyIsRequestBoundAndCancelledWithTheTransport()
+    {
+        QTemporaryDir directory;
+        QLocalServer server;
+        const auto path = directory.filePath("health-test.sock");
+        QVERIFY(server.listen(path));
+        LocalSocketController controller(path);
+        QSignalSpy initialized(&controller, &ControllerImpl::initialized);
+        controller.initialize(nullptr, nullptr);
+        QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QLocalSocket> service(server.nextPendingConnection());
+        QTRY_VERIFY(service->canReadLine());
+        service->readLine();
+        service->write("{\"type\":\"status\",\"connected\":false}\n");
+        service->flush();
+        QTRY_COMPARE(initialized.count(), 1);
+        const auto payload = QByteArray("AMZC") + QByteArray(32, '\x37');
+        QByteArray result;
+        int completed = 0;
+        controller.requestTunnelHealthProbe("SYNTHETIC-PEER", QHostAddress("172.30.255.1"), 62001,
+            payload, [&](QByteArray packet) { result = packet; ++completed; });
+        QTRY_VERIFY(service->canReadLine());
+        const auto first = QJsonDocument::fromJson(service->readLine()).object();
+        QCOMPARE(first.value("type").toString(), "health_probe");
+        QCOMPARE(first.value("expectedPeer").toString(), "SYNTHETIC-PEER");
+        QCOMPARE(QByteArray::fromBase64(first.value("request").toString().toLatin1()), payload);
+        const auto reply = [&](const QJsonValue &id, const QByteArray &packet) {
+            service->write(QJsonDocument(QJsonObject{{"type", "health_response"}, {"id", id},
+                {"response", QString::fromLatin1(packet.toBase64())}}).toJson(QJsonDocument::Compact) + '\n');
+            service->flush();
+        };
+        reply("wrong-id", QByteArray(101, 'R'));
+        QCoreApplication::processEvents();
+        QCOMPARE(completed, 0);
+        controller.deactivateWithAck();
+        QCOMPARE(completed, 1);
+        QVERIFY(result.isEmpty());
+        QTRY_VERIFY(service->canReadLine());
+        service->readLine();
+        controller.requestTunnelHealthProbe("SYNTHETIC-PEER", QHostAddress("172.30.255.1"), 62001,
+            payload, [&](QByteArray packet) { result = packet; ++completed; });
+        QTRY_VERIFY(service->canReadLine());
+        const auto current = QJsonDocument::fromJson(service->readLine()).object();
+        QVERIFY(first.value("id") != current.value("id"));
+        reply(first.value("id"), QByteArray(101, 'O'));
+        reply(current.value("id"), QByteArray(101, 'N'));
+        QTRY_COMPARE(completed, 2);
+        QCOMPARE(result, QByteArray(101, 'N'));
+    }
+
     void endpointReplyMustMatchTheCurrentLookup() {
         QTemporaryDir directory;
         QLocalServer server;

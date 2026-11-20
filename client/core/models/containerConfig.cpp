@@ -9,6 +9,7 @@
 #include "core/protocols/protocolUtils.h"
 #include "core/utils/constants/configKeys.h"
 #include "core/utils/constants/protocolConstants.h"
+#include "selfhosted/twoHopConnectionCheck.h"
 
 namespace amnezia
 {
@@ -32,6 +33,8 @@ QJsonObject ContainerConfig::toJson() const
     QString protoName = ProtocolUtils::protoToString(protoType);
     
     obj[protoName] = protocolConfig.toJson();
+    if (!twoHopHealth.isUndefined())
+        obj[TwoHopHealthEndpoint::metadataKey] = twoHopHealth;
     
     return obj;
 }
@@ -49,6 +52,7 @@ ContainerConfig ContainerConfig::fromJson(const QJsonObject& json)
     QJsonObject protoJson = json.value(protoName).toObject();
     
     config.protocolConfig = ProtocolConfig::fromJson(protoJson, protoType);
+    config.twoHopHealth = json.value(TwoHopHealthEndpoint::metadataKey);
     
     return config;
 }
@@ -174,4 +178,3 @@ const DnsProtocolConfig* ContainerConfig::getDnsProtocolConfig() const
 }
 
 } // namespace amnezia
-

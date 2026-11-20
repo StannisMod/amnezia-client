@@ -1,0 +1,98 @@
+#ifndef TWOHOPSSHWORKER_H
+#define TWOHOPSSHWORKER_H
+
+#include <QByteArray>
+#include <QJsonObject>
+#include <QMap>
+#include <optional>
+#include "core/models/selfhosted/twoHopConfig.h"
+#include "core/utils/commonStructs.h"
+#include "core/utils/errorCodes.h"
+
+class SshSession;
+class SecureQSettings;
+
+namespace amnezia {
+class PinnedSshSession;
+
+class TwoHopSshTransport
+{
+public:
+    virtual ~TwoHopSshTransport() = default;
+    virtual ErrorCode runPublicCommand(const QString &command, QByteArray &output) = 0;
+    virtual ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) = 0;
+};
+
+// Reuses the caller's existing per-host SSH session. The referenced session and
+// credentials must outlive the synchronous worker call.
+class TwoHopSessionTransport final : public TwoHopSshTransport
+{
+public:
+    TwoHopSessionTransport(SshSession &session, const ServerCredentials &credentials);
+    ErrorCode runPublicCommand(const QString &command, QByteArray &output) override;
+    ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) override;
+private:
+    SshSession &m_session;
+    const ServerCredentials &m_credentials;
+};
+
+class TwoHopPinnedTransport final : public TwoHopSshTransport
+{
+public:
+    explicit TwoHopPinnedTransport(PinnedSshSession &session) : m_session(session) {}
+    ErrorCode runPublicCommand(const QString &command, QByteArray &output) override;
+    ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) override;
+private:
+    PinnedSshSession &m_session;
+};
+
+class TwoHopEntryPlan
+{
+public:
+    // Caller must durably retain the pending operation and this request before
+    // execute(). This plan contains private gateway bytes: never log/export it
+    // as a user profile or store it in ordinary unencrypted settings.
+    static std::optional<TwoHopEntryPlan> create(const TwoHopOperation &operation,
+                                                const QJsonObject &gateway,
+                                                const QJsonObject &runtime);
+    // Recover polling from the persisted public request, including an older
+    // worker bundle after an application upgrade. Cannot re-upload secrets.
+    static std::optional<TwoHopEntryPlan> resume(const TwoHopOperation &operation,
+                                                const QJsonObject &request);
+    QJsonObject request() const { return m_request; }
+    QString requestDigest() const;
+    QString bundleDigest() const { return m_bundleDigest; }
+    QString pairId() const { return m_request.value("pairId").toString(); }
+private:
+    friend class TwoHopSshWorker;
+    QJsonObject m_request;
+    QByteArray m_gateway;
+    QByteArray m_requestBytes;
+    QByteArray m_manifest;
+    QByteArray m_bootstrap;
+    QMap<QString, QByteArray> m_modules;
+    QString m_bundleDigest;
+};
+
+struct TwoHopWorkerResult {
+    ErrorCode error = ErrorCode::InternalError;
+    bool complete = false;
+    QJsonObject receipt;
+};
+
+class TwoHopSshWorker
+{
+public:
+    // Only closed prepare-entry of ALREADY staged images/volumes is supported.
+    // No activation, profile issuance or operation acknowledgement is implicit.
+    static TwoHopWorkerResult prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
+    // Persist only the public operation/request before any SSH effects. Exact
+    // retries are allowed; conflicting pending work requires reconciliation.
+    static TwoHopWorkerResult prepareEntryPersisted(const TwoHopOperation &operation,
+        const TwoHopEntryPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static std::optional<TwoHopEntryPlan> pendingEntry(const QString &pairId,
+        SecureQSettings &settings, TwoHopOperation *operation = nullptr);
+    static TwoHopWorkerResult pollEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
+};
+}
+#endif

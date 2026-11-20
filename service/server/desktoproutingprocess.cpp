@@ -6,6 +6,8 @@
 #include <QTimer>
 #include <QStringList>
 #include <QRegularExpression>
+#include <QHostAddress>
+#include <QUuid>
 
 #include "killswitch.h"
 
@@ -34,6 +36,7 @@ DesktopRoutingProcess::DesktopRoutingProcess(QObject *parent) : QObject(parent)
     m_process.setStandardErrorFile(QProcess::nullDevice());
     connect(&m_process, &QProcess::readyReadStandardOutput, this, &DesktopRoutingProcess::readOutput);
     connect(&m_process, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
+        for (const auto &id : m_health.keys()) finishHealth(id, {});
         m_status.insert("connected", false);
         if (!m_stopping && (exitCode != 0 || exitStatus != QProcess::NormalExit)) emit failed();
         if (!m_stopping) emit disconnected();
@@ -50,7 +53,8 @@ bool DesktopRoutingProcess::start(const QJsonObject &profile, bool strictKillSwi
     stop(false);
     if (isActive()) return false;
     m_status = {{"connected", false}, {"deviceIpv4Address", "172.19.0.1"},
-                {"serverIpv4Gateway", "172.19.0.2"}, {"rxBytes", 0}, {"txBytes", 0}};
+                 {"serverIpv4Gateway", "172.19.0.2"}, {"rxBytes", 0}, {"txBytes", 0}};
+    m_peerPublicKey.clear();
     m_buffer.clear();
     if (!KillSwitch::instance()->beginRoutedSession(executablePath())) return false;
     m_owned = true; // includes service firewall exceptions before spawn
@@ -64,6 +68,8 @@ bool DesktopRoutingProcess::start(const QJsonObject &profile, bool strictKillSwi
 void DesktopRoutingProcess::stop(bool notify)
 {
     m_stopping = true;
+    m_peerPublicKey.clear();
+    for (const auto &id : m_health.keys()) finishHealth(id, {});
     // Restore the existing strict firewall before the child releases its
     // capture/crash guard; a disconnect must have no unprotected interval.
     if (!KillSwitch::instance()->endRoutedSession()) {
@@ -103,7 +109,12 @@ void DesktopRoutingProcess::readOutput()
         const auto row = QJsonDocument::fromJson(m_buffer.left(newline)).object();
         m_buffer.remove(0, newline + 1);
         const auto type = row.value("type").toString();
-        if (type == "ready") {
+        if (type == "health_response") {
+            const auto encoded = row.value("response").toString().toLatin1();
+            const auto response = QByteArray::fromBase64(encoded);
+            finishHealth(row.value("id").toString(),
+                response.size() == 101 && response.toBase64() == encoded ? response : QByteArray{});
+        } else if (type == "ready") {
             if (!KillSwitch::instance()->routedInterfaceReady(row.value("capture_id").toString())) {
                 stop(false); emit failed(); emit disconnected(); return;
             }
@@ -112,6 +123,8 @@ void DesktopRoutingProcess::readOutput()
             m_status.insert("date", QDateTime::currentDateTime().toString());
         } else if (type == "connected") {
             m_status.insert("connected", true);
+            m_status.insert("pubkey", row.value("pubkey"));
+            m_peerPublicKey = row.value("pubkey").toString();
             m_status.insert("date", QDateTime::currentDateTime().toString());
             emit connected(row.value("pubkey").toString());
         } else if (type == "error") {
@@ -137,4 +150,53 @@ void DesktopRoutingProcess::readOutput()
             emit failed();
         }
     }
+}
+
+void DesktopRoutingProcess::probeHealth(QObject *owner, const QJsonObject &request,
+                                       const std::function<void(QByteArray)> &complete)
+{
+    const QString host = request.value("address").toString();
+    const QHostAddress address(host);
+    const quint32 ip = address.toIPv4Address();
+    const bool privateV4 = address.protocol() == QAbstractSocket::IPv4Protocol
+        && address.toString() == host
+        && ((ip & 0xff000000U) == 0x0a000000U || (ip & 0xfff00000U) == 0xac100000U
+            || (ip & 0xffff0000U) == 0xc0a80000U);
+    const auto port = request.value("port");
+    const auto encoded = request.value("request").toString().toLatin1();
+    const auto packet = QByteArray::fromBase64(encoded);
+    if (!owner || !complete)
+        return;
+    if (m_stopping || !m_owned || m_process.state() != QProcess::Running
+        || !m_status.value("connected").toBool() || m_health.size() >= 4
+        || request.value("expectedPeer").toString().isEmpty()
+        || request.value("expectedPeer").toString() != m_peerPublicKey
+        || !privateV4 || !port.isDouble() || port.toDouble() != port.toInt()
+        || port.toInt() < 1 || port.toInt() > 65535
+        || packet.size() != 36 || !packet.startsWith("AMZC") || packet.toBase64() != encoded) {
+        complete({});
+        return;
+    }
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_health.insert(id, {owner, complete});
+    const auto bytes = QJsonDocument(QJsonObject{
+        {"type", "health_probe"}, {"id", id}, {"address", host}, {"port", port},
+        {"request", QString::fromLatin1(encoded)}
+    }).toJson(QJsonDocument::Compact) + '\n';
+    if (m_process.write(bytes) != bytes.size()) {
+        finishHealth(id, {});
+        return;
+    }
+    QTimer::singleShot(2000, this, [this, id] { finishHealth(id, {}); });
+}
+
+void DesktopRoutingProcess::finishHealth(const QString &id, const QByteArray &response)
+{
+    const auto found = m_health.find(id);
+    if (found == m_health.end())
+        return;
+    const auto pending = found.value();
+    m_health.erase(found);
+    if (pending.owner && pending.complete)
+        pending.complete(response);
 }

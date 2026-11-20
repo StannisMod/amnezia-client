@@ -7,6 +7,8 @@
 #include <QScopedPointer>
 #include <QRemoteObjectNode>
 #include <QTimer>
+#include <QElapsedTimer>
+#include "core/models/selfhosted/twoHopConnectionCheck.h"
 
 #include "core/protocols/vpnProtocol.h"
 #include "core/utils/errorCodes.h"
@@ -71,6 +73,8 @@ protected slots:
 
 protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
+    bool beginTwoHopCheck(const QJsonObject &configuration, DockerContainer container);
+    void createProtocolConnections();
 
 private:
     SecureServersRepository* m_serversRepository;
@@ -90,9 +94,18 @@ private:
    void createAndroidConnections();
 #endif
 
+   QElapsedTimer m_twoHopClock;
+   QTimer m_twoHopTimer;
+   amnezia::TwoHopConnectionCheck m_twoHopCheck;
+   bool m_twoHopRequired = false;
+   bool m_twoHopStopRequested = false;
+   ErrorCode m_twoHopError = ErrorCode::NoError;
+   void advanceTwoHopCheck();
+   void publishTwoHopState();
+   void failTwoHopCheck(ErrorCode error);
+
    Vpn::ConnectionState m_connectionState;
 
-   void createProtocolConnections();
 
    void appendSplitTunnelingConfig();
    void appendKillSwitchConfig();

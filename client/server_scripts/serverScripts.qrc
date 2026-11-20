@@ -3,6 +3,15 @@
         <file>update_wireguard.sh</file>
         <file>migration/agent.py</file>
         <file>migration/relay.py</file>
+        <file>two_hop/client_config.py</file>
+        <file>two_hop/bootstrap_workers.py</file>
+        <file>two_hop/network_policy.py</file>
+        <file>two_hop/health.py</file>
+        <file>two_hop/gateway_runtime.py</file>
+        <file>two_hop/host_runtime.py</file>
+        <file>two_hop/host_job.py</file>
+        <file>two_hop/import_staged.py</file>
+        <file>two_hop/exit_proxy_config.py</file>
         <file>connection_updates/Dockerfile</file>
         <file>connection_updates/service.go</file>
         <file>connection_updates/rollout.go</file>

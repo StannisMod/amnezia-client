@@ -1,0 +1,260 @@
+# Two-hop VPN — implementation in progress
+
+This is **not yet an available installation mode**. The manual-install UI,
+complete deployment orchestrator, cross-host lifecycle journal, protocol lifecycle
+integration and end-to-end VPN protocol matrix are not implemented. Ordinary single-server
+automatic/manual installation has not been changed. Do not deploy these modules
+on a live host as though they were a finished feature.
+
+The approved design is greenfield, optional manual two-hop setup, with independent
+protocol choices. IPsec is excluded on both legs. Existing unsupported OpenVPN
+over Cloak/SS are not revived. AWG legacy has a profile adapter, but that does not
+change its existing installation eligibility.
+
+## Implemented building blocks
+
+- `bootstrap_workers.py`: trusted self-contained bootstrap verifies all eight
+  staged modules before root publication. Immutable manifest-addressed bundles
+  preserve old worker code and pair state across updates. Six unit tests and
+  real SFTP/inline-bootstrap/installed-importer acceptance passed.
+- `TwoHopEntryPlan` / `TwoHopSshWorker`: application-side staged prepare-entry
+  over the existing SSH session, with private uploads and bound public receipts.
+  It never activates admission or acknowledges an operation implicitly. The
+  first full build with its mock-transport Qt suite passed all 35 suites.
+  Persisted-request/old-bundle recovery and bounded command execution passed the
+  follow-up Linux app/service build and all 35 CTest suites. Real pinned-session
+  acceptance passed private uploads, wrong-host-key rejection, JSON collection
+  with large stderr and stalled-command deadlines.
+  No GUI installer invokes this worker yet; image/volume/profile
+  staging, full journal persistence and remaining deployment phases are unfinished.
+- `prepareEntryPersisted` now writes the public pending operation and exact
+  request through existing `SecureQSettings`, checks `sync()` before SSH effects,
+  rejects conflicting/corrupt records and retains them on unknown remote results.
+  `pendingEntry` restores polling, including the selected older worker bundle.
+  The record contains no gateway/SSH secrets and is excluded from app backups.
+  This is not a full lifecycle journal: transition/cleanup reconciliation and
+  recovery of interrupted pre-bootstrap staging remain unfinished. Follow-up
+  Linux app/service build and all 35 CTest suites passed for this addition,
+  including pending-record restart recovery and conflict/corruption rejection.
+
+- `SshSession::uploadPrivateFileToHost` / `privateSftpUpload.*`: private SFTP
+  staging over the existing authenticated SSH connection. Exclusive creation,
+  0600 permissions, canonical private owner directory, ancestor checks, bounded
+  size and verified close/length; no secrets in shell commands or logs. Ordinary
+  SCP installation is unchanged. Real loopback OpenSSH acceptance passed,
+  including two uploads on one session and a stalled subsystem. Since blocking
+  libssh SFTP ignored its normal timeout, an independent socket-shutdown deadline
+  bounds the entire operation and cleanup. Full Linux application/service build
+  after this API addition passed all 34 suites. Session options are not changed.
+- `import_staged.py`: privileged import from private SSH-user staging into a
+  new root-owned gateway/request file, with stable bounded read, digest, schema,
+  pair and owner/path checks, exclusive atomic publication and fsync. Identical
+  retries do not overwrite state. Python discovery passed 47 tests; real
+  SFTP→host-import/retry acceptance also passed. The worker dependency set is
+  now embedded in application resources; automatic installer wiring is pending.
+
+- `server_scripts/two_hop/host_runtime.py`: closed-only lifecycle for already
+  staged, pair-labelled entry containers. It stops/removes a listener before
+  restarting its namespace owner, detects stale shared namespaces by actual
+  namespace inode, requires pinned images and pair-owned data volumes, and
+  serializes reconciliation. Nine unit tests pass. This has no installer/CLI,
+  image/data staging, activation or remote operation receipts yet; it is not the
+  complete deployment orchestrator. Actual nested-Docker lifecycle acceptance
+  passed with sleeping fixture images and synthetic health receipts: owner
+  restart/recreation, listener binding to the current namespace and persistent
+  pair volume retention. This is independent of the real VPN-runtime suite.
+- `server_scripts/two_hop/host_job.py`: durable, owner-only pending/completed
+  receipts for **prepare-entry only**, binding pair, operation, revision and
+  canonical request digest. Lost completion replies can be read back without
+  repeating the effect; unknown results remain pending. Five unit tests pass.
+  It does not stage images/data, implement the other cross-host steps or
+  activate admission. A completed receipt is historical, not current readiness.
+- `server_scripts/two_hop/exit_proxy_config.py`: non-mutating Xray/Shadowsocks
+  exit routing overlay for the exact private health /32 and two health ports.
+  It preserves the existing private-address guard and adds a dedicated outbound
+  whose final rules block all other destinations. Unit tests pass; the real
+  proxy fixture consumes this renderer instead of hand-written exceptions.
+  Real Xray/Shadowsocks acceptance passed, including a negative test proving
+  that an adjacent port on the same private health IP remains blocked.
+- `twohophealth.LoadOrCreateIdentity` and health-helper `--initialize-identity`:
+  exclusive, atomic private identity publication; retries/concurrent workers do
+  not rotate the administrative HMAC or exit Ed25519 keys. Corrupt/mismatched
+  identities fail closed instead of being replaced. Only the separate public
+  identity is emitted on stdout. Race tests passed, including unsafe-parent
+  rejection. All five real second-leg runtime fixtures passed with generated
+  identities and repeated initialization preserving the same public pin.
+
+- `server_scripts/two_hop/gateway_runtime.py`: private entry-namespace supervisor
+  with closed startup, explicit operator admission, owned-interface recovery,
+  single-instance locking and private diagnostic/control files. This is not the
+  host installer. Real second-hop AWG/WG fixtures passed staging, encrypted-link
+  failure and interface recovery; the first leg in these tests is synthetic.
+  Additional SIGKILL/lease-expiry and supervisor-restart acceptance passed for
+  both AWG2 and WireGuard. This does not establish host-reboot reconciliation.
+  A subsequent live-tunnel DNS-failure test exposed a close-transition defect:
+  status became closed while old nft set elements could still admit traffic.
+  Explicit atomic set flushing fixed this defect: the real AWG2/WG fixtures
+  passed with the compiled exit service, including DNS-failure closure and
+  recovery. The broader synthetic open→closed regression also passed, along
+  with 22 Python tests, three focused Qt suites and actual TUN bridge acceptance.
+- `cmd/amnezia-two-hop-health`: Linux exit service for separate administrative
+  HMAC and public signed client checks, backed by expiring cached TCP/UDP DNS
+  egress readiness. The new command compiles; package race tests pass, including
+  authentication and resolver transport checks. Installed-service acceptance
+  and packaging are still outstanding. Command configuration/freshness tests
+  now also pass with the race detector. The AWG2/WG namespace fixtures passed
+  independent OpenSSL verification of signed ready/not-ready replies using only
+  the public pin. Equivalent OpenVPN server-runtime acceptance also passed,
+  including TLS peer setup, DNS failure, interface recovery and SIGKILL/restart.
+  Device-side OpenVPN probe integration remains unimplemented. Xray TLS/VLESS
+  and Shadowsocks-2022 second-hop runtime fixtures also passed;
+  these still use synthetic first-leg ingress, not a full protocol-pair matrix.
+  The first Xray fixture was rejected because v26.7.28 removed `allowInsecure`;
+  it now pins the disposable TLS certificate with `pinnedPeerCertSha256`.
+  Proxy supervisor crash recovery passed, including release/recreation of the
+  local SOCKS listener after SIGKILL.
+  Current proxy integration exposed two additional requirements: local SOCKS
+  traffic must stay outside tunnel policy routing, and the exit proxy's private
+  destination guard must explicitly permit only the pair's health IP/ports.
+  Xray v26.7.28 `freedom.finalRules` supports this narrow exception; do not disable
+  private-address protection globally. The fixture implements it. Foreground
+  adapter processes use Linux parent-death signalling; proxy crash/restart
+  acceptance after this change passed.
+- The server bridge's private SOCKS wrapper corrects the SDK's UDP ASSOCIATE
+  source-endpoint field for strict Xray SOCKS servers. Device backends are not
+  changed. Real Xray/Shadowsocks tests passed; the synthetic bridge fixture now
+  enforces this field rather than silently accepting a remote destination.
+
+- `core/models/selfhosted/twoHopConfig.*`: explicit topology references, protocol
+  descriptors and acknowledged-operation journal model. No credentials in the
+  topology. Serialization rejects unknown policies, IPsec, non-VPN services and
+  noncanonical revisions. This model is not yet wired into repository persistence.
+- `core/models/selfhosted/twoHopConnectionCheck.*`: strict client-side connection
+  gate with a pinned Ed25519 exit identity, fresh challenge, session/request
+  binding, bounded verification and freshness. Connected to `VpnConnection`;
+  Linux application integration tests and both full builds passed.
+- Container serialization preserves `twoHopHealth`, including invalid metadata
+  so it fails closed rather than silently disappearing. Connection preparation
+  validates the descriptor; protocol-settings edits retain the existing pin.
+- Desktop Xray/Shadowsocks probes explicitly use the selected local authenticated
+  SOCKS5 session and a forced health-destination VPN outbound rule. Desktop
+  WG/AWG now have a bounded peer-bound IPC path into the routed core's selected
+  VPN outbound. Strict two-hop profiles select that core on Linux/Windows without
+   changing ordinary single-hop settings. The second full Linux application/service
+   build passed all 34 CTest suites after this IPC integration.
+  OpenVPN, legacy/native and mobile backend probe adapters are not implemented
+  yet and explicitly reject two-hop setup.
+  This is unfinished integration, not an approved reduction of protocol/platform
+  coverage. OS-only restore paths also require separate integration/acceptance.
+- `native/routing/twohophealth`: bounded public Ed25519 exit responder for the
+  client's fixed TCP challenge. Its authenticated-response, readiness-transition
+  and real TCP tests have passed under the race detector.
+- `engine.Runtime.ProbeTunnelHealth`: fixed private-IP challenge sent directly
+  through the selected VPN adapter, with cancellation and a bounded deadline.
+  Real encrypted loopback AWG and WG fixtures prove it bypasses a DIRECT default
+  without a DIRECT fallback on failure. Shared mobile/desktop session delegates
+  exist; native mobile binding integration is still pending.
+- `server_scripts/two_hop/client_config.py`: private service-client configuration
+  rendering for WG/AWG/OpenVPN and Xray/Shadowsocks. It separates transport marks,
+  routing/DNS ownership and interface names. These renderers are unit-tested, not
+  evidence of successful deployment/interop of every protocol or advanced setting.
+- `server_scripts/two_hop/network_policy.py`: native nftables policy in a dedicated
+  entry network namespace, default-closed admission, marked tunnel routes with a
+  terminal blackhole, expiring readiness lease and IPv6 block. No host-wide
+  firewall modification or global rule flushing.
+- `server_scripts/two_hop/health.py`: authenticated challenge/response primitives
+  binding pair identity and fresh nonce; bounded exit DNS UDP/TCP connectivity
+  checks, expiring exit-health cache and admission update primitive. Long-running
+  responder/monitor supervision and installation remain to be integrated.
+- `native/routing/serverbridge`: Linux server-only TUN/gVisor to private loopback
+  SOCKS5 bridge using the pinned shared SDK. No direct outbound, OS auto-routes or
+  host-DNS fallback; no change to device routing policy. TCP and UDP work in the
+  synthetic runtime fixture.
+
+## Network contract
+
+The proposed namespace owner holds the entry server, independent second-hop
+client and (for proxy second hops) TUN/SOCKS bridge. Their PID namespaces must
+remain separate, since existing startup scripts kill protocol processes by name.
+An orchestrator must handle gateway namespace recreation and dependent restarts;
+blindly restarting a gateway container is insufficient.
+
+| Low 16-bit socket/packet mark | Purpose |
+| --- | --- |
+| `0xa200` | encrypted second-hop transport, uses main/WAN routes |
+| `0xa201` | encrypted entry transport/replies, admitted only while ready |
+| `0xa202` | user traffic, uses table 202 through `hop0` |
+| `0xa203` | authenticated readiness probe, through `hop0` even while closed |
+
+The entry IP server must mark its encrypted sockets, not decrypted user traffic.
+Proxy entry replies are classified by conntrack; new proxy connections follow
+the second hop. Decrypted ingress marks are overwritten.
+
+Egress enforcement is in **postrouting**, after mark-based OUTPUT rerouting.
+An OUTPUT-interface check can see the initial route instead of the effective
+egress interface. Replies must retain a valid initial main route even when the
+second hop disappears; a blanket pre-OUTPUT blackhole would also kill legitimate
+entry transport replies.
+
+Readiness is a kernel-expiring lease, not a permanent boolean. It gates incoming
+original WAN flows, user transit and entry transport replies. Second-hop transport
+and marked health probes remain possible while closed. The monitor must renew
+only after successful authenticated second-hop and exit checks. Its failure or
+hang must not leave admission permanently open.
+
+Two independent tunnels are not a single end-to-end cryptographic handshake.
+Blocking admission does not guarantee every device protocol changes its UI state
+to “disconnected”: some clients report local interface startup as connection.
+Strict “Connected only after full-chain verification” is an approved requirement.
+It requires client-flow integration and separate acceptance tests, not just a
+server firewall. Probes must be executed by the selected VPN transport; a normal
+GUI network request can follow DIRECT application/site exclusions and is not
+acceptable evidence.
+
+The device profile pins a separate exit signing public key; it must never contain
+the administrative HMAC health key. Client health uses a fixed-size `AMZC` TCP
+request (4-byte magic + 32-byte fresh challenge), and a 101-byte reply (magic,
+challenge, one-byte readiness, 64-byte Ed25519 signature). The signature binds the
+domain `amnezia-two-hop-client-health-v1`, NUL, canonical pair UUID, NUL, challenge
+and readiness byte. The exit signing identity must survive protocol changes.
+
+## Local verification
+
+```sh
+bash scripts/local-tests/two-hop.sh all
+bash scripts/local-tests/two-hop-runtime.sh
+bash scripts/local-tests/two-hop-host.sh
+```
+
+Subsets: `qt` (Python/Qt contracts), `network` (synthetic namespace policy),
+`bridge` (Go race tests, pinned build and actual TUN-to-SOCKS runtime).
+The separate runtime suite covers real AWG2/WG/OpenVPN/VLESS-TLS/Shadowsocks-2022
+second-leg peers, compiled exit health and independent signed-response verification.
+All five passed together after the shared policy and lifecycle fixes. First-leg
+ingress and exit DNS/echo are synthetic; this is not Internet or pairwise acceptance.
+Use `AMNEZIA_TWO_HOP_TEST_PROTOCOLS` (comma-separated names) for focused debugging.
+`--rebuild` refreshes the test image through the dedicated limited builder.
+Build containers are limited to 2 CPU and 4 GiB RAM, with at most two build jobs.
+Do not run build suites concurrently to bypass this aggregate resource limit.
+
+Fixtures run in disposable containers and namespaces, with no host Docker socket,
+host networking during acceptance, live VPS, production credentials or writable
+source mounts. The Go build uses host networking only to download locked modules.
+Public module caches and synthetic build artifacts remain in dedicated/existing
+test volumes.
+
+Verified so far: model serialization/action receipts, profile-rendering security
+boundaries, health-message authentication/expiry, synthetic TCP/UDP paths, admission
+closure/expiry, transport replies, IPv6 block, preferred-route loss, interface
+loss/recreation, repeated policy installation, and a real gVisor TUN/SOCKS5
+TCP/UDP bridge with no direct fallback after bridge termination.
+
+These checks **do not** establish real AWG/OpenVPN/Xray/Shadowsocks pairwise
+interoperability, real Internet/DNS egress, VPS reboot recovery, complete app
+integration or mobile/Windows/macOS acceptance.
+
+The first full Linux app/service build passed all 34 CTest suites, including
+`TwoHopVpnConnectionTest`, at the required resource limits. Following the new
+WG/AWG IPC integration, all touched Go packages passed race tests, and the
+standalone endpoint/IPC suite passed its four suites. The subsequent full SDK
+build also passed all 34 suites; those results do not establish installed-package egress.

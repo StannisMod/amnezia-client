@@ -20,6 +20,10 @@ public:
 
     ErrorCode start() override;
     void stop() override;
+    bool supportsTunnelHealthProbe() const override { return true; }
+    void requestTunnelHealthProbe(quint64 generation, quint64 requestId,
+                                  const QHostAddress &address, quint16 port,
+                                  const QByteArray &request) override;
 
 private:
     ErrorCode setupRouting();

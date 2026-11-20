@@ -110,6 +110,13 @@ void SecureQSettings::setValue(const QString &key, const QVariant &value)
     m_cache.insert(key, value);
 }
 
+bool SecureQSettings::sync()
+{
+    QMutexLocker locker(&m_mutex);
+    m_settings.sync();
+    return m_settings.status() == QSettings::NoError;
+}
+
 void SecureQSettings::remove(const QString &key)
 {
     QMutexLocker locker(&m_mutex);

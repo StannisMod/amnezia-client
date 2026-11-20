@@ -22,6 +22,9 @@ using namespace ProtocolEnumNS;
 struct ContainerConfig {
     DockerContainer container;
     ProtocolConfig protocolConfig;
+    // Preserve even malformed/unknown metadata so import cannot silently turn
+    // an unverifiable two-hop profile into an ordinary single-hop connection.
+    QJsonValue twoHopHealth = QJsonValue(QJsonValue::Undefined);
     
     Proto getProtocolType() const;
     QJsonObject toJson() const;
@@ -79,4 +82,3 @@ struct ContainerConfig {
 } // namespace amnezia
 
 #endif // CONTAINERCONFIG_H
-

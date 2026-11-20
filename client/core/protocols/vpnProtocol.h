@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QString>
 #include <QJsonObject>
+#include <QByteArray>
+#include <QHostAddress>
 #include <QtQml/qqml.h>
 
 #include "core/utils/errorCodes.h"
@@ -60,6 +62,18 @@ public:
     virtual bool isDisconnected() const;
     virtual ErrorCode start() = 0;
     virtual void stop() = 0;
+    // Must use this exact transport/session, not the caller's default OS route.
+    // Unsupported is fail-closed; no generic GUI-socket fallback is permitted.
+    virtual bool supportsTunnelHealthProbe() const { return false; }
+    virtual void requestTunnelHealthProbe(quint64 generation, quint64 requestId,
+                                          const QHostAddress &address, quint16 port,
+                                          const QByteArray &request)
+    {
+        Q_UNUSED(address);
+        Q_UNUSED(port);
+        Q_UNUSED(request);
+        emit tunnelHealthProbeFinished(generation, requestId, {});
+    }
 
     Vpn::ConnectionState connectionState() const;
     ErrorCode lastError() const;
@@ -78,6 +92,7 @@ signals:
     void timeoutTimerEvent();
     void protocolError(amnezia::ErrorCode e);
     void tunnelAddressesUpdated(const QString& gateway, const QString& localAddress);
+    void tunnelHealthProbeFinished(quint64 generation, quint64 requestId, const QByteArray &response);
 
 public slots:
     virtual void onTimeout(); // todo: remove?

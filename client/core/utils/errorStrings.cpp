@@ -121,6 +121,9 @@ QString errorString(ErrorCode code) {
     case (ErrorCode::OpenVpnTapAdapterError): errorMessage = QObject::tr("Can't setup OpenVPN TAP network adapter"); break;
     case (ErrorCode::VpnEndpointRecoveryFailed): errorMessage = QObject::tr("Could not restore the VPN connection after several attempts. Check the server and reconnect."); break;
     case (ErrorCode::VpnEndpointCleanupFailed): errorMessage = QObject::tr("The VPN service did not confirm tunnel cleanup. Recovery was stopped to avoid using stale routes."); break;
+    case (ErrorCode::TwoHopHealthConfigInvalid): errorMessage = QObject::tr("The two-hop verification identity is missing or invalid. Import a new profile from your administrator."); break;
+    case (ErrorCode::TwoHopHealthCheckFailed): errorMessage = QObject::tr("The complete two-hop VPN path could not be verified. The connection was stopped."); break;
+    case (ErrorCode::TwoHopHealthProbeUnsupported): errorMessage = QObject::tr("This VPN backend cannot yet verify a two-hop connection through its tunnel."); break;
     case (ErrorCode::VpnEndpointResolutionFailed): errorMessage = QObject::tr("Could not resolve a usable VPN server address. Check its DNS records and your network connection."); break;
     case (ErrorCode::AddressPoolError): errorMessage = QObject::tr("VPN pool error: no available addresses"); break;
 

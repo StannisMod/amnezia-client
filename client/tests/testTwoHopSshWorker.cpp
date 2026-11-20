@@ -1,0 +1,263 @@
+#include <QtTest>
+#include <QCryptographicHash>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include "secureQSettings.h"
+#include "core/controllers/selfhosted/twoHopSshWorker.h"
+
+using namespace amnezia;
+
+namespace {
+QString digest(const QByteArray &bytes)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+
+TwoHopOperation operation()
+{
+    TwoHopOperation op;
+    op.id = "a1223344-5566-7788-9900-aabbccddeeff";
+    op.topology.id = "11223344-5566-7788-9900-aabbccddeeff";
+    op.topology.entryServerId = "entry";
+    op.topology.exitServerId = "exit";
+    op.topology.entryProtocol = DockerContainer::WireGuard;
+    op.topology.exitProtocol = DockerContainer::OpenVpn;
+    op.step = TwoHopOperation::Step::PrepareEntry;
+    op.pending = true;
+    op.revision = 3;
+    return op;
+}
+
+QJsonObject gateway()
+{
+    return {{"pairId", operation().topology.id}, {"entryProtocol", "amnezia-wireguard"},
+            {"exitProtocol", "amnezia-openvpn"}, {"nativeProfile", "SYNTHETIC-PRIVATE-PAYLOAD"},
+            {"health", QJsonObject {{"key", "SYNTHETIC-ADMIN-KEY"}}}};
+}
+
+QJsonObject runtime()
+{
+    return {{"gatewayImage", "registry.test/gateway@sha256:" + QString(64, 'a')},
+            {"entryImage", "registry.test/entry@sha256:" + QString(64, 'b')},
+            {"entryProtocol", "amnezia-wireguard"}, {"entryPort", 51820}, {"entryTransport", "udp"}};
+}
+
+class Transport : public TwoHopSshTransport
+{
+public:
+    explicit Transport(const TwoHopEntryPlan &plan) : plan(plan) {}
+    const TwoHopEntryPlan &plan;
+    QStringList commands;
+    QMap<QString, QByteArray> uploads;
+    QString corrupt;
+    bool complete = false;
+    ErrorCode uploadError = ErrorCode::NoError;
+
+    ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) override
+    {
+        if (uploadError != ErrorCode::NoError)
+            return uploadError;
+        uploads.insert(path, payload);
+        return ErrorCode::NoError;
+    }
+
+    ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
+    {
+        commands.append(command);
+        QJsonObject receipt;
+        if (command.contains("mkdtemp")) {
+            receipt = {{"directory", "/tmp/amnezia-two-hop-fixture001"}, {"uid", 1000}};
+            if (corrupt == "path")
+                receipt.insert("directory", "/tmp/unsafe';echo injected");
+        } else if (command.contains("--manifest-base64")) {
+            const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
+            receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"bundleDigest", plan.bundleDigest()},
+                       {"workersDirectory", base + "/workers/" + plan.bundleDigest()},
+                       {"stateDirectory", base + "/state"}};
+            if (corrupt == "bundle")
+                receipt.insert("bundleDigest", QString(64, '0'));
+        } else if (command.contains("import_staged.py")) {
+            const QString kind = command.contains("--kind gateway") ? "gateway" : "request";
+            const auto bytes = uploads.value("/tmp/amnezia-two-hop-fixture001/" + kind + ".pending");
+            receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"kind", kind},
+                       {"sha256", digest(bytes)}, {"bytes", bytes.size()}};
+            if (corrupt == "import")
+                receipt.insert("sha256", QString(64, '0'));
+        } else if (command.contains("--cleanup-staging")) {
+            receipt = {{"version", 1}, {"directory", "/tmp/amnezia-two-hop-fixture001"}, {"cleaned", true}};
+        } else {
+            const auto request = plan.request();
+            receipt = {{"version", 1}, {"pairId", plan.pairId()},
+                       {"operationId", request.value("operationId")}, {"revision", request.value("revision")},
+                       {"step", "prepare-entry"}, {"requestDigest", plan.requestDigest()}, {"complete", complete}};
+            if (corrupt == "operation")
+                receipt.insert("operationId", "other");
+            if (corrupt == "revision")
+                receipt.insert("revision", "4");
+            if (corrupt == "digest")
+                receipt.insert("requestDigest", QString(64, '0'));
+        }
+        output = QJsonDocument(receipt).toJson(QJsonDocument::Compact);
+        return ErrorCode::NoError;
+    }
+};
+}
+
+class TwoHopSshWorkerTest : public QObject
+{
+    Q_OBJECT
+private slots:
+    void persistsPublicPendingBeforeEffectsAndRecoversAfterRestart()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        const auto op = operation();
+        const auto plan = TwoHopEntryPlan::create(op, gateway(), runtime());
+        QVERIFY(plan);
+        {
+            SecureQSettings settings("TwoHopWorkerTest", "pending", nullptr, false);
+            Transport transport(*plan);
+            transport.uploadError = ErrorCode::SshInternalError;
+            QVERIFY(TwoHopSshWorker::prepareEntryPersisted(op, *plan, settings, transport).error
+                    != ErrorCode::NoError);
+            QVERIFY(!transport.commands.isEmpty());
+            const auto stored = settings.value("Conf/twoHopPendingEntry/" + plan->pairId()).toByteArray();
+            QVERIFY(!stored.isEmpty());
+            QVERIFY(!stored.contains("SYNTHETIC"));
+            QVERIFY(!settings.backupAppConfig().contains("twoHopPendingEntry"));
+        }
+        SecureQSettings settings("TwoHopWorkerTest", "pending", nullptr, false);
+        TwoHopOperation recovered;
+        const auto resumed = TwoHopSshWorker::pendingEntry(plan->pairId(), settings, &recovered);
+        QVERIFY(resumed);
+        QCOMPARE(recovered.toJson(), op.toJson());
+        QCOMPARE(resumed->requestDigest(), plan->requestDigest());
+        Transport transport(*resumed);
+        QCOMPARE(TwoHopSshWorker::pollEntry(*resumed, transport).error, ErrorCode::NoError);
+        QVERIFY(transport.uploads.isEmpty());
+
+        auto changedGateway = gateway();
+        changedGateway.insert("nativeProfile", "DIFFERENT-PRIVATE-PAYLOAD");
+        const auto conflict = TwoHopEntryPlan::create(op, changedGateway, runtime());
+        QVERIFY(conflict);
+        Transport denied(*conflict);
+        QVERIFY(TwoHopSshWorker::prepareEntryPersisted(op, *conflict, settings, denied).error
+                != ErrorCode::NoError);
+        QVERIFY(denied.commands.isEmpty());
+        QVERIFY(denied.uploads.isEmpty());
+
+        settings.setValue("Conf/twoHopPendingEntry/" + plan->pairId(), QByteArray("corrupt"));
+        QVERIFY(!TwoHopSshWorker::pendingEntry(plan->pairId(), settings));
+        QVERIFY(TwoHopSshWorker::prepareEntryPersisted(op, *plan, settings, denied).error
+                != ErrorCode::NoError);
+        QVERIFY(denied.commands.isEmpty());
+    }
+
+    void buildsBoundPrivatePlan()
+    {
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        QCOMPARE(plan->request().value("workerBundle").toString(), plan->bundleDigest());
+        QVERIFY(!QJsonDocument(plan->request()).toJson().contains("SYNTHETIC"));
+        QCOMPARE(plan->request().value("revision").toString(), QString("3"));
+    }
+
+    void rejectsNonpendingWrongStepPairProtocolOrUnpinnedImage()
+    {
+        auto op = operation();
+        op.pending = false;
+        QVERIFY(!TwoHopEntryPlan::create(op, gateway(), runtime()));
+        op = operation();
+        op.step = TwoHopOperation::Step::Activate;
+        QVERIFY(!TwoHopEntryPlan::create(op, gateway(), runtime()));
+        auto config = gateway();
+        config.insert("pairId", "other");
+        QVERIFY(!TwoHopEntryPlan::create(operation(), config, runtime()));
+        config = gateway();
+        config.insert("signingKey", "must-remain-on-exit");
+        QVERIFY(!TwoHopEntryPlan::create(operation(), config, runtime()));
+        auto settings = runtime();
+        settings.insert("gatewayImage", "gateway:latest");
+        QVERIFY(!TwoHopEntryPlan::create(operation(), gateway(), settings));
+        settings = runtime();
+        settings.insert("entryTransport", "tcp");
+        QVERIFY(!TwoHopEntryPlan::create(operation(), gateway(), settings));
+    }
+
+    void sendsSecretsOnlyAsPrivateFilesAndDoesNotAcknowledgeOperation()
+    {
+        const auto op = operation();
+        const auto plan = TwoHopEntryPlan::create(op, gateway(), runtime());
+        QVERIFY(plan);
+        Transport transport(*plan);
+        const auto result = TwoHopSshWorker::prepareEntry(*plan, transport);
+        QCOMPARE(result.error, ErrorCode::NoError);
+        QVERIFY(!result.complete);
+        QCOMPARE(transport.uploads.size(), 10);
+        QVERIFY(transport.uploads.value("/tmp/amnezia-two-hop-fixture001/gateway.pending").contains("SYNTHETIC-ADMIN-KEY"));
+        for (const auto &command : transport.commands) {
+            QVERIFY(!command.contains("SYNTHETIC-PRIVATE-PAYLOAD"));
+            QVERIFY(!command.contains("SYNTHETIC-ADMIN-KEY"));
+        }
+        QVERIFY(op.pending);
+        QCOMPARE(op.step, TwoHopOperation::Step::PrepareEntry);
+    }
+
+    void validatesEveryRemoteReceiptAndStopsOnTransferFailure()
+    {
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        for (const auto &corrupt : {"path", "bundle", "import", "operation", "revision", "digest"}) {
+            Transport transport(*plan);
+            transport.complete = true;
+            transport.corrupt = corrupt;
+            const auto result = TwoHopSshWorker::prepareEntry(*plan, transport);
+            QVERIFY(result.error != ErrorCode::NoError);
+            QVERIFY(!result.complete);
+        }
+        Transport transport(*plan);
+        transport.uploadError = ErrorCode::PermissionsError;
+        QCOMPARE(TwoHopSshWorker::prepareEntry(*plan, transport).error, ErrorCode::PermissionsError);
+        QCOMPARE(transport.commands.size(), 1);
+    }
+
+    void pollsPersistedJobWithoutUploadingSecretsAgain()
+    {
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        Transport transport(*plan);
+        transport.complete = true;
+        const auto result = TwoHopSshWorker::pollEntry(*plan, transport);
+        QCOMPARE(result.error, ErrorCode::NoError);
+        QVERIFY(result.complete);
+        QVERIFY(transport.uploads.isEmpty());
+        QCOMPARE(transport.commands.size(), 1);
+    }
+
+    void resumesOldBundleAndRejectsChangedTopologyOrRevision()
+    {
+        const auto op = operation();
+        const auto fresh = TwoHopEntryPlan::create(op, gateway(), runtime());
+        QVERIFY(fresh);
+        auto persisted = fresh->request();
+        persisted.insert("workerBundle", QString(64, 'c'));
+        const auto resumed = TwoHopEntryPlan::resume(op, persisted);
+        QVERIFY(resumed);
+        Transport transport(*resumed);
+        transport.complete = true;
+        QCOMPARE(TwoHopSshWorker::pollEntry(*resumed, transport).error, ErrorCode::NoError);
+        QVERIFY(transport.commands[0].contains(QString(64, 'c')));
+        QVERIFY(transport.uploads.isEmpty());
+        QVERIFY(TwoHopSshWorker::prepareEntry(*resumed, transport).error != ErrorCode::NoError);
+        auto changed = op;
+        changed.topology.exitServerId = "another-exit";
+        QVERIFY(!TwoHopEntryPlan::resume(changed, persisted));
+        changed = op;
+        changed.revision++;
+        QVERIFY(!TwoHopEntryPlan::resume(changed, persisted));
+    }
+};
+
+QTEST_GUILESS_MAIN(TwoHopSshWorkerTest)
+#include "testTwoHopSshWorker.moc"

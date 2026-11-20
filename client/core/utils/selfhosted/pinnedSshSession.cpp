@@ -1,4 +1,6 @@
 #include "pinnedSshSession.h"
+#include "privateSftpUpload.h"
+#include "sshTransportDeadline.h"
 
 #include <QCryptographicHash>
 #include <QElapsedTimer>
@@ -138,6 +140,39 @@ QString PinnedSshSession::download(const QString &remoteFile, QIODevice &destina
     if (total != expectedBytes || hash.result() != expectedSha256) return "snapshot_digest_mismatch";
     return {};
 }
+SshCommandResult PinnedSshSession::executeBoundedPublic(const QString &command)
+{
+    if (!m_state->session || command.contains('\n') || command.contains('\r') || command.contains(QChar('\0')))
+        return {{}, -1, "invalid_worker_command"};
+    libssh::TransportDeadline deadline(m_state->session.get());
+    auto result = execute(command, 30000, 65536);
+    const bool expired = deadline.finish();
+    if (expired || !result.error.isEmpty()) {
+        libssh::shutdownTransport(m_state->session.get());
+        m_state->session.reset();
+        if (expired)
+            result.error = "command_timeout_unknown_result";
+    }
+    return result;
+}
+
+QString PinnedSshSession::uploadPrivate(const QString &remoteFile, const QByteArray &payload)
+{
+    if (!m_state->session)
+        return "not_connected";
+    const auto result = libssh::uploadPrivateSftpFile(m_state->session.get(), remoteFile, payload);
+    switch (result) {
+    case libssh::PrivateUploadResult::Success: return {};
+    case libssh::PrivateUploadResult::InvalidRequest: return "invalid_private_upload";
+    case libssh::PrivateUploadResult::UnsafePath: return "unsafe_private_upload_path";
+    case libssh::PrivateUploadResult::TransferFailed:
+        libssh::shutdownTransport(m_state->session.get());
+        m_state->session.reset();
+        return "private_upload_unknown_result";
+    }
+    return "private_upload_failed";
+}
+
 QString PinnedSshSession::upload(QIODevice &source, const QString &remoteFile, qint64 expectedBytes, const std::atomic_bool *cancel)
 {
     if (!m_state->session || !validSize(expectedBytes) || !source.isReadable()) return "invalid_transfer";

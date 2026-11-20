@@ -1,4 +1,7 @@
 #include "xrayProtocol.h"
+#include "core/models/selfhosted/twoHopConnectionCheck.h"
+#include "core/utils/tunnelHealthProbe.h"
+#include <QJsonArray>
 
 #include "core/models/protocols/xrayProtocolConfig.h"
 #include "core/protocols/protocolUtils.h"
@@ -71,6 +74,33 @@ ErrorCode XrayProtocol::start()
 
     qDebug() << "XrayProtocol::start()";
 
+    const auto health = m_rawConfig.value(amnezia::TwoHopHealthEndpoint::metadataKey);
+    if (!health.isUndefined()) {
+        const auto endpoint = health.isObject()
+            ? amnezia::TwoHopHealthEndpoint::fromJson(health.toObject()) : std::nullopt;
+        auto outbounds = m_xrayConfig.value("outbounds").toArray();
+        if (!endpoint || outbounds.size() != 1 || !outbounds.first().isObject())
+            return ErrorCode::TwoHopHealthConfigInvalid;
+        auto outbound = outbounds.first().toObject();
+        const auto protocol = outbound.value("protocol").toString();
+        if (protocol != QLatin1String("vless") && protocol != QLatin1String("shadowsocks"))
+            return ErrorCode::TwoHopHealthConfigInvalid;
+        const QString tag = outbound.value("tag").toString().isEmpty()
+            ? QStringLiteral("two-hop-health-vpn") : outbound.value("tag").toString();
+        outbound["tag"] = tag;
+        outbounds[0] = outbound;
+        m_xrayConfig["outbounds"] = outbounds;
+        auto routing = m_xrayConfig.value("routing").toObject();
+        auto rules = routing.value("rules").toArray();
+        rules.prepend(QJsonObject{
+            {"type", "field"}, {"network", "tcp"},
+            {"ip", QJsonArray{endpoint->address + QStringLiteral("/32")}},
+            {"port", QString::number(endpoint->port)}, {"outboundTag", tag}
+        });
+        routing["rules"] = rules;
+        m_xrayConfig["routing"] = routing;
+    }
+
     // Inject SOCKS5 auth into the inbound before starting xray.
     // Re-uses existing credentials if the config already has them (e.g. imported config).
     amnezia::serialization::inbounds::InboundCredentials creds;
@@ -103,6 +133,23 @@ ErrorCode XrayProtocol::start()
                 return startTun2Socks();
             },
             []() { return ErrorCode::AmneziaServiceConnectionFailed; });
+}
+
+void XrayProtocol::requestTunnelHealthProbe(quint64 generation, quint64 requestId,
+                                          const QHostAddress &address, quint16 port,
+                                          const QByteArray &request)
+{
+    if (m_stopped || m_xrayToken == 0) {
+        emit tunnelHealthProbeFinished(generation, requestId, {});
+        return;
+    }
+    const QNetworkProxy proxy(QNetworkProxy::Socks5Proxy, QStringLiteral("127.0.0.1"),
+                               static_cast<quint16>(m_socksPort), m_socksUser, m_socksPassword);
+    if (!amnezia::startSocksTunnelHealthProbe(this, proxy, address, port, request,
+            [this, generation, requestId](const QByteArray &response) {
+                emit tunnelHealthProbeFinished(generation, requestId, response);
+            }))
+        emit tunnelHealthProbeFinished(generation, requestId, {});
 }
 
 void XrayProtocol::stop()

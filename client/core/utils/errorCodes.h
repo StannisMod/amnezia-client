@@ -83,6 +83,9 @@ namespace amnezia
         VpnEndpointResolutionFailed = 704,
         VpnEndpointRecoveryFailed = 705,
         VpnEndpointCleanupFailed = 706,
+        TwoHopHealthConfigInvalid = 707,
+        TwoHopHealthCheckFailed = 708,
+        TwoHopHealthProbeUnsupported = 709,
 
         // 3rd party utils errors
         OpenSslFailed = 800,

@@ -101,6 +101,30 @@ ErrorCode WireguardProtocol::start()
     return startMzImpl();
 }
 
+bool WireguardProtocol::supportsTunnelHealthProbe() const
+{
+#if defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
+    return m_rawConfig.contains("sing_box_routing");
+#else
+    return false;
+#endif
+}
+
+void WireguardProtocol::requestTunnelHealthProbe(quint64 generation, quint64 requestId,
+    const QHostAddress &address, quint16 port, const QByteArray &request)
+{
+    if (!supportsTunnelHealthProbe() || !m_impl || m_stopped) {
+        emit tunnelHealthProbeFinished(generation, requestId, {});
+        return;
+    }
+    const auto proto = m_rawConfig.value(configKey::vpnProto).toString();
+    const auto expectedPeer = m_rawConfig.value(proto + "_config_data").toObject().value(configKey::serverPubKey).toString();
+    m_impl->requestTunnelHealthProbe(expectedPeer, address, port, request,
+        [this, generation, requestId](const QByteArray &packet) {
+            emit tunnelHealthProbeFinished(generation, requestId, packet);
+        });
+}
+
 void WireguardProtocol::setupEndpointSession()
 {
     using Session = amnezia::VpnEndpointSession;
