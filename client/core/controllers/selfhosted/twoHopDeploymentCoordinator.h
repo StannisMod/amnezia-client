@@ -4,11 +4,18 @@
 #include "twoHopDeploymentJournal.h"
 #include "twoHopSshWorker.h"
 #include <functional>
+#include "core/models/selfhosted/twoHopConnectionCheck.h"
+
+class ImportController;
 
 namespace amnezia {
 class TwoHopDeploymentCoordinator
 {
 public:
+    static std::optional<TwoHopHealthEndpoint> preparedExitHealth(
+        const TwoHopDeploymentJournal &journal, SecureQSettings &settings);
+    static TwoHopWorkerResult activateAndImportDevice(TwoHopDeploymentJournal &journal,
+        SecureQSettings &settings, TwoHopSshTransport &entry, ImportController &importer);
     // Sink must durably/idempotently save private profile data, without logging.
     // Completion is installation bookkeeping, never VPN Connected authority.
     static TwoHopWorkerResult activateAndSaveDevice(TwoHopDeploymentJournal &journal,

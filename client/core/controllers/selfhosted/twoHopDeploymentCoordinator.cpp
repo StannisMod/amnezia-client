@@ -3,8 +3,46 @@
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include "secureQSettings.h"
+#include "importController.h"
 
 namespace amnezia {
+std::optional<TwoHopHealthEndpoint> TwoHopDeploymentCoordinator::preparedExitHealth(
+    const TwoHopDeploymentJournal &journal, SecureQSettings &settings)
+{
+    const auto current = journal.operation();
+    TwoHopOperation materialOperation, serviceOperation;
+    const auto material = TwoHopSshWorker::pendingExitMaterial(current.topology.id, settings, &materialOperation);
+    const auto service = TwoHopSshWorker::pendingExitService(current.topology.id, settings, &serviceOperation);
+    const auto receipts = QJsonDocument::fromJson(settings.value(
+        "Conf/twoHopExitPreparation/" + current.topology.id).toByteArray()).object();
+    if (!material || !service || materialOperation.id != current.id
+        || materialOperation.topology.toJson() != current.topology.toJson()
+        || materialOperation.toJson() != serviceOperation.toJson() || receipts.size() != 5
+        || receipts.value("operation").toObject() != materialOperation.toJson())
+        return std::nullopt;
+    const auto runtime = service->request().value("runtime").toObject();
+    const auto health = runtime.value("health").toObject();
+    const auto checked = TwoHopExitServicePlan::create(materialOperation, *material,
+        receipts.value("material").toObject(), receipts.value("identity").toObject(), health);
+    if (!checked || checked->request() != service->request())
+        return std::nullopt;
+    TwoHopHealthEndpoint endpoint {current.topology.id, health.value("address").toString(),
+        health.value("clientPort").toInt(), QByteArray::fromBase64(runtime.value("publicKey").toString().toLatin1())};
+    return endpoint.isValid() ? std::optional<TwoHopHealthEndpoint>(endpoint) : std::nullopt;
+}
+
+TwoHopWorkerResult TwoHopDeploymentCoordinator::activateAndImportDevice(TwoHopDeploymentJournal &journal,
+    SecureQSettings &settings, TwoHopSshTransport &entry, ImportController &importer)
+{
+    const auto health = preparedExitHealth(journal, settings);
+    if (!health)
+        return {ErrorCode::SshInternalError, false, {}};
+    const auto topology = journal.operation().topology;
+    return activateAndSaveDevice(journal, settings, entry, [&](const QByteArray &snapshot) {
+        return importer.saveTwoHopDevice(snapshot, topology, *health);
+    });
+}
+
 TwoHopWorkerResult TwoHopDeploymentCoordinator::activateAndSaveDevice(TwoHopDeploymentJournal &journal,
     SecureQSettings &settings, TwoHopSshTransport &entry,
     const std::function<ErrorCode(const QByteArray &)> &savePrivate)

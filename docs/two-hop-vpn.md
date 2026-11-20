@@ -13,6 +13,11 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Core activation/import wiring (full Linux build/35 CTest passed): derives selected exit
+  public pin from mutually bound saved identity/material/service preparation,
+  then uses current activation/private export and native composition with the
+  durable repository sink. Manual installer UI remains unwired.
+
 - Durable device repository sink (full Linux build/35 CTest passed): composes the pinned
   native profile, saves through ordinary server storage with explicit sync before
   success/notification, permits exact retries and refuses conflicting existing
