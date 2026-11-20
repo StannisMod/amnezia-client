@@ -1,14 +1,24 @@
 """Pair-owned exit protocol data; returned values are PRIVATE, never receipts.
 
-This renderer neither publishes data nor starts listeners. A durable host job
-must retain its output before acknowledging generation or transferring a client.
-Only WireGuard-family material is implemented here so far.
+The initializer privately publishes data with a replay journal; it starts no
+listeners. A durable host job must independently validate the supplied binding
+before using this primitive or transferring a client. Only WireGuard-family
+material is implemented here so far.
 """
 import ipaddress
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
 import subprocess
+import tempfile
 
 from client_config import AWG_FIELDS, WG_PROTOCOLS, address, key, wireguard
-from gateway_runtime import private_v4, require
+from gateway_runtime import object_pairs, private_v4, require
+from import_staged import check_directory
 
 
 def command(arguments, data=None):
@@ -19,7 +29,7 @@ def command(arguments, data=None):
     return result.stdout
 
 
-def create_wireguard(spec, run=command):
+def validate_wireguard(spec):
     require(isinstance(spec, dict) and set(spec) == {
         "protocol", "endpoint", "port", "network", "mtu", "awg"
     }, "invalid_exit_wireguard_spec")
@@ -45,6 +55,12 @@ def create_wireguard(spec, run=command):
                 and all(32 <= ord(c) < 127 for c in value)
                 and "$" not in value and "#" not in value,
                 "invalid_exit_awg_value")
+    require(len(canonical(spec)) <= 16384, "oversized_exit_wireguard_spec")
+    return protocol, endpoint, network, parameters
+
+
+def create_wireguard(spec, run=command):
+    protocol, endpoint, network, parameters = validate_wireguard(spec)
     tool = "wg" if protocol == "amnezia-wireguard" else "awg"
 
     def generate(option, data=None):
@@ -69,3 +85,112 @@ def create_wireguard(spec, run=command):
     wireguard(protocol, native, endpoint, spec["mtu"])
     return {"serverConfig": server, "nativeProfile": native,
             "serverAddress": f"{server_address}/{network.prefixlen}", "mtu": spec["mtu"]}
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def private_record(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, "rb") as source:
+        before = os.fstat(source.fileno())
+        require(stat.S_ISREG(before.st_mode) and before.st_uid == os.geteuid()
+                and before.st_nlink == 1 and before.st_mode & 0o7777 == 0o600
+                and before.st_size <= 131072, "unsafe_exit_material_record")
+        raw = source.read(131073)
+        after = os.fstat(source.fileno())
+    fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns", "st_nlink")
+    require(len(raw) == before.st_size and all(getattr(before, name) == getattr(after, name)
+                                             for name in fields), "exit_material_changed_during_read")
+    value = json.loads(raw, object_pairs_hook=object_pairs)
+    require(isinstance(value, dict), "invalid_exit_material_record")
+    return value
+
+
+def publish_record(path, value):
+    # Unique exclusive staging avoids truncating a pre-existing pending inode.
+    fd, temporary = tempfile.mkstemp(prefix=".exit-material-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as output:
+            output.write(canonical(value))
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def initialize_wireguard(directory, spec, binding, run=command):
+    """Persist private material, returning only its public digest acknowledgement.
+
+    The host job must supply a digest binding image/source/bundle/topology and
+    operation, and must validate that binding independently. This is not an
+    authorization boundary, listener startup, health or profile-issuance API.
+    """
+    validate_wireguard(spec)
+    require(isinstance(binding, str) and re.fullmatch(r"[0-9a-f]{64}", binding),
+            "invalid_exit_material_binding")
+    directory = Path(directory)
+    check_directory(directory, os.geteuid())
+    fd = os.open(directory / "material.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+                 | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                and info.st_nlink == 1 and info.st_mode & 0o7777 == 0o600,
+                "unsafe_exit_material_lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        journal_path, material_path = directory / "material-job.json", directory / "material.json"
+        try:
+            journal = private_record(journal_path)
+        except FileNotFoundError:
+            # An orphan material without its journal must never be adopted.
+            require(not os.path.lexists(material_path), "exit_material_without_journal")
+            journal = {"version": 1, "binding": binding, "spec": spec,
+                       "complete": False, "materialDigest": None}
+            publish_record(journal_path, journal)
+        require(set(journal) == {"version", "binding", "spec", "complete", "materialDigest"}
+                and type(journal["version"]) is int and journal["version"] == 1
+                and journal["binding"] == binding and journal["spec"] == spec
+                and type(journal["complete"]) is bool, "exit_material_job_conflict")
+        require((journal["complete"] and isinstance(journal["materialDigest"], str)
+                 and re.fullmatch(r"[0-9a-f]{64}", journal["materialDigest"]))
+                or (not journal["complete"] and journal["materialDigest"] is None),
+                "invalid_exit_material_journal")
+        try:
+            record = private_record(material_path)
+        except FileNotFoundError:
+            require(not journal["complete"], "completed_exit_material_missing")
+            record = {"version": 1, "binding": binding, "spec": spec,
+                      "material": create_wireguard(spec, run)}
+            record["materialDigest"] = hashlib.sha256(canonical(record["material"])).hexdigest()
+            publish_record(material_path, record)
+        require(set(record) == {"version", "binding", "spec", "material", "materialDigest"}
+                and type(record["version"]) is int and record["version"] == 1
+                and record["binding"] == binding and record["spec"] == spec
+                and isinstance(record["material"], dict), "exit_material_record_conflict")
+        material = record["material"]
+        require(record["materialDigest"] == hashlib.sha256(canonical(material)).hexdigest(),
+                "exit_material_payload_changed")
+        require(set(material) == {"serverConfig", "nativeProfile", "serverAddress", "mtu"}
+                and material["mtu"] == spec["mtu"]
+                and all(isinstance(material[field], str)
+                        for field in ("serverConfig", "nativeProfile", "serverAddress")),
+                "invalid_exit_wireguard_material")
+        wireguard(spec["protocol"], material["nativeProfile"], spec["endpoint"], spec["mtu"])
+        digest = hashlib.sha256(canonical(record)).hexdigest()
+        if journal["complete"]:
+            require(journal["materialDigest"] == digest, "completed_exit_material_changed")
+        else:
+            journal.update(complete=True, materialDigest=digest)
+            publish_record(journal_path, journal)
+        return {"version": 1, "binding": binding, "complete": True, "materialDigest": digest}
+    finally:
+        os.close(fd)

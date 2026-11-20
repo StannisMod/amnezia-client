@@ -22,8 +22,18 @@ change its existing installation eligibility.
   All five real WireGuard-ingress regressions also passed, with authenticated
   first-leg handshakes. The full Linux app/service build with the updated embedded
   source archive and all 35 CTest suites passed.
-  It does not persist/issue profiles, transfer secrets or start a listener;
-  durable data jobs and OpenVPN/proxy generation are not implemented.
+  A follow-up initializer adds pending-before-crypto
+  journaling, unique 0600/fsynced atomic publication, digest-checked replay and
+  refusal to regenerate missing completed material. Python discovery passed
+  91 tests, including failed-generation retry and hardlink/symlink rejection.
+  Its opaque binding must still be validated by a future host data job;
+  it is not an authorization boundary. Host data jobs, service-client transfer,
+  listener startup and OpenVPN/proxy generation are not implemented.
+  The rebuilt production image passed all five synthetic-ingress exit suites;
+  WG/AWG2 use the private persisted material with stable replay. All five
+  real-WireGuard-ingress regressions passed too. After the final size-bound
+  check, runtime rebuild/five exit suites and the full Linux app/service build
+  with all 35 CTest suites passed.
 
 - Runtime acceptance now has an optional real WireGuard device-to-entry leg
   (`scripts/local-tests/two-hop-real-entry.sh`) instead of synthetic ingress.

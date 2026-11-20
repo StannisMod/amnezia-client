@@ -25,7 +25,7 @@ HELPERS = Path(os.environ.get("AMNEZIA_TWO_HOP_HELPER_DIR", "/artifacts"))
 sys.path.insert(0, str(SCRIPTS))
 from gateway_runtime import private_json, save_private
 from exit_proxy_config import render as render_exit_proxy
-from exit_protocol_data import create_wireguard
+from exit_protocol_data import canonical, initialize_wireguard, private_record
 
 PAIR = "11223344-5566-7788-9900-aabbccddeeff"
 PARAMETERS = "Jc = 2\nJmin = 40\nJmax = 80\nS1 = 16\nS2 = 24\nH1 = 1001\nH2 = 1002\nH3 = 1003\nH4 = 1004\n"
@@ -233,12 +233,16 @@ def setup_peer(protocol, directory, ns, spawn):
     tool = "awg" if protocol == "amnezia-awg2" else "wg"
     binary = "amneziawg-go" if protocol == "amnezia-awg2" else "wireguard-go"
     peer_name = "exitawg" if protocol == "amnezia-awg2" else "exitwg"
-    material = create_wireguard({
+    protocol_spec = {
         "protocol": protocol, "endpoint": "192.0.2.100", "port": 51820,
         "network": "10.200.0.0/24", "mtu": 1420,
         "awg": dict(line.split(" = ", 1) for line in PARAMETERS.splitlines())
             if protocol == "amnezia-awg2" else {},
-    })
+    }
+    binding = hashlib.sha256(canonical({"pairId": PAIR, "spec": protocol_spec})).hexdigest()
+    initialized = initialize_wireguard(directory, protocol_spec, binding)
+    assert initialize_wireguard(directory, protocol_spec, binding) == initialized
+    material = private_record(directory / "material.json")["material"]
     daemon = spawn("exit", [binary, "-f", peer_name])
     wait_for(lambda: daemon.poll() is None
              and ns("exit", "ip", "link", "show", "dev", peer_name, check=False).returncode == 0,

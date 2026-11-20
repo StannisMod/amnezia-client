@@ -1,8 +1,12 @@
 import base64
 import copy
+import json
+import os
+from pathlib import Path
+import tempfile
 import unittest
 
-from exit_protocol_data import create_wireguard
+from exit_protocol_data import create_wireguard, initialize_wireguard, private_record, publish_record
 
 
 def spec(protocol="amnezia-wireguard"):
@@ -61,11 +65,102 @@ class ExitProtocolDataTest(unittest.TestCase):
             value["awg"] = {"Jc": bad}
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 create_wireguard(value, lambda *args: self.fail("generated before validation"))
+        value = spec("amnezia-awg2")
+        value["awg"] = {name: "1" * 4096 for name in ("I1", "I2", "I3", "I4", "I5")}
+        with self.assertRaises(ValueError):
+            create_wireguard(value, lambda *args: self.fail("generated oversized material"))
 
     def test_bad_generated_key_rejected(self):
         value = copy.deepcopy(spec())
         with self.assertRaises(ValueError):
             create_wireguard(value, lambda *args: b"not-a-key\n")
+
+    def initialize(self, directory):
+        calls = []
+
+        def run(arguments, data=None):
+            journal = private_record(directory / "material-job.json")
+            self.assertFalse(journal["complete"])
+            calls.append(arguments)
+            return base64.b64encode(bytes([len(calls)]) * 32) + b"\n"
+
+        return initialize_wireguard(directory, spec(), "a" * 64, run)
+
+    def test_persisted_before_crypto_stable_replay_and_public_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            receipt = self.initialize(directory)
+            record = private_record(directory / "material.json")
+            for path in directory.iterdir():
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(set(receipt), {"version", "binding", "complete", "materialDigest"})
+            self.assertNotIn("PrivateKey", json.dumps(receipt))
+            replay = initialize_wireguard(directory, spec(), "a" * 64,
+                lambda *args: self.fail("regenerated completed keys"))
+            self.assertEqual(receipt, replay)
+            self.assertEqual(record, private_record(directory / "material.json"))
+            # Simulate loss after private publication but before complete ack.
+            journal = private_record(directory / "material-job.json")
+            journal.update(complete=False, materialDigest=None)
+            publish_record(directory / "material-job.json", journal)
+            self.assertEqual(receipt, initialize_wireguard(directory, spec(), "a" * 64,
+                lambda *args: self.fail("regenerated pending published keys")))
+
+    def test_completed_key_loss_conflict_and_corruption_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            self.initialize(directory)
+            for changed in ("b" * 64,):
+                with self.assertRaises(ValueError):
+                    initialize_wireguard(directory, spec(), changed)
+            changed = spec()
+            changed["port"] += 1
+            with self.assertRaises(ValueError):
+                initialize_wireguard(directory, changed, "a" * 64)
+            material = private_record(directory / "material.json")
+            material["material"]["serverConfig"] += "# changed\n"
+            publish_record(directory / "material.json", material)
+            with self.assertRaises(ValueError):
+                initialize_wireguard(directory, spec(), "a" * 64)
+            (directory / "material.json").unlink()
+            with self.assertRaises(ValueError):
+                initialize_wireguard(directory, spec(), "a" * 64,
+                    lambda *args: self.fail("regenerated lost completed keys"))
+
+    def test_unsafe_material_file_and_orphan_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            self.initialize(directory)
+            (directory / "material.json").chmod(0o644)
+            with self.assertRaises(ValueError):
+                initialize_wireguard(directory, spec(), "a" * 64)
+            (directory / "material.json").chmod(0o600)
+            (directory / "material-job.json").unlink()
+            with self.assertRaises(ValueError):
+                initialize_wireguard(directory, spec(), "a" * 64)
+
+    def test_generation_failure_remains_pending_and_can_retry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            with self.assertRaises(ValueError):
+                initialize_wireguard(directory, spec(), "a" * 64, lambda *args: b"invalid")
+            self.assertFalse(private_record(directory / "material-job.json")["complete"])
+            self.assertFalse((directory / "material.json").exists())
+            self.assertTrue(self.initialize(directory)["complete"])
+
+    def test_hardlinked_and_symlinked_records_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            self.initialize(directory)
+            path = directory / "material.json"
+            alias = directory / "alias"
+            os.link(path, alias)
+            with self.assertRaises(ValueError):
+                initialize_wireguard(directory, spec(), "a" * 64)
+            path.unlink()
+            path.symlink_to(alias)
+            with self.assertRaises(OSError):
+                initialize_wireguard(directory, spec(), "a" * 64)
 
 
 if __name__ == "__main__":
