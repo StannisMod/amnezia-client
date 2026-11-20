@@ -13,6 +13,14 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- App entry material/service integration (full Linux build/35 CTest passed):
+  `TwoHopEntryMaterialPlan` binds the completed entry image and public protocol
+  spec, persists pending before SSH and recovers the exact request. Pending entry
+  material is excluded from backups. `installEntryServicePersisted` reuses private
+  gateway staging and installs the persistent closed entry service without
+  requiring a pre-created volume or manual host effects. Polling uses shared
+  strict process-only receipt parsing. Installer controller/UI wiring is pending.
+
 - Persistent entry supervision/activation (closed-service systemd acceptance passed):
   `host_service.py --entry` reuses owned unit installation and durable running/
   stopped state. Closed preparation is the default; a separate exact-bound

@@ -448,19 +448,12 @@ std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::create(
     return resume(operation, request);
 }
 
-std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::resume(
-    const TwoHopOperation &operation, const QJsonObject &request)
+static bool validPublicMaterialSpec(const QJsonObject &spec, const QString &expectedProtocol)
 {
-    auto identityRequest = request;
-    identityRequest.remove("protocolSpec");
-    if (request.size() != 10 || !TwoHopExitIdentityPlan::resume(operation, identityRequest)
-        || !request.value("protocolSpec").isObject())
-        return std::nullopt;
-    const auto spec = request.value("protocolSpec").toObject();
     const auto protocol = spec.value("protocol").toString();
     static const QRegularExpression ipv4(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\z"));
     static const QRegularExpression subnet(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}\\z"));
-    if (spec.size() != 6 || protocol != operation.topology.toJson().value("exitProtocol").toString()
+    if (spec.size() != 6 || protocol != expectedProtocol
         || (protocol != "amnezia-wireguard" && protocol != "amnezia-awg2")
         || !ipv4.match(spec.value("endpoint").toString()).hasMatch()
         || !subnet.match(spec.value("network").toString()).hasMatch()
@@ -470,10 +463,10 @@ std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::resume(
         || spec.value("mtu").toInt() < 576 || spec.value("mtu").toInt() > 1420
         || !spec.value("awg").isObject()
         || QJsonDocument(spec).toJson(QJsonDocument::Compact).size() > 16384)
-        return std::nullopt;
+        return false;
     const auto awg = spec.value("awg").toObject();
     if (protocol == "amnezia-wireguard" && !awg.isEmpty())
-        return std::nullopt;
+        return false;
     // Only public protocol obfuscation options may enter logged argv. Full
     // address/network/native-option semantics are also enforced on the exit.
     static const QStringList fields {
@@ -487,8 +480,21 @@ std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::resume(
         const auto text = field.value().toString();
         if (!fields.contains(field.key()) || !field.value().isString()
             || !publicValue.match(text).hasMatch() || text.contains('$') || text.contains('#'))
-            return std::nullopt;
+            return false;
     }
+    return true;
+}
+
+std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::resume(
+    const TwoHopOperation &operation, const QJsonObject &request)
+{
+    auto identityRequest = request;
+    identityRequest.remove("protocolSpec");
+    if (request.size() != 10 || !TwoHopExitIdentityPlan::resume(operation, identityRequest)
+        || !request.value("protocolSpec").isObject()
+        || !validPublicMaterialSpec(request.value("protocolSpec").toObject(),
+            operation.topology.toJson().value("exitProtocol").toString()))
+        return std::nullopt;
     TwoHopExitMaterialPlan plan;
     plan.m_request = request;
     plan.m_requestBytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
@@ -498,6 +504,88 @@ std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::resume(
 QString TwoHopExitMaterialPlan::requestDigest() const
 {
     return hash(m_requestBytes);
+}
+
+std::optional<TwoHopEntryMaterialPlan> TwoHopEntryMaterialPlan::create(
+    const TwoHopOperation &operation, const QJsonObject &completedImageReceipt, const QJsonObject &protocolSpec)
+{
+    auto request = completedImageReceipt;
+    for (const auto &field : {"requestDigest", "complete", "failed", "imageId"})
+        request.remove(field);
+    const auto image = TwoHopImagePlan::resume(operation, request);
+    if (!image || image->role() != "entry")
+        return std::nullopt;
+    const auto checked = imageReceipt(*image, QJsonDocument(completedImageReceipt).toJson(QJsonDocument::Compact));
+    if (checked.error != ErrorCode::NoError || !checked.complete)
+        return std::nullopt;
+    request.insert("imageId", completedImageReceipt.value("imageId"));
+    request.insert("protocolSpec", protocolSpec);
+    return resume(operation, request);
+}
+
+std::optional<TwoHopEntryMaterialPlan> TwoHopEntryMaterialPlan::resume(
+    const TwoHopOperation &operation, const QJsonObject &request)
+{
+    auto imageRequest = request;
+    imageRequest.remove("protocolSpec");
+    imageRequest.remove("imageId");
+    const auto image = TwoHopImagePlan::resume(operation, imageRequest);
+    static const QRegularExpression imageId(QStringLiteral("\\Asha256:[0-9a-f]{64}\\z"));
+    if (request.size() != 10 || !image || image->role() != "entry"
+        || !imageId.match(request.value("imageId").toString()).hasMatch()
+        || !request.value("protocolSpec").isObject()
+        || !validPublicMaterialSpec(request.value("protocolSpec").toObject(),
+            operation.topology.toJson().value("entryProtocol").toString()))
+        return std::nullopt;
+    TwoHopEntryMaterialPlan plan;
+    plan.m_request = request;
+    return plan;
+}
+
+QString TwoHopEntryMaterialPlan::requestDigest() const
+{
+    return hash(QJsonDocument(m_request).toJson(QJsonDocument::Compact));
+}
+
+TwoHopWorkerResult TwoHopSshWorker::initializeEntryMaterialPersisted(const TwoHopOperation &operation,
+    const TwoHopEntryMaterialPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    if (!TwoHopEntryMaterialPlan::resume(operation, plan.request())
+        || !persistPending(settings, "Conf/twoHopPendingEntryMaterial/" + plan.pairId(), operation, plan.request()))
+        return failed();
+    const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
+    QByteArray output;
+    const auto error = transport.runPublicCommand(
+        "sudo -n python3 -B -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/entry_material_job.py")
+        + " --state-dir " + quote(base + "/state") + " --request-base64 " + quote(QString::fromLatin1(
+            QJsonDocument(plan.request()).toJson(QJsonDocument::Compact).toBase64())), output);
+    if (error != ErrorCode::NoError)
+        return failed(error);
+    const auto receipt = object(output);
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    if (receipt.size() != 13 || !receipt.value("complete").isBool() || !receipt.value("complete").toBool()
+        || receipt.value("requestDigest").toString() != plan.requestDigest()
+        || !digest.match(receipt.value("materialDigest").toString()).hasMatch())
+        return failed();
+    const auto request = plan.request();
+    for (auto field = request.begin(); field != request.end(); ++field) {
+        if (receipt.value(field.key()) != field.value())
+            return failed();
+    }
+    return {ErrorCode::NoError, true, receipt};
+}
+
+std::optional<TwoHopEntryMaterialPlan> TwoHopSshWorker::pendingEntryMaterial(const QString &pairId,
+    SecureQSettings &settings, TwoHopOperation *operation)
+{
+    TwoHopOperation op;
+    const auto request = pendingRequest(settings, "Conf/twoHopPendingEntryMaterial/" + pairId, pairId, op);
+    if (!request)
+        return std::nullopt;
+    auto plan = TwoHopEntryMaterialPlan::resume(op, *request);
+    if (plan && operation)
+        *operation = op;
+    return plan;
 }
 
 static TwoHopWorkerResult materialReceipt(const TwoHopExitMaterialPlan &plan, const QJsonObject &receipt)
@@ -617,13 +705,15 @@ QString TwoHopExitServicePlan::requestDigest() const
     return hash(QJsonDocument(m_request).toJson(QJsonDocument::Compact));
 }
 
-static TwoHopWorkerResult exitServiceCommand(const TwoHopExitServicePlan &plan,
-    TwoHopSshTransport &transport, bool install)
+template<typename Plan>
+static TwoHopWorkerResult serviceCommand(const Plan &plan,
+    TwoHopSshTransport &transport, bool install, bool entry = false)
 {
     const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
     QByteArray output;
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -B -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/host_service.py")
+        + (entry ? " --entry" : "")
         + " --state-dir " + quote(base + "/state")
         + " --request-base64 " + quote(QString::fromLatin1(
             QJsonDocument(plan.request()).toJson(QJsonDocument::Compact).toBase64()))
@@ -646,18 +736,35 @@ static TwoHopWorkerResult exitServiceCommand(const TwoHopExitServicePlan &plan,
     return {ErrorCode::NoError, receipt.value("complete").toBool(), receipt};
 }
 
+TwoHopWorkerResult TwoHopSshWorker::installEntryServicePersisted(const TwoHopOperation &operation,
+    const TwoHopEntryPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    // Reuse reviewed private staging; pending operation/request is durable
+    // before either staging or unit installation. Preparation need not yet be
+    // complete: the installed supervisor owns ongoing closed reconciliation.
+    const auto staged = prepareEntryPersisted(operation, plan, settings, transport);
+    if (staged.error != ErrorCode::NoError)
+        return staged;
+    return serviceCommand(plan, transport, true, true);
+}
+
+TwoHopWorkerResult TwoHopSshWorker::pollEntryService(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
+{
+    return serviceCommand(plan, transport, false, true);
+}
+
 TwoHopWorkerResult TwoHopSshWorker::prepareExitServicePersisted(const TwoHopOperation &operation,
     const TwoHopExitServicePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
 {
     if (!TwoHopExitServicePlan::resume(operation, plan.request())
         || !persistPending(settings, "Conf/twoHopPendingExitService/" + plan.pairId(), operation, plan.request()))
         return failed();
-    return exitServiceCommand(plan, transport, true);
+    return serviceCommand(plan, transport, true);
 }
 
 TwoHopWorkerResult TwoHopSshWorker::pollExitService(const TwoHopExitServicePlan &plan, TwoHopSshTransport &transport)
 {
-    return exitServiceCommand(plan, transport, false);
+    return serviceCommand(plan, transport, false);
 }
 
 std::optional<TwoHopExitServicePlan> TwoHopSshWorker::pendingExitService(const QString &pairId,

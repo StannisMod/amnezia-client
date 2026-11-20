@@ -152,9 +152,30 @@ private:
     QJsonObject m_request;
 };
 
+class TwoHopEntryMaterialPlan
+{
+public:
+    static std::optional<TwoHopEntryMaterialPlan> create(const TwoHopOperation &operation,
+        const QJsonObject &completedImageReceipt, const QJsonObject &protocolSpec);
+    static std::optional<TwoHopEntryMaterialPlan> resume(const TwoHopOperation &operation, const QJsonObject &request);
+    QJsonObject request() const { return m_request; }
+    QString requestDigest() const;
+    QString pairId() const { return m_request.value("pairId").toString(); }
+    QString bundleDigest() const { return m_request.value("workerBundle").toString(); }
+private:
+    QJsonObject m_request;
+};
+
 class TwoHopSshWorker
 {
 public:
+    static TwoHopWorkerResult initializeEntryMaterialPersisted(const TwoHopOperation &operation,
+        const TwoHopEntryMaterialPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static std::optional<TwoHopEntryMaterialPlan> pendingEntryMaterial(const QString &pairId,
+        SecureQSettings &settings, TwoHopOperation *operation = nullptr);
+    static TwoHopWorkerResult installEntryServicePersisted(const TwoHopOperation &operation,
+        const TwoHopEntryPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static TwoHopWorkerResult pollEntryService(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
     static TwoHopWorkerResult prepareExitServicePersisted(const TwoHopOperation &operation,
         const TwoHopExitServicePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static std::optional<TwoHopExitServicePlan> pendingExitService(const QString &pairId,

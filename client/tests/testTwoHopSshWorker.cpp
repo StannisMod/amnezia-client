@@ -132,7 +132,7 @@ public:
             receipt.insert("processesRunning", false);
             if (corrupt == "readiness")
                 receipt.insert("ready", true);
-        } else if (command.contains("/exit_material_job.py")) {
+        } else if (command.contains("/exit_material_job.py") || command.contains("/entry_material_job.py")) {
             receipt = plan.request();
             receipt.insert("requestDigest", plan.requestDigest());
             receipt.insert("complete", true);
@@ -176,6 +176,63 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void persistsEntryMaterialAndInstallsServiceWithoutManualStaging()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        SecureQSettings settings("TwoHopWorkerTest", "entry-material-service", nullptr, false);
+        const auto op = operation();
+        const auto image = TwoHopImagePlan::create(op);
+        QVERIFY(image);
+        Transport imageTransport(*image);
+        imageTransport.complete = true;
+        const auto built = TwoHopSshWorker::pollImage(*image, imageTransport);
+        QCOMPARE(built.error, ErrorCode::NoError);
+        const QJsonObject spec {{"protocol", "amnezia-wireguard"}, {"endpoint", "192.0.2.2"},
+            {"port", 51820}, {"network", "10.201.0.0/24"}, {"mtu", 1380}, {"awg", QJsonObject {}}};
+        const auto material = TwoHopEntryMaterialPlan::create(op, built.receipt, spec);
+        QVERIFY(material);
+        Transport materialTransport(*material);
+        materialTransport.onCommand = [&] {
+            const auto stored = QJsonDocument::fromJson(settings.value(
+                "Conf/twoHopPendingEntryMaterial/" + material->pairId()).toByteArray()).object();
+            QCOMPARE(stored.value("request").toObject(), material->request());
+        };
+        const auto initialized = TwoHopSshWorker::initializeEntryMaterialPersisted(op, *material, settings, materialTransport);
+        QCOMPARE(initialized.error, ErrorCode::NoError);
+        QVERIFY(initialized.complete);
+        QVERIFY(materialTransport.uploads.isEmpty());
+        QVERIFY(!settings.backupAppConfig().contains("twoHopPendingEntryMaterial"));
+        const auto restored = TwoHopSshWorker::pendingEntryMaterial(material->pairId(), settings);
+        QVERIFY(restored);
+        QCOMPARE(restored->request(), material->request());
+        materialTransport.corrupt = "material";
+        QVERIFY(TwoHopSshWorker::initializeEntryMaterialPersisted(op, *restored, settings, materialTransport).error
+            != ErrorCode::NoError);
+        auto badSpec = spec;
+        badSpec.insert("awg", QJsonObject {{"HeaderProtectionKey", "private"}});
+        QVERIFY(!TwoHopEntryMaterialPlan::create(op, built.receipt, badSpec));
+        auto exit = op;
+        exit.step = TwoHopOperation::Step::PrepareExit;
+        QVERIFY(!TwoHopEntryMaterialPlan::resume(exit, material->request()));
+        const auto entry = TwoHopEntryPlan::create(op, gateway(), runtime());
+        QVERIFY(entry);
+        Transport entryTransport(*entry);
+        const auto installed = TwoHopSshWorker::installEntryServicePersisted(op, *entry, settings, entryTransport);
+        QCOMPARE(installed.error, ErrorCode::NoError);
+        QVERIFY(!installed.complete);
+        QVERIFY(entryTransport.commands.last().contains("/host_service.py"));
+        QVERIFY(entryTransport.commands.last().contains("--entry"));
+        QVERIFY(entryTransport.commands.last().contains("--install"));
+        const auto recovered = TwoHopSshWorker::pendingEntry(entry->pairId(), settings);
+        QVERIFY(recovered);
+        Transport pollTransport(*recovered);
+        QCOMPARE(TwoHopSshWorker::pollEntryService(*recovered, pollTransport).error, ErrorCode::NoError);
+        QVERIFY(pollTransport.uploads.isEmpty());
+        QVERIFY(!op.canIssueProfiles());
+    }
+
     void persistsExitMaterialBeforeEffectsAndRestoresBoundRequest()
     {
         QTemporaryDir directory;
