@@ -13,6 +13,11 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Persistent public installation inputs (full Linux build/35 CTest passed): exact schemas
+  exclude secret fields and bind protocol/port/network selections to operation
+  and topology. Production dispatcher refuses missing/changed persisted inputs.
+  Records are excluded from backup; manual UI/driver remains pending.
+
 - Preflight/production dispatcher (full Linux build/35 CTest passed): read-only checks for
   root Linux amd64/systemd/TUN/cgroup2/network tools/Docker+buildx on both reviewed
   sessions and rejects identical machine-id hashes. One-phase dispatcher links

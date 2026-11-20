@@ -64,6 +64,7 @@ private:
         "Conf/twoHopExitPreparation/",
         "Conf/twoHopEntryPreparation/",
         "Conf/twoHopPendingVerification/",
+        "Conf/twoHopDeploymentInputs/",
     };
 
     mutable QByteArray m_key;

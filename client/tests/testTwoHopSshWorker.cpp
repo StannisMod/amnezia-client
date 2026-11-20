@@ -706,6 +706,27 @@ private slots:
         QCOMPARE(selectedHealth->port, 18081);
         QCOMPARE(selectedHealth->publicKey.toBase64(), initialized.receipt.value("publicKey").toString().toLatin1());
         const auto receiptKey = "Conf/twoHopExitPreparation/" + op.topology.id;
+        TwoHopDeploymentCoordinator::Inputs inputs;
+        inputs.exitProtocolSpec = spec;
+        inputs.entryProtocolSpec = spec;
+        inputs.entryProtocolSpec.insert("endpoint", "192.0.2.2");
+        inputs.entryProtocolSpec.insert("network", "10.201.0.0/24");
+        inputs.exitHealth = health;
+        inputs.entryNetwork = {{"wan", "eth0"}, {"bridgeAddress", "172.31.255.1/30"},
+                               {"healthAddress", "172.30.255.1"}, {"healthPort", 62000}};
+        inputs.entryRuntime = {{"entryProtocol", "amnezia-wireguard"}, {"entryPort", 51820}, {"entryTransport", "udp"}};
+        QVERIFY(TwoHopDeploymentCoordinator::saveInputs(*journal, inputs, settings));
+        const auto recoveredInputs = TwoHopDeploymentCoordinator::loadInputs(*journal, settings);
+        QVERIFY(recoveredInputs);
+        QCOMPARE(recoveredInputs->toJson(), inputs.toJson());
+        QVERIFY(TwoHopDeploymentCoordinator::saveInputs(*journal, inputs, settings));
+        auto secretInputs = inputs;
+        secretInputs.entryRuntime.insert("adminKey", "must-not-persist");
+        QVERIFY(!TwoHopDeploymentCoordinator::saveInputs(*journal, secretInputs, settings));
+        auto changedInputs = inputs;
+        changedInputs.entryNetwork.insert("healthPort", 62001);
+        QVERIFY(!TwoHopDeploymentCoordinator::saveInputs(*journal, changedInputs, settings));
+        QVERIFY(!settings.backupAppConfig().contains("twoHopDeploymentInputs"));
         const auto originalReceipts = settings.value(receiptKey);
         auto tampered = QJsonDocument::fromJson(originalReceipts.toByteArray()).object();
         auto tamperedIdentity = tampered.value("identity").toObject();

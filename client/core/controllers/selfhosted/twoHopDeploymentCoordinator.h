@@ -35,7 +35,11 @@ public:
         QJsonObject exitHealth;
         QJsonObject entryNetwork;
         QJsonObject entryRuntime;
+        QJsonObject toJson() const;
+        static std::optional<Inputs> fromJson(const QJsonObject &value, const TwoHopConfig &topology);
     };
+    static bool saveInputs(const TwoHopDeploymentJournal &journal, const Inputs &inputs, SecureQSettings &settings);
+    static std::optional<Inputs> loadInputs(const TwoHopDeploymentJournal &journal, SecureQSettings &settings);
     // Production single-step dispatcher; caller schedules retries, never builds
     // concurrently. Only the reviewed pair owner supplies management transports.
     static TwoHopWorkerResult advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,

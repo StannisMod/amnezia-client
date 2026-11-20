@@ -448,7 +448,7 @@ std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::create(
     return resume(operation, request);
 }
 
-static bool validPublicMaterialSpec(const QJsonObject &spec, const QString &expectedProtocol)
+bool TwoHopSshWorker::validPublicProtocolSpec(const QJsonObject &spec, const QString &expectedProtocol)
 {
     const auto protocol = spec.value("protocol").toString();
     static const QRegularExpression ipv4(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\z"));
@@ -492,7 +492,7 @@ std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::resume(
     identityRequest.remove("protocolSpec");
     if (request.size() != 10 || !TwoHopExitIdentityPlan::resume(operation, identityRequest)
         || !request.value("protocolSpec").isObject()
-        || !validPublicMaterialSpec(request.value("protocolSpec").toObject(),
+        || !TwoHopSshWorker::validPublicProtocolSpec(request.value("protocolSpec").toObject(),
             operation.topology.toJson().value("exitProtocol").toString()))
         return std::nullopt;
     TwoHopExitMaterialPlan plan;
@@ -534,7 +534,7 @@ std::optional<TwoHopEntryMaterialPlan> TwoHopEntryMaterialPlan::resume(
     if (request.size() != 10 || !image || image->role() != "entry"
         || !imageId.match(request.value("imageId").toString()).hasMatch()
         || !request.value("protocolSpec").isObject()
-        || !validPublicMaterialSpec(request.value("protocolSpec").toObject(),
+        || !TwoHopSshWorker::validPublicProtocolSpec(request.value("protocolSpec").toObject(),
             operation.topology.toJson().value("entryProtocol").toString()))
         return std::nullopt;
     TwoHopEntryMaterialPlan plan;

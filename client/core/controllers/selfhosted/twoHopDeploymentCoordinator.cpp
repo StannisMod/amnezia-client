@@ -2,14 +2,103 @@
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QRegularExpression>
+#include <QHostAddress>
 #include "secureQSettings.h"
 #include "importController.h"
 
 namespace amnezia {
+QJsonObject TwoHopDeploymentCoordinator::Inputs::toJson() const
+{
+    return {{"entryProtocolSpec", entryProtocolSpec}, {"exitProtocolSpec", exitProtocolSpec},
+        {"exitHealth", exitHealth}, {"entryNetwork", entryNetwork}, {"entryRuntime", entryRuntime}};
+}
+
+std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::Inputs::fromJson(
+    const QJsonObject &value, const TwoHopConfig &topology)
+{
+    if (!topology.isValid() || value.keys() != QStringList(
+            {"entryNetwork", "entryProtocolSpec", "entryRuntime", "exitHealth", "exitProtocolSpec"}))
+        return std::nullopt;
+    for (auto it = value.begin(); it != value.end(); ++it) {
+        if (!it.value().isObject())
+            return std::nullopt;
+    }
+    Inputs inputs {value.value("entryProtocolSpec").toObject(), value.value("exitProtocolSpec").toObject(),
+        value.value("exitHealth").toObject(), value.value("entryNetwork").toObject(), value.value("entryRuntime").toObject()};
+    const auto descriptor = topology.toJson();
+    const auto port = [](const QJsonValue &v) {
+        return v.isDouble() && v.toDouble() == v.toInt() && v.toInt() > 0 && v.toInt() <= 65535;
+    };
+    const auto ip = [](const QJsonValue &v) {
+        QHostAddress address;
+        return v.isString() && address.setAddress(v.toString()) && address.protocol() == QAbstractSocket::IPv4Protocol
+            && address.toString() == v.toString() && !address.isNull() && !address.isMulticast();
+    };
+    static const QRegularExpression interface(QStringLiteral("\\A[a-zA-Z][a-zA-Z0-9_-]{0,14}\\z"));
+    static const QRegularExpression bridge(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/30\\z"));
+    if (!TwoHopSshWorker::validPublicProtocolSpec(inputs.entryProtocolSpec, descriptor.value("entryProtocol").toString())
+        || !TwoHopSshWorker::validPublicProtocolSpec(inputs.exitProtocolSpec, descriptor.value("exitProtocol").toString())
+        || inputs.exitHealth.keys() != QStringList({"address", "adminPort", "clientPort", "resolvers"})
+        || !ip(inputs.exitHealth.value("address")) || !port(inputs.exitHealth.value("adminPort"))
+        || !port(inputs.exitHealth.value("clientPort"))
+        || inputs.exitHealth.value("adminPort") == inputs.exitHealth.value("clientPort")
+        || !inputs.exitHealth.value("resolvers").isArray()
+        || inputs.exitHealth.value("resolvers").toArray().isEmpty()
+        || inputs.exitHealth.value("resolvers").toArray().size() > 4
+        || inputs.entryNetwork.keys() != QStringList({"bridgeAddress", "healthAddress", "healthPort", "wan"})
+        || !interface.match(inputs.entryNetwork.value("wan").toString()).hasMatch()
+        || !bridge.match(inputs.entryNetwork.value("bridgeAddress").toString()).hasMatch()
+        || !ip(inputs.entryNetwork.value("healthAddress")) || !port(inputs.entryNetwork.value("healthPort"))
+        || inputs.entryRuntime.keys() != QStringList({"entryPort", "entryProtocol", "entryTransport"})
+        || inputs.entryRuntime.value("entryProtocol") != descriptor.value("entryProtocol")
+        || inputs.entryRuntime.value("entryPort") != inputs.entryProtocolSpec.value("port")
+        || inputs.entryRuntime.value("entryTransport") != "udp")
+        return std::nullopt;
+    for (const auto &resolver : inputs.exitHealth.value("resolvers").toArray()) {
+        if (!ip(resolver))
+            return std::nullopt;
+    }
+    return inputs;
+}
+
+bool TwoHopDeploymentCoordinator::saveInputs(const TwoHopDeploymentJournal &journal, const Inputs &inputs,
+    SecureQSettings &settings)
+{
+    const auto operation = journal.operation();
+    if (!Inputs::fromJson(inputs.toJson(), operation.topology))
+        return false;
+    const auto encoded = QJsonDocument(QJsonObject {{"version", 1}, {"operationId", operation.id},
+        {"topology", operation.topology.toJson()}, {"inputs", inputs.toJson()}}).toJson(QJsonDocument::Compact);
+    const auto key = "Conf/twoHopDeploymentInputs/" + operation.topology.id;
+    const auto old = settings.value(key);
+    if (old.isValid() && old.toByteArray() != encoded)
+        return false;
+    settings.setValue(key, encoded);
+    return settings.sync() && settings.value(key).toByteArray() == encoded;
+}
+
+std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::loadInputs(
+    const TwoHopDeploymentJournal &journal, SecureQSettings &settings)
+{
+    const auto operation = journal.operation();
+    const auto record = QJsonDocument::fromJson(settings.value(
+        "Conf/twoHopDeploymentInputs/" + operation.topology.id).toByteArray()).object();
+    if (record.keys() != QStringList({"inputs", "operationId", "topology", "version"})
+        || !record.value("version").isDouble() || record.value("version").toDouble() != 1
+        || record.value("operationId").toString() != operation.id
+        || record.value("topology").toObject() != operation.topology.toJson())
+        return std::nullopt;
+    return Inputs::fromJson(record.value("inputs").toObject(), operation.topology);
+}
+
 TwoHopWorkerResult TwoHopDeploymentCoordinator::advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,
     SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer)
 {
+    const auto saved = loadInputs(journal, settings);
+    if (!saved || saved->toJson() != inputs.toJson())
+        return {ErrorCode::SshInternalError, false, {}};
     switch (journal.operation().step) {
     case TwoHopOperation::Step::Preflight:
         return preflight(journal, settings, sessions.entry(), sessions.exit());

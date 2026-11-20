@@ -206,6 +206,7 @@ private:
 class TwoHopSshWorker
 {
 public:
+    static bool validPublicProtocolSpec(const QJsonObject &spec, const QString &expectedProtocol);
     static TwoHopWorkerResult verifyEntryClosedPersisted(const TwoHopOperation &operation,
         const TwoHopEntryPlan &prepared, SecureQSettings &settings, TwoHopSshTransport &transport);
     static TwoHopWorkerResult removeServicePersisted(const TwoHopOperation &operation,
