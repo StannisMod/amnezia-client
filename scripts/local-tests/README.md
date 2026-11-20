@@ -60,6 +60,11 @@ or Docker daemon settings are changed.
 
 Full-build source copies, dependencies and artifacts live in the dedicated
 `amnezia-local-full-build` Docker volume. SDK/test images remain cached locally.
+The runner records source-content hashes and refreshes mtimes for changed bytes
+before invoking Ninja/AUTOMOC. Preserved/older copy timestamps therefore cannot
+silently reuse stale objects or an obsolete Qt test-method table.
+Ninja has two jobs; Go package compilation uses one because a Go helper command
+can overlap a C++ compilation in that same Ninja build.
 The full-build source copy is writable so Qt translation tools cannot alter the
 original checkout. Linux tests here do not replace Windows or Apple SDK builds.
 

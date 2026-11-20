@@ -23,7 +23,7 @@ docker run --rm --network host --cpus 2 --memory 4g --memory-swap 4g \
     -e CONAN_HOME=/work/conan -e GOMODCACHE=/work/go/modules \
     -e GOCACHE=/work/go/build-cache -e CCACHE_DIR=/work/ccache \
     -e LANG=C.UTF-8 -e LC_ALL=C.UTF-8 \
-    -e CMAKE_BUILD_PARALLEL_LEVEL=2 -e GOMAXPROCS=2 -e GOFLAGS=-p=2 \
+    -e CMAKE_BUILD_PARALLEL_LEVEL=2 -e GOMAXPROCS=2 -e GOFLAGS=-p=1 \
     --mount "type=bind,source=$repo,target=/src,readonly" \
     --mount "type=bind,source=$git_metadata,target=/input/worktree-git,readonly" \
     --mount "type=bind,source=$git_common_metadata,target=/input/common-git,readonly" \
@@ -33,6 +33,10 @@ docker run --rm --network host --cpus 2 --memory 4g --memory-swap 4g \
         rm -rf /work/src
         mkdir -p /work/src
         tar -C /src --exclude=./.git -cf - . | tar -C /work/src -xf -
+        # Copy tools/Git can preserve older or second-granularity mtimes even
+        # when bytes change. Ninja/AUTOMOC must not silently reuse stale code.
+        python3 /work/src/scripts/local-tests/refresh-source-mtimes.py \
+            --source /work/src --manifest /work/source-content-manifest.json
         if [ -f /work/src/.git ]; then rm -f /work/src/.git; fi
         mkdir -p /work/src/.git
         cp -a /input/common-git/. /work/src/.git/
