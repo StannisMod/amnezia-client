@@ -13,6 +13,16 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- App activation/device-fetch integration (full Linux build/35 CTest passed):
+  `TwoHopEntryActivationPlan` derives exact prepare+2 activation from the saved
+  public entry request, persists before SSH and resumes against that same parent.
+  Device fetch validates matching completed activation/material receipts, image/
+  bundle/plan bindings and designated-UID path before pinned private download,
+  then exact bytes/hash/schema before releasing output. Failure clears output.
+  Separate exact-hash cleanup lets the caller persist the device profile first.
+  No phase acknowledgement or Connected state is implied.
+  Real SFTP/bootstrap regressions passed.
+
 - Activation-gated device export (installed acceptance passed):
   `host_service.py --entry --export-device --uid ...` requires matching completed
   preparation, durable activation, running intent and a currently verified

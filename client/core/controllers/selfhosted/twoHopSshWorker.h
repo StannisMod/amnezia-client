@@ -166,9 +166,37 @@ private:
     QJsonObject m_request;
 };
 
+class TwoHopEntryActivationPlan
+{
+public:
+    static std::optional<TwoHopEntryActivationPlan> create(
+        const TwoHopOperation &operation, const TwoHopEntryPlan &preparedEntry);
+    static std::optional<TwoHopEntryActivationPlan> resume(const TwoHopOperation &operation,
+        const QJsonObject &request, const TwoHopEntryPlan &preparedEntry);
+    QJsonObject request() const { return m_request; }
+    QJsonObject entryRequest() const { return m_entryRequest; }
+    QString requestDigest() const;
+    QString pairId() const { return m_request.value("pairId").toString(); }
+    QString bundleDigest() const { return m_request.value("workerBundle").toString(); }
+private:
+    QJsonObject m_request;
+    QJsonObject m_entryRequest;
+};
+
 class TwoHopSshWorker
 {
 public:
+    static TwoHopWorkerResult activateEntryPersisted(const TwoHopOperation &operation,
+        const TwoHopEntryActivationPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static std::optional<TwoHopEntryActivationPlan> pendingEntryActivation(const QString &pairId,
+        SecureQSettings &settings, TwoHopOperation *operation = nullptr);
+    // Output contains a device private key. Never log/store in public settings.
+    static ErrorCode fetchDeviceProfile(const TwoHopOperation &operation, const TwoHopEntryActivationPlan &plan,
+        const QJsonObject &completedActivationReceipt, const QJsonObject &completedMaterialReceipt,
+        TwoHopSshTransport &transport, QByteArray &payload);
+    static ErrorCode cleanDeviceProfile(const TwoHopOperation &operation, const TwoHopEntryActivationPlan &plan,
+        const QJsonObject &completedActivationReceipt, const QJsonObject &completedMaterialReceipt,
+        const QByteArray &privateSnapshot, TwoHopSshTransport &transport);
     static TwoHopWorkerResult initializeEntryMaterialPersisted(const TwoHopOperation &operation,
         const TwoHopEntryMaterialPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static std::optional<TwoHopEntryMaterialPlan> pendingEntryMaterial(const QString &pairId,

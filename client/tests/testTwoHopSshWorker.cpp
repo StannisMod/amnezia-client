@@ -121,6 +121,22 @@ public:
                        {"sha256", digest(bytes)}, {"bytes", bytes.size()}};
             if (corrupt == "import")
                 receipt.insert("sha256", QString(64, '0'));
+        } else if (command.contains("--clean-device-export")) {
+            receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"requestDigest", plan.requestDigest()},
+                       {"uid", 1000}, {"cleaned", true}};
+        } else if (command.contains("--export-device")) {
+            receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"requestDigest", plan.requestDigest()},
+                       {"materialDigest", QString(64, 'd')}, {"uid", 1000},
+                       {"path", "/var/lib/amnezia-two-hop-device-exports/1000-" + plan.requestDigest() + "/device-profile.json"},
+                       {"bytes", privatePayload.size()}, {"sha256", digest(privatePayload)}};
+            if (corrupt == "export-path")
+                receipt.insert("path", "/etc/shadow");
+        } else if (command.contains("--activate")) {
+            const auto request = plan.request();
+            for (const auto &field : {"version", "pairId", "operationId", "revision", "step"})
+                receipt.insert(field, request.value(field));
+            receipt.insert("requestDigest", corrupt == "digest" ? QString(64, '0') : plan.requestDigest());
+            receipt.insert("complete", complete);
         } else if (command.contains("/host_service.py")) {
             const auto request = plan.request();
             for (const auto &field : {"version", "pairId", "operationId", "revision", "step"})
@@ -216,7 +232,10 @@ private slots:
         auto exit = op;
         exit.step = TwoHopOperation::Step::PrepareExit;
         QVERIFY(!TwoHopEntryMaterialPlan::resume(exit, material->request()));
-        const auto entry = TwoHopEntryPlan::create(op, gateway(), runtime());
+        auto nativeRuntime = runtime();
+        nativeRuntime.insert("entryImage", built.receipt.value("imageId"));
+        nativeRuntime.insert("gatewayImage", built.receipt.value("imageId"));
+        const auto entry = TwoHopEntryPlan::create(op, gateway(), nativeRuntime);
         QVERIFY(entry);
         Transport entryTransport(*entry);
         const auto installed = TwoHopSshWorker::installEntryServicePersisted(op, *entry, settings, entryTransport);
@@ -231,6 +250,53 @@ private slots:
         QCOMPARE(TwoHopSshWorker::pollEntryService(*recovered, pollTransport).error, ErrorCode::NoError);
         QVERIFY(pollTransport.uploads.isEmpty());
         QVERIFY(!op.canIssueProfiles());
+        auto activate = op;
+        activate.step = TwoHopOperation::Step::Activate;
+        activate.revision = 5;
+        const auto activation = TwoHopEntryActivationPlan::create(activate, *entry);
+        QVERIFY(activation);
+        Transport activationTransport(*activation);
+        activationTransport.onCommand = [&] {
+            const auto stored = QJsonDocument::fromJson(settings.value(
+                "Conf/twoHopPendingEntryActivation/" + activation->pairId()).toByteArray()).object();
+            QCOMPARE(stored.value("request").toObject(), activation->request());
+        };
+        const auto pendingActivation = TwoHopSshWorker::activateEntryPersisted(
+            activate, *activation, settings, activationTransport);
+        QCOMPARE(pendingActivation.error, ErrorCode::NoError);
+        QVERIFY(!pendingActivation.complete);
+        const auto recoveredActivation = TwoHopSshWorker::pendingEntryActivation(activation->pairId(), settings);
+        QVERIFY(recoveredActivation);
+        activationTransport.complete = true;
+        const auto activated = TwoHopSshWorker::activateEntryPersisted(
+            activate, *recoveredActivation, settings, activationTransport);
+        QCOMPARE(activated.error, ErrorCode::NoError);
+        QVERIFY(activated.complete);
+        QVERIFY(!settings.backupAppConfig().contains("twoHopPendingEntryActivation"));
+        const QJsonObject device {
+            {"version", 1}, {"pairId", activation->pairId()}, {"requestDigest", activation->requestDigest()},
+            {"planDigest", entry->requestDigest()}, {"materialDigest", initialized.receipt.value("materialDigest")},
+            {"protocol", "amnezia-wireguard"}, {"nativeProfile", "SYNTHETIC-DEVICE-PRIVATE-KEY"}
+        };
+        activationTransport.privatePayload = QJsonDocument(device).toJson(QJsonDocument::Compact);
+        QByteArray privateOutput("old-private-output");
+        QCOMPARE(TwoHopSshWorker::fetchDeviceProfile(activate, *activation, activated.receipt,
+            initialized.receipt, activationTransport, privateOutput), ErrorCode::NoError);
+        QCOMPARE(privateOutput, activationTransport.privatePayload);
+        QCOMPARE(TwoHopSshWorker::cleanDeviceProfile(activate, *activation, activated.receipt,
+            initialized.receipt, privateOutput, activationTransport), ErrorCode::NoError);
+        QVERIFY(!activationTransport.commands.join('\n').contains("SYNTHETIC-DEVICE-PRIVATE-KEY"));
+        activationTransport.corrupt = "export-path";
+        QVERIFY(TwoHopSshWorker::fetchDeviceProfile(activate, *activation, activated.receipt,
+            initialized.receipt, activationTransport, privateOutput) != ErrorCode::NoError);
+        QVERIFY(privateOutput.isEmpty());
+        auto wrong = activated.receipt;
+        wrong.insert("requestDigest", QString(64, '0'));
+        const auto commandsBefore = activationTransport.commands.size();
+        QVERIFY(TwoHopSshWorker::fetchDeviceProfile(activate, *activation, wrong,
+            initialized.receipt, activationTransport, privateOutput) != ErrorCode::NoError);
+        QCOMPARE(activationTransport.commands.size(), commandsBefore);
+        QVERIFY(!activate.canIssueProfiles());
     }
 
     void persistsExitMaterialBeforeEffectsAndRestoresBoundRequest()
