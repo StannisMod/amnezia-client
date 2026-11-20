@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import pwd
 from pathlib import Path
 import tempfile
 import sys
@@ -102,3 +103,54 @@ class ExitMaterialJobTest(unittest.TestCase):
         }}
         with self.assertRaises(ValueError):
             validate(request)
+
+    def export(self, uid=0):
+        identity = self.directory / "exit-identity"
+        identity.mkdir(mode=0o700, exist_ok=True)
+        save_private(identity / "identity.json", {
+            "adminKey": base64.b64encode(b"a" * 32).decode(),
+            "signingKey": "EXIT-ONLY-SIGNING-KEY",
+        })
+        return self.job.export_client(self.request, uid, self.directory / "exports")
+
+    def test_export_contains_only_service_client_and_admin_key(self):
+        receipt = self.export()
+        path = Path(receipt["path"])
+        snapshot = json.loads(path.read_bytes())
+        self.assertEqual(set(snapshot), {
+            "version", "pairId", "requestDigest", "materialDigest", "protocol", "nativeProfile", "adminKey",
+        })
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertNotIn("PrivateKey", json.dumps(receipt))
+        self.assertNotIn("adminKey", json.dumps(receipt))
+        self.assertNotIn("signingKey", snapshot)
+        self.assertNotIn("serverConfig", snapshot)
+        self.assertEqual(self.export(), receipt)
+
+    def test_export_recovers_root_owned_partial_but_not_handed_off_snapshot(self):
+        receipt = self.export()
+        path = Path(receipt["path"])
+        path.write_bytes(b"interrupted")
+        self.assertEqual(self.export(), receipt)
+        uid = pwd.getpwnam("nobody").pw_uid
+        handed_off = self.export(uid)
+        handed_path = Path(handed_off["path"])
+        self.assertEqual(handed_path.stat().st_uid, uid)
+        self.assertEqual(handed_path.parent.stat().st_uid, uid)
+        self.assertEqual(self.export(uid), handed_off)
+        handed_path.unlink()
+        with self.assertRaises(ValueError):
+            self.export(uid)
+
+    def test_export_rejects_symlink_and_hardlinked_file(self):
+        receipt = self.export()
+        path = Path(receipt["path"])
+        alias = self.directory / "alias"
+        os.link(path, alias)
+        with self.assertRaises(ValueError):
+            self.export()
+        path.unlink()
+        path.symlink_to(alias)
+        with self.assertRaises(OSError):
+            self.export()

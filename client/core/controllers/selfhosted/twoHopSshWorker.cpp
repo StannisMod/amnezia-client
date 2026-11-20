@@ -179,6 +179,13 @@ ErrorCode TwoHopPinnedTransport::uploadPrivate(const QString &path, const QByteA
     return m_session.uploadPrivate(path, payload).isEmpty() ? ErrorCode::NoError : ErrorCode::SshInternalError;
 }
 
+ErrorCode TwoHopPinnedTransport::downloadPrivate(const QString &path, qint64 bytes,
+    const QByteArray &sha256, QByteArray &payload)
+{
+    return m_session.downloadPrivate(path, bytes, sha256, payload).isEmpty()
+        ? ErrorCode::NoError : ErrorCode::SshInternalError;
+}
+
 std::optional<TwoHopEntryPlan> TwoHopEntryPlan::create(const TwoHopOperation &operation,
                                                      const QJsonObject &gateway,
                                                      const QJsonObject &runtime)
@@ -491,6 +498,21 @@ QString TwoHopExitMaterialPlan::requestDigest() const
     return hash(m_requestBytes);
 }
 
+static TwoHopWorkerResult materialReceipt(const TwoHopExitMaterialPlan &plan, const QJsonObject &receipt)
+{
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    if (receipt.size() != 13 || !receipt.value("complete").isBool()
+        || !receipt.value("complete").toBool() || receipt.value("requestDigest").toString() != plan.requestDigest()
+        || !digest.match(receipt.value("materialDigest").toString()).hasMatch())
+        return failed();
+    const auto request = plan.request();
+    for (auto field = request.begin(); field != request.end(); ++field) {
+        if (receipt.value(field.key()) != field.value())
+            return failed();
+    }
+    return {ErrorCode::NoError, true, receipt};
+}
+
 TwoHopWorkerResult TwoHopSshWorker::initializeExitMaterialPersisted(const TwoHopOperation &operation,
     const TwoHopExitMaterialPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
 {
@@ -503,20 +525,69 @@ TwoHopWorkerResult TwoHopSshWorker::initializeExitMaterialPersisted(const TwoHop
         "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/exit_material_job.py")
         + " --state-dir " + quote(base + "/state")
         + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64())), output);
+    return error == ErrorCode::NoError ? materialReceipt(plan, object(output)) : failed(error);
+}
+
+ErrorCode TwoHopSshWorker::fetchExitServiceClient(const TwoHopOperation &operation,
+    const TwoHopExitMaterialPlan &plan, const QJsonObject &completedMaterialReceipt,
+    TwoHopSshTransport &transport, QByteArray &payload)
+{
+    payload.clear();
+    if (!TwoHopExitMaterialPlan::resume(operation, plan.request())
+        || materialReceipt(plan, completedMaterialReceipt).error != ErrorCode::NoError)
+        return ErrorCode::SshInternalError;
+    QByteArray output;
+    auto error = transport.runPublicCommand("id -u", output);
     if (error != ErrorCode::NoError)
-        return failed(error);
+        return error;
+    const auto uidText = output.trimmed();
+    bool parsed = false;
+    const auto uid = uidText.toULongLong(&parsed);
+    if (!parsed || uid >= 4294967295ULL || QByteArray::number(uid) != uidText)
+        return ErrorCode::SshInternalError;
+    const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
+    error = transport.runPublicCommand(
+        "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/exit_material_job.py")
+        + " --state-dir " + quote(base + "/state")
+        + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64()))
+        + " --export-uid " + QString::number(uid), output);
+    if (error != ErrorCode::NoError)
+        return error;
     const auto receipt = object(output);
+    const auto expectedPath = "/var/lib/amnezia-two-hop-exports/" + QString::number(uid)
+        + "-" + plan.requestDigest() + "/service-client.json";
     static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
-    if (receipt.size() != 13 || !receipt.value("complete").isBool()
-        || !receipt.value("complete").toBool() || receipt.value("requestDigest").toString() != plan.requestDigest()
-        || !digest.match(receipt.value("materialDigest").toString()).hasMatch())
-        return failed();
-    const auto request = plan.request();
-    for (auto field = request.begin(); field != request.end(); ++field) {
-        if (receipt.value(field.key()) != field.value())
-            return failed();
-    }
-    return {ErrorCode::NoError, true, receipt};
+    const auto bytes = receipt.value("bytes").toDouble(-1);
+    if (receipt.size() != 8 || !versionOne(receipt)
+        || receipt.value("pairId").toString() != plan.pairId()
+        || receipt.value("requestDigest").toString() != plan.requestDigest()
+        || receipt.value("materialDigest") != completedMaterialReceipt.value("materialDigest")
+        || !receipt.value("uid").isDouble() || receipt.value("uid").toDouble() != static_cast<double>(uid)
+        || receipt.value("path").toString() != expectedPath
+        || !receipt.value("bytes").isDouble() || bytes < 1 || bytes > 131072
+        || bytes != static_cast<qint64>(bytes)
+        || !digest.match(receipt.value("sha256").toString()).hasMatch())
+        return ErrorCode::SshInternalError;
+    QByteArray candidate;
+    const auto expectedHash = receipt.value("sha256").toString().toLatin1();
+    error = transport.downloadPrivate(expectedPath, static_cast<qint64>(bytes), expectedHash, candidate);
+    if (error != ErrorCode::NoError)
+        return error;
+    if (candidate.size() != static_cast<qint64>(bytes) || hash(candidate).toLatin1() != expectedHash)
+        return ErrorCode::SshInternalError;
+    const auto snapshot = object(candidate);
+    const auto admin = snapshot.value("adminKey").toString().toLatin1();
+    const auto decoded = QByteArray::fromBase64(admin);
+    if (snapshot.size() != 7 || !versionOne(snapshot)
+        || snapshot.value("pairId").toString() != plan.pairId()
+        || snapshot.value("requestDigest").toString() != plan.requestDigest()
+        || snapshot.value("materialDigest") != completedMaterialReceipt.value("materialDigest")
+        || snapshot.value("protocol") != plan.request().value("protocolSpec").toObject().value("protocol")
+        || !snapshot.value("nativeProfile").isString() || snapshot.value("nativeProfile").toString().isEmpty()
+        || decoded.size() != 32 || decoded.toBase64() != admin)
+        return ErrorCode::SshInternalError;
+    payload = std::move(candidate);
+    return ErrorCode::NoError;
 }
 
 std::optional<TwoHopExitMaterialPlan> TwoHopSshWorker::pendingExitMaterial(const QString &pairId,

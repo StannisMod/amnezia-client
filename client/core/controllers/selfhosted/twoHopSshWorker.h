@@ -22,6 +22,11 @@ public:
     virtual ~TwoHopSshTransport() = default;
     virtual ErrorCode runPublicCommand(const QString &command, QByteArray &output) = 0;
     virtual ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) = 0;
+    virtual ErrorCode downloadPrivate(const QString &, qint64, const QByteArray &, QByteArray &payload)
+    {
+        payload.clear();
+        return ErrorCode::SshInternalError;
+    }
 };
 
 // Reuses the caller's existing per-host SSH session. The referenced session and
@@ -43,6 +48,7 @@ public:
     explicit TwoHopPinnedTransport(PinnedSshSession &session) : m_session(session) {}
     ErrorCode runPublicCommand(const QString &command, QByteArray &output) override;
     ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) override;
+    ErrorCode downloadPrivate(const QString &path, qint64 bytes, const QByteArray &sha256, QByteArray &payload) override;
 private:
     PinnedSshSession &m_session;
 };
@@ -155,6 +161,10 @@ public:
         const TwoHopExitMaterialPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static std::optional<TwoHopExitMaterialPlan> pendingExitMaterial(const QString &pairId,
         SecureQSettings &settings, TwoHopOperation *operation = nullptr);
+    // Private output: never log, export as a user profile or persist in public settings.
+    static ErrorCode fetchExitServiceClient(const TwoHopOperation &operation,
+        const TwoHopExitMaterialPlan &plan, const QJsonObject &completedMaterialReceipt,
+        TwoHopSshTransport &transport, QByteArray &payload);
 };
 }
 #endif

@@ -13,6 +13,18 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Private service-client export/read:
+  the root material job revalidates current private state and publishes a
+  designated-SSH-UID 0600 snapshot containing only the native service profile,
+  admin health key and public binding metadata. Signing and server VPN keys
+  stay on exit. CLI export UID must match sudo provenance. App fetching uses
+  the reviewed SSH/SFTP connection and validates exact path, binding, size,
+  hash and snapshot fields before returning any private bytes. Initial installed
+  root and non-root designated-user export passed (the latter cannot read the
+  private exit identity); Python discovery passed 99 tests. Full Linux app/service
+  build, all 35 CTest suites and real SFTP/bootstrap regression passed.
+  Snapshot cleanup and entry gateway import are not connected yet.
+
 - App-side `TwoHopExitMaterialPlan` validates a completed
   identity receipt, binds a public allowlisted protocol spec to the topology,
   persists before SSH effects and recovers the exact pending request. A material

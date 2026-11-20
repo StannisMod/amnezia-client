@@ -62,6 +62,15 @@ public:
     ErrorCode uploadError = ErrorCode::NoError;
     QString directory() const { return "/tmp/amnezia-two-hop-1000-" + plan.requestDigest(); }
     QJsonArray existing;
+    QByteArray privatePayload;
+    QStringList downloads;
+
+    ErrorCode downloadPrivate(const QString &path, qint64, const QByteArray &, QByteArray &payload) override
+    {
+        downloads.append(path);
+        payload = corrupt == "download" ? QByteArray("partial") : privatePayload;
+        return ErrorCode::NoError;
+    }
 
     ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) override
     {
@@ -76,8 +85,19 @@ public:
         commands.append(command);
         if (onCommand)
             onCommand();
+        if (command == "id -u") {
+            output = "1000\n";
+            return ErrorCode::NoError;
+        }
         QJsonObject receipt;
-        if (command.contains("--clean-transfer")) {
+        if (command.contains("--export-uid")) {
+            receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"requestDigest", plan.requestDigest()},
+                       {"materialDigest", QString(64, 'd')}, {"uid", 1000},
+                       {"path", "/var/lib/amnezia-two-hop-exports/1000-" + plan.requestDigest() + "/service-client.json"},
+                       {"bytes", privatePayload.size()}, {"sha256", digest(privatePayload)}};
+            if (corrupt == "export-path")
+                receipt.insert("path", "/etc/shadow");
+        } else if (command.contains("--clean-transfer")) {
             receipt = {{"version", 1}, {"directory", directory()}, {"cleaned", true}};
         } else if (command.contains("--request-digest")) {
             receipt = {{"version", 1}, {"directory", directory()}, {"uid", 1000}, {"complete", existing}};
@@ -177,6 +197,32 @@ private slots:
         QVERIFY(op.pending);
         QVERIFY(!op.canIssueProfiles());
         QVERIFY(!settings.backupAppConfig().contains("twoHopPendingExitMaterial"));
+        const QJsonObject snapshot {
+            {"version", 1}, {"pairId", plan->pairId()}, {"requestDigest", plan->requestDigest()},
+            {"materialDigest", result.receipt.value("materialDigest")}, {"protocol", "amnezia-wireguard"},
+            {"nativeProfile", "SYNTHETIC-PRIVATE-SERVICE-CLIENT"},
+            {"adminKey", QString::fromLatin1(QByteArray(32, 'a').toBase64())}
+        };
+        transport.privatePayload = QJsonDocument(snapshot).toJson(QJsonDocument::Compact);
+        QByteArray privateOutput;
+        QCOMPARE(TwoHopSshWorker::fetchExitServiceClient(op, *plan, result.receipt, transport, privateOutput),
+                 ErrorCode::NoError);
+        QCOMPARE(privateOutput, transport.privatePayload);
+        QCOMPARE(transport.downloads.size(), 1);
+        QVERIFY(!transport.commands.join('\n').contains("SYNTHETIC-PRIVATE-SERVICE-CLIENT"));
+        for (const auto &failure : {"download", "export-path"}) {
+            transport.corrupt = failure;
+            QVERIFY(TwoHopSshWorker::fetchExitServiceClient(op, *plan, result.receipt, transport, privateOutput)
+                    != ErrorCode::NoError);
+            QVERIFY(privateOutput.isEmpty());
+        }
+        transport.corrupt.clear();
+        auto unsafeSnapshot = snapshot;
+        unsafeSnapshot.insert("signingKey", "MUST-NOT-LEAVE-EXIT");
+        transport.privatePayload = QJsonDocument(unsafeSnapshot).toJson(QJsonDocument::Compact);
+        QVERIFY(TwoHopSshWorker::fetchExitServiceClient(op, *plan, result.receipt, transport, privateOutput)
+                != ErrorCode::NoError);
+        QVERIFY(privateOutput.isEmpty());
         TwoHopOperation recovered;
         const auto restored = TwoHopSshWorker::pendingExitMaterial(plan->pairId(), settings, &recovered);
         QVERIFY(restored);

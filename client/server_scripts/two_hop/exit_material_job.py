@@ -5,11 +5,12 @@ import base64
 import hashlib
 import json
 import os
+import pwd
 from pathlib import Path
 import stat
 import subprocess
 
-from exit_identity_job import ExitIdentityJob, validate as validate_identity
+from exit_identity_job import ExitIdentityJob, check_identity_file, validate as validate_identity
 from gateway_runtime import object_pairs, private_json, require, save_private
 from host_runtime import Docker, PAIR_LABEL, ROLE_LABEL
 from image_job import locked
@@ -133,11 +134,109 @@ class ExitMaterialJob:
         finally:
             os.close(fd)
 
+    def export_client(self, request, uid, root=Path("/var/lib/amnezia-two-hop-exports")):
+        require(type(uid) is int and uid >= 0, "invalid_exit_export_owner")
+        account = pwd.getpwuid(uid)
+        receipt = self.run_once(request)
+        # Read only after current source/image/identity/material reconciliation.
+        material_path = self.directory / "exit-material/material.json"
+        check_material(material_path, True)
+        material = private_json(material_path, maximum=131072)
+        require(hashlib.sha256(canonical(material)).hexdigest() == receipt["materialDigest"],
+                "exit_export_material_changed")
+        identity_path = self.directory / "exit-identity/identity.json"
+        check_identity_file(identity_path, True)
+        identity = private_json(identity_path, maximum=16384)
+        admin = identity.get("adminKey")
+        require(isinstance(admin, str) and len(base64.b64decode(admin, validate=True)) == 32
+                and base64.b64encode(base64.b64decode(admin)).decode() == admin, "invalid_exit_export_admin_key")
+        payload = canonical({
+            "version": 1, "pairId": request["pairId"], "requestDigest": receipt["requestDigest"],
+            "materialDigest": receipt["materialDigest"],
+            "protocol": request["protocolSpec"]["protocol"],
+            "nativeProfile": material["material"]["nativeProfile"], "adminKey": admin,
+        })
+        require(len(payload) <= 131072, "oversized_exit_service_client")
+        payload_digest = hashlib.sha256(payload).hexdigest()
+        root = Path(root)
+        try:
+            root.mkdir(mode=0o711)
+        except FileExistsError:
+            pass
+        check_directory(root, 0, private=False)
+        require(root.stat().st_mode & 0o022 == 0, "unsafe_exit_export_root")
+        directory = root / (str(uid) + "-" + receipt["requestDigest"])
+        fd = locked(self.directory / "exit-export.lock")
+        target = None
+        try:
+            try:
+                directory.mkdir(mode=0o700)
+            except FileExistsError:
+                pass
+            target = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            info = os.fstat(target)
+            require(info.st_uid in (0, uid) and info.st_mode & 0o7777 == 0o700
+                    and set(os.listdir(target)) <= {"service-client.json"}, "unsafe_exit_export_directory")
+            try:
+                source_fd = os.open("service-client.json", os.O_RDONLY | os.O_NOFOLLOW
+                                    | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=target)
+            except FileNotFoundError:
+                source_fd = None
+            if source_fd is not None:
+                with os.fdopen(source_fd, "rb") as source:
+                    before = os.fstat(source.fileno())
+                    require(stat.S_ISREG(before.st_mode) and before.st_uid in (0, uid)
+                            and before.st_nlink == 1 and before.st_mode & 0o7777 == 0o600
+                            and before.st_size <= 131072, "unsafe_exit_export_file")
+                    existing = source.read(131073)
+                    after = os.fstat(source.fileno())
+                fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns", "st_nlink")
+                require(all(getattr(before, field) == getattr(after, field) for field in fields),
+                        "exit_export_changed_during_read")
+                if existing != payload and info.st_uid == 0 and before.st_uid == 0:
+                    # Interrupted write before ownership handoff. The locked,
+                    # still root-only directory has never been accessible to
+                    # the requesting non-root account.
+                    os.unlink("service-client.json", dir_fd=target)
+                    source_fd = None
+                else:
+                    require(existing == payload, "exit_export_snapshot_conflict")
+            if source_fd is None:
+                # Never create or overwrite files inside a previously handed-off
+                # user-owned directory: only validate/reuse those snapshots.
+                require(info.st_uid == 0, "exit_export_snapshot_missing")
+                output_fd = os.open("service-client.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                                    | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=target)
+                with os.fdopen(output_fd, "wb") as output:
+                    output.write(payload)
+                    output.flush()
+                    os.fsync(output.fileno())
+            if info.st_uid == 0:
+                os.chown("service-client.json", uid, account.pw_gid, dir_fd=target, follow_symlinks=False)
+            os.fsync(target)
+            if info.st_uid == 0:
+                os.fchown(target, uid, account.pw_gid)
+            os.fsync(target)
+            parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+            return {"version": 1, "pairId": request["pairId"], "requestDigest": receipt["requestDigest"],
+                    "materialDigest": receipt["materialDigest"], "uid": uid,
+                    "path": str(directory / "service-client.json"),
+                    "bytes": len(payload), "sha256": payload_digest}
+        finally:
+            if target is not None:
+                os.close(target)
+            os.close(fd)
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state-dir", required=True)
     parser.add_argument("--request-base64", required=True)
+    parser.add_argument("--export-uid", type=int)
     args = parser.parse_args()
     require(os.geteuid() == 0 and len(args.request_base64) <= 32768, "invalid_exit_material_arguments")
     request = json.loads(base64.b64decode(args.request_base64, validate=True), object_pairs_hook=object_pairs)
@@ -145,7 +244,16 @@ def main():
     require(Path(__file__).resolve().parent.name == request["workerBundle"], "wrong_exit_material_bundle")
     require(Path(args.state_dir) == Path("/opt/amnezia/two-hop") / request["pairId"] / "state",
             "wrong_exit_material_state_directory")
-    print(json.dumps(ExitMaterialJob(args.state_dir).run_once(request),
+    job = ExitMaterialJob(args.state_dir)
+    if args.export_uid is not None:
+        # The unprivileged SSH user may export only to itself. A root SSH
+        # session (without sudo provenance) may request only root-owned output.
+        original = os.environ.get("SUDO_UID", "0")
+        require(original.isdecimal() and args.export_uid == int(original), "wrong_exit_export_owner")
+        receipt = job.export_client(request, args.export_uid)
+    else:
+        receipt = job.run_once(request)
+    print(json.dumps(receipt,
                      sort_keys=True, separators=(",", ":")), flush=True)
 
 

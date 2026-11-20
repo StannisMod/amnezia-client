@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import pwd
 from pathlib import Path
 import subprocess
 import sys
@@ -99,6 +100,35 @@ def main():
             material_path = state / "exit-material/material.json"
             material_bytes = material_path.read_bytes()
             assert call(*material_command) == material_raw and material_path.read_bytes() == material_bytes
+            export_raw = call(*material_command, "--export-uid", "0")
+            exported = json.loads(export_raw)
+            snapshot_path = Path(exported["path"])
+            snapshot = private_json(snapshot_path)
+            assert set(snapshot) == {"version", "pairId", "requestDigest", "materialDigest",
+                                     "protocol", "nativeProfile", "adminKey"}
+            assert snapshot["adminKey"] == identity["adminKey"]
+            assert "PrivateKey = " in snapshot["nativeProfile"]
+            assert b"adminKey" not in export_raw and b"PrivateKey" not in export_raw
+            assert identity["signingKey"].encode() not in snapshot_path.read_bytes()
+            assert call(*material_command, "--export-uid", "0") == export_raw
+            assert snapshot_path.stat().st_mode & 0o777 == 0o600
+            assert snapshot_path.parent.stat().st_mode & 0o777 == 0o700
+            user = pwd.getpwnam("nobody")
+            denied_export = subprocess.run([*material_command, "--export-uid", str(user.pw_uid)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+            assert denied_export.returncode != 0, "root SSH session exported to arbitrary uid"
+            user_export = json.loads(call("env", "SUDO_UID=" + str(user.pw_uid),
+                                         *material_command, "--export-uid", str(user.pw_uid)))
+            readable = subprocess.run(["python3", "-c",
+                "import hashlib,pathlib,sys;"
+                "print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest());"
+                "\ntry:pathlib.Path(sys.argv[2]).read_bytes()\n"
+                "except PermissionError:pass\nelse:raise SystemExit(3)\n",
+                user_export["path"], str(identity_path)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10,
+                preexec_fn=lambda: os.setuid(user.pw_uid))
+            assert readable.returncode == 0 and readable.stdout.strip().decode() == user_export["sha256"], (
+                "designated non-root user could not read export, or could read private identity")
             assert b"PrivateKey" not in material_raw and b"signingKey" not in material_raw
             assert identity_path.read_bytes() == private_bytes
             save_private(state / "exit-material-job.json", {
@@ -118,7 +148,8 @@ def main():
                         "label=org.amnezia.two-hop.pair=" + pair, "--format", "{{.Names}}").strip() == b""
             print("PASS: installed exit identity job, real native key generation, private seed stays on exit,"
                   " stable public pin, bound installed WG material job, native service-client keys,"
-                  " pending replay and no regeneration after completed-key loss", flush=True)
+                  " private export without signing/server keys, pending replay"
+                  " and no regeneration after completed-key loss", flush=True)
     finally:
         daemon.terminate()
         try:
