@@ -13,6 +13,7 @@ bash scripts/local-tests/two-hop-image-job.sh
 bash scripts/local-tests/two-hop-sftp.sh
 bash scripts/local-tests/two-hop-exit-identity.sh
 bash scripts/local-tests/two-hop-real-entry.sh
+bash scripts/local-tests/two-hop-exit-runtime.sh
 ```
 
 The image check builds the same public source context embedded by CMake and
@@ -25,6 +26,12 @@ The real-entry check uses the already-built production runtime and a real
 WireGuard device-to-entry tunnel with each of the five tested exit protocols.
 It exercises namespace traffic/failure recovery, not a two-host installer,
 public Internet connectivity, all first-leg protocols or host reboot.
+The exit-runtime check adds the image-installed WG/AWG2 exit owner and a
+separate WAN/DNS/echo namespace. The public device/entry/exit underlay uses its
+own L2 bridge, not forwarding through the hardened exit. It also checks that
+signed private health is unavailable over that underlay and that graceful exit
+shutdown removes its own interface/private runtime files. This still does not
+exercise a host-installed service or the two-host installer.
 The exit-identity check requires the source-labelled runtime from the image check.
 It runs the installed identity job and real native key initializer in disposable
 DinD; its completed-image journal is synthetic. It verifies pin stability,

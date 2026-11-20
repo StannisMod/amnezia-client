@@ -11,7 +11,7 @@ PACKAGES = ("cmd/amnezia-two-hop-health", "cmd/amnezia-two-hop-bridge",
             "twohophealth", "serverbridge")
 WORKERS = ("client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
            "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py",
-           "exit_protocol_data.py")
+           "exit_protocol_data.py", "exit_runtime.py")
 
 
 def sources(repository):

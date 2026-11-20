@@ -108,12 +108,12 @@ def private_record(path):
     return value
 
 
-def publish_record(path, value):
+def publish_bytes(path, raw):
     # Unique exclusive staging avoids truncating a pre-existing pending inode.
     fd, temporary = tempfile.mkstemp(prefix=".exit-material-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as output:
-            output.write(canonical(value))
+            output.write(raw)
             output.flush()
             os.fsync(output.fileno())
         os.replace(temporary, path)
@@ -125,6 +125,10 @@ def publish_record(path, value):
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def publish_record(path, value):
+    publish_bytes(path, canonical(value))
 
 
 def initialize_wireguard(directory, spec, binding, run=command):

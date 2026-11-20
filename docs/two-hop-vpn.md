@@ -13,6 +13,20 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- `exit_runtime.py`: namespace-owned WG/AWG2 exit
+  listener and private signed/HMAC health, bound to saved material and public
+  identity. Exact peer forwarding/NAT, private-WAN destination guard and IPv6
+  forwarding drop are installed before listener startup. Native children share
+  the gateway's parent-death process helper. Public status reports process
+  observation only, never readiness or admission. Python discovery passed 104
+  tests. Real WireGuard-device→AWG2/WG production-exit-owner suites passed with
+  a separate WAN peer, DNS/link/process-loss recovery, denied private health over
+  the public underlay and graceful exit cleanup. The fixture waits for native
+  first-leg handshake retransmission after intentionally closed admission.
+  Updated full Linux app/service build, 35/35 CTest, installed identity/material/
+  export and real SFTP regressions passed. Host lifecycle/
+  services, other exit protocols and installer wiring remain incomplete.
+
 - Private service-client export/read:
   the root material job revalidates current private state and publishes a
   designated-SSH-UID 0600 snapshot containing only the native service profile,

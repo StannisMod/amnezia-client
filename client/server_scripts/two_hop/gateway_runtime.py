@@ -119,6 +119,18 @@ class Spec:
         self.mtu = config["mtu"]
 
 
+def spawn_bound(arguments):
+    """Foreground native children die even if their single-threaded owner is killed."""
+    parent = os.getpid()
+    def bind_parent_lifetime():
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
+            os._exit(127)
+    return subprocess.Popen(arguments, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True,
+                            preexec_fn=bind_parent_lifetime)
+
+
 class Processes:
     def __init__(self, spec, directory):
         self.spec, self.directory = spec, directory
@@ -145,16 +157,7 @@ class Processes:
         return self.command(["ip", "link", "show", "dev", "hop0"], check=False) == 0
 
     def spawn(self, arguments):
-        parent = os.getpid()
-        def bind_parent_lifetime():
-            # Foreground adapters must not survive a killed supervisor and
-            # retain the private SOCKS port. Main is single-threaded at fork.
-            libc = ctypes.CDLL(None, use_errno=True)
-            if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
-                os._exit(127)
-        self.children.append(subprocess.Popen(arguments, stdout=subprocess.DEVNULL,
-                                               stderr=subprocess.DEVNULL, start_new_session=True,
-                                               preexec_fn=bind_parent_lifetime))
+        self.children.append(spawn_bound(arguments))
 
     def start(self):
         require(not self.started, "hop_client_already_started")

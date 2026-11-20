@@ -243,6 +243,8 @@ def setup_peer(protocol, directory, ns, spawn):
     initialized = initialize_wireguard(directory, protocol_spec, binding)
     assert initialize_wireguard(directory, protocol_spec, binding) == initialized
     material = private_record(directory / "material.json")["material"]
+    if os.environ.get("AMNEZIA_TWO_HOP_EXIT_RUNTIME") == "1":
+        return material["nativeProfile"], 51820
     daemon = spawn("exit", [binary, "-f", peer_name])
     wait_for(lambda: daemon.poll() is None
              and ns("exit", "ip", "link", "show", "dev", peer_name, check=False).returncode == 0,
@@ -258,7 +260,10 @@ def setup_peer(protocol, directory, ns, spawn):
 
 
 def scenario(protocol):
-    names = {role: "amz2-rt-" + uuid.uuid4().hex[:8] + "-" + role for role in ("entry", "exit", "client")}
+    real_exit = os.environ.get("AMNEZIA_TWO_HOP_EXIT_RUNTIME") == "1"
+    assert not real_exit or protocol in ("amnezia-wireguard", "amnezia-awg2")
+    roles = ("entry", "exit", "client", *(("internet", "underlay") if real_exit else ()))
+    names = {role: "amz2-rt-" + uuid.uuid4().hex[:8] + "-" + role for role in roles}
     children = []
     def ns(role, *args, **kwargs):
         return run("ip", "netns", "exec", names[role], *args, **kwargs)
@@ -281,19 +286,44 @@ def scenario(protocol):
             run("ip", "netns", "add", name)
         for role in names:
             ns(role, "ip", "link", "set", "lo", "up")
-        link("entry", "eth0", "192.0.2.2/24", "exit", "eth0", "192.0.2.100/24")
+        if real_exit:
+            # A separate L2 underlay must carry the device's first tunnel.
+            # The hardened exit is not an unrelated public transit router.
+            ns("underlay", "ip", "link", "add", "br0", "type", "bridge")
+            ns("underlay", "ip", "link", "set", "br0", "up")
+            for role, address in (("entry", "192.0.2.2/24"), ("exit", "192.0.2.100/24"),
+                                  ("client", "192.0.2.200/24")):
+                first, second = "a" + uuid.uuid4().hex[:6], "b" + uuid.uuid4().hex[:6]
+                run("ip", "link", "add", first, "type", "veth", "peer", "name", second)
+                run("ip", "link", "set", first, "netns", names[role])
+                run("ip", "link", "set", second, "netns", names["underlay"])
+                ns(role, "ip", "link", "set", first, "name", "eth0")
+                ns(role, "ip", "addr", "add", address, "dev", "eth0")
+                ns(role, "ip", "link", "set", "eth0", "up")
+                ns("underlay", "ip", "link", "set", second, "master", "br0")
+                ns("underlay", "ip", "link", "set", second, "up")
+        else:
+            link("entry", "eth0", "192.0.2.2/24", "exit", "eth0", "192.0.2.100/24")
+        if real_exit:
+            link("exit", "eth2", "198.18.0.1/24", "internet", "eth0", "198.18.0.2/24")
+            ns("exit", "ip", "route", "add", "default", "via", "198.18.0.2")
+            ns("exit", "sysctl", "-qw", "net.ipv4.ip_forward=1")
         real_entry = os.environ.get("AMNEZIA_TWO_HOP_REAL_ENTRY") == "1"
         if real_entry:
             # The exit fixture also acts as the public underlay router. Device
             # traffic still enters entry only through its authenticated WG peer.
-            link("exit", "eth1", "203.0.113.1/24", "client", "eth0", "203.0.113.2/24")
-            ns("exit", "sysctl", "-qw", "net.ipv4.ip_forward=1")
-            ns("client", "ip", "route", "add", "192.0.2.2/32", "via", "203.0.113.1")
+            if real_exit:
+                ns("client", "ip", "route", "add", "192.0.2.2/32", "dev", "eth0")
+            else:
+                link("exit", "eth1", "203.0.113.1/24", "client", "eth0", "203.0.113.2/24")
+                ns("exit", "sysctl", "-qw", "net.ipv4.ip_forward=1")
+                ns("client", "ip", "route", "add", "192.0.2.2/32", "via", "203.0.113.1")
         else:
             link("entry", "wg0", "10.201.0.1/24", "client", "wg0", "10.201.0.2/24")
         ns("entry", "ip", "route", "add", "default", "via", "192.0.2.100")
         for target in ("172.30.255.1/32", "198.18.0.2/32"):
-            ns("exit", "ip", "addr", "add", target, "dev", "lo")
+            if not real_exit:
+                ns("exit", "ip", "addr", "add", target, "dev", "lo")
         ns("entry", "sysctl", "-qw", "net.ipv4.ip_forward=1")
         for interface in ("all", "default", "eth0", *(() if real_entry else ("wg0",))):
             ns("entry", "sysctl", "-qw", f"net.ipv4.conf.{interface}.rp_filter=0")
@@ -323,7 +353,8 @@ def scenario(protocol):
                     ns(role, "ip", "link", "set", interface, "mtu", "1380", "up")
             ns("client", "ip", "route", "add", "default", "via", "10.201.0.1")
             native, transport_port = setup_peer(protocol, directory, ns, spawn)
-            spawn("exit", ["python3", "-c", SERVER])
+            spawn("internet" if real_exit else "exit", ["python3", "-c",
+                SERVER.replace("(udp,tcp,echo,private_echo)", "(udp,tcp,echo)") if real_exit else SERVER])
             health_config = directory / "health.json"
             identity_path = directory / "identity.json"
             initialize = (str(HELPERS / "amnezia-two-hop-health"), "--initialize-identity",
@@ -332,14 +363,35 @@ def scenario(protocol):
             assert json.loads(ns("exit", *initialize).stdout) == public_identity
             assert set(public_identity) == {"version", "pairId", "publicKey"}
             private_identity = private_json(identity_path)
-            save_private(health_config, {
-                "version": 1, "pairId": PAIR, "address": "172.30.255.1",
-                "adminPort": 62000, "clientPort": 62001,
-                "adminKey": private_identity["adminKey"],
-                "signingKey": private_identity["signingKey"],
-                "resolvers": ["198.18.0.2"],
-            })
-            spawn("exit", [str(HELPERS / "amnezia-two-hop-health"), "--config", str(health_config)])
+            if real_exit:
+                exit_directory = directory / "exit-runtime"
+                exit_directory.mkdir(mode=0o700)
+                exit_config = directory / "exit-runtime.json"
+                material_record = private_record(directory / "material.json")
+                save_private(exit_config, {
+                    "version": 1, "pairId": PAIR, "binding": material_record["binding"],
+                    "materialDigest": hashlib.sha256(canonical(material_record)).hexdigest(),
+                    "publicKey": public_identity["publicKey"], "wan": "eth2",
+                    "health": {"address": "172.30.255.1", "adminPort": 62000, "clientPort": 62001,
+                               "resolvers": ["198.18.0.2"]},
+                })
+                exit_owner = spawn("exit", ["python3", str(SCRIPTS / "exit_runtime.py"),
+                    "--config", str(exit_config), "--material", str(directory / "material.json"),
+                    "--identity", str(identity_path), "--state-dir", str(exit_directory)],
+                    {**os.environ, "AMNEZIA_TWO_HOP_EXIT_NAMESPACE": PAIR})
+                wait_for(lambda: exit_owner.poll() is None and (exit_directory / "status.json").exists(),
+                         "production exit runtime failed to start")
+                spawn("exit", ["python3", "-c",
+                    SERVER.replace("(udp,tcp,echo,private_echo)", "(private_echo,)")])
+            else:
+                save_private(health_config, {
+                    "version": 1, "pairId": PAIR, "address": "172.30.255.1",
+                    "adminPort": 62000, "clientPort": 62001,
+                    "adminKey": private_identity["adminKey"],
+                    "signingKey": private_identity["signingKey"],
+                    "resolvers": ["198.18.0.2"],
+                })
+                spawn("exit", [str(HELPERS / "amnezia-two-hop-health"), "--config", str(health_config)])
             spec = {
                 "version": 1, "pairId": PAIR, "entryProtocol": "amnezia-wireguard",
                 "exitProtocol": protocol, "wan": "eth0", "nativeProfile": native,
@@ -409,7 +461,41 @@ def scenario(protocol):
             assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
             save_private(state / "control.json", {"version": 1, "pairId": PAIR, "admit": True})
             wait_for(lambda: status().get("admitted") is True, "activation never admitted users")
-            ns("client", "python3", "-c", PROBE)
+            if real_entry:
+                # The first handshake may have hit intentionally closed entry
+                # admission. Wait for its bounded native retransmission rather
+                # than racing a one-second data probe against that backoff.
+                def first_leg_authenticated():
+                    for role, device in (("entry", "wg0"), ("client", "devicewg")):
+                        peers = ns(role, "wg", "show", device, "latest-handshakes").stdout.splitlines()
+                        if len(peers) != 1 or int(peers[0].split()[1]) == 0:
+                            return False
+                    return True
+                wait_for(first_leg_authenticated, "real first-leg peers never authenticated after admission")
+            if real_exit:
+                ns("exit", "nft", "insert", "rule", "inet", "amnezia_two_hop_exit", "forward", "counter")
+                ns("exit", "nft", "insert", "rule", "inet", "amnezia_two_hop_exit", "input", "counter")
+                ns("exit", "nft", "insert", "rule", "ip", "amnezia_two_hop_exit", "nat", "counter")
+                first_probe = ns("client", "python3", "-c", PROBE, check=False)
+                if first_probe.returncode:
+                    print("public gateway status:", status(), flush=True)
+                    for role, device in (("client", "devicewg"), ("entry", "wg0"),
+                                         ("exit", "exitawg" if protocol == "amnezia-awg2" else "exitwg")):
+                        raw = ns(role, "wg" if device != "exitawg" else "awg",
+                                 "show", device, "latest-handshakes").stdout.splitlines()
+                        print(role, "handshakes:", [int(line.split()[1]) for line in raw], flush=True)
+                    for role in ("entry", "exit", "internet"):
+                        print(role, "routes:", ns(role, "ip", "-4", "route", "show").stdout.decode(), flush=True)
+                        print(role, "links:", ns(role, "ip", "-s", "link").stdout.decode(), flush=True)
+                    print("exit rules:", ns("exit", "nft", "list", "ruleset").stdout.decode(), flush=True)
+                    print("WAN peer listeners:", ns("internet", "ss", "-lun").stdout.decode(), flush=True)
+                    raise AssertionError("real exit forward/NAT probe failed")
+            else:
+                ns("client", "python3", "-c", PROBE)
+            if real_exit:
+                assert ns("entry", "python3", "-c", CLIENT_HEALTH.replace("0xa203", "0xa200"),
+                          "1", public_identity["publicKey"], check=False).returncode != 0, (
+                    "private signed health was reachable through the public underlay")
             if real_entry:
                 for role, interface in (("entry", "wg0"), ("client", "devicewg")):
                     handshakes = ns(role, "wg", "show", interface, "latest-handshakes").stdout.splitlines()
@@ -468,8 +554,18 @@ add rule ip amnezia_runtime_fixture egress oifname "eth0" tcp dport TRANSPORT_PO
             gateway.wait(timeout=15)
             assert private_json(state / "status.json")["admitted"] is False
             assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
+            if real_exit:
+                exit_owner.terminate()
+                exit_owner.wait(timeout=15)
+                assert exit_owner.returncode == 0
+                assert not (exit_directory / "status.json").exists()
+                assert not (exit_directory / "health.json").exists()
+                assert ns("exit", "ip", "link", "show", "dev",
+                          "exitwg" if protocol == "amnezia-wireguard" else "exitawg",
+                          check=False).returncode != 0
             print("PASS: real", protocol,
                   "(WireGuard device ingress)" if real_entry else "(synthetic device ingress)",
+                  "(production exit owner)" if real_exit else "(fixture exit peer)",
                   "compiled exit health, DNS failure/recovery, closed staging, encrypted-link failure,"
                   " interface recovery, SIGKILL lease expiry and supervisor restart")
     finally:

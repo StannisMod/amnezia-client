@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Namespace-owned exit listener + signed health, not a host installer."""
+import argparse
+import base64
+import fcntl
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import time
+import uuid
+
+from exit_protocol_data import canonical, private_record, publish_bytes, publish_record, validate_wireguard
+from gateway_runtime import private_bytes, private_v4, require, spawn_bound
+from import_staged import check_directory
+from network_policy import interface
+
+TABLE = "amnezia_two_hop_exit"
+
+
+class Spec:
+    def __init__(self, value, material):
+        require(isinstance(value, dict) and set(value) == {
+            "version", "pairId", "binding", "materialDigest", "publicKey", "wan", "health"
+        } and type(value["version"]) is int and value["version"] == 1, "invalid_exit_runtime_fields")
+        pair = value["pairId"]
+        require(isinstance(pair, str) and str(uuid.UUID(pair)) == pair and uuid.UUID(pair).int,
+                "invalid_exit_runtime_pair")
+        self.pair, self.binding, self.digest = pair, value["binding"], value["materialDigest"]
+        require(all(isinstance(raw, str) and re.fullmatch(r"[0-9a-f]{64}", raw)
+                    for raw in (self.binding, self.digest)), "invalid_exit_runtime_digest")
+        require(hashlib.sha256(canonical(material)).hexdigest() == self.digest
+                and material.get("binding") == self.binding, "exit_runtime_material_mismatch")
+        self.protocol, _, self.network, _ = validate_wireguard(material["spec"])
+        require(self.protocol in ("amnezia-wireguard", "amnezia-awg2"), "unsupported_exit_runtime_protocol")
+        self.tool = "wg" if self.protocol == "amnezia-wireguard" else "awg"
+        self.binary = "wireguard-go" if self.tool == "wg" else "amneziawg-go"
+        self.tunnel = "exitwg" if self.tool == "wg" else "exitawg"
+        self.wan = interface(value["wan"])
+        require(self.wan not in (self.tunnel, "lo"), "invalid_exit_runtime_wan")
+        self.port, self.mtu = material["spec"]["port"], material["spec"]["mtu"]
+        self.data = material["material"]
+        require(set(self.data) == {"serverConfig", "nativeProfile", "serverAddress", "mtu"}
+                and self.data["serverAddress"] == f"{self.network[1]}/{self.network.prefixlen}"
+                and self.data["mtu"] == self.mtu and isinstance(self.data["serverConfig"], str),
+                "invalid_exit_runtime_material")
+        self.pin = value["publicKey"]
+        raw_pin = base64.b64decode(self.pin, validate=True)
+        require(len(raw_pin) == 32 and base64.b64encode(raw_pin).decode() == self.pin, "invalid_exit_runtime_pin")
+        self.health = value["health"]
+        require(isinstance(self.health, dict) and set(self.health) == {
+            "address", "adminPort", "clientPort", "resolvers"
+        }, "invalid_exit_runtime_health")
+        address = ipaddress.ip_address(self.health["address"])
+        require(private_v4(address) and str(address) == self.health["address"]
+                and address not in self.network, "invalid_exit_runtime_health_address")
+        for name in ("adminPort", "clientPort"):
+            require(type(self.health[name]) is int and 1 <= self.health[name] <= 65535,
+                    "invalid_exit_runtime_health_port")
+        require(self.health["adminPort"] != self.health["clientPort"], "duplicate_exit_health_ports")
+        require(self.port not in (self.health["adminPort"], self.health["clientPort"]),
+                "exit_health_transport_port_conflict")
+        resolvers = self.health["resolvers"]
+        require(isinstance(resolvers, list) and 1 <= len(resolvers) <= 4, "invalid_exit_runtime_resolvers")
+        for resolver in resolvers:
+            ip = ipaddress.ip_address(resolver)
+            require(ip.version == 4 and str(ip) == resolver and not ip.is_unspecified
+                    and not ip.is_multicast and not ip.is_loopback, "invalid_exit_runtime_resolver")
+
+    def policy(self):
+        # Only the authenticated service peer forwards to WAN. Private health
+        # sockets are reachable through the tunnel, not the public interface.
+        return f"""
+add table inet {TABLE}
+table inet {TABLE} {{
+ chain input {{
+  type filter hook input priority -10; policy drop;
+  iifname "lo" accept
+  ct state established,related accept
+  meta nfproto ipv6 drop
+  udp dport {self.port} accept
+  iifname "{self.tunnel}" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
+ }}
+ chain forward {{
+  type filter hook forward priority -10; policy drop;
+  meta nfproto ipv6 drop
+  iifname "{self.wan}" oifname "{self.tunnel}" ct state established,related accept
+  iifname "{self.tunnel}" ip daddr {{ 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }} drop
+  iifname "{self.tunnel}" oifname "{self.wan}" ip saddr {self.network[2]} accept
+ }}
+}}
+add table ip {TABLE}
+table ip {TABLE} {{
+ chain nat {{
+  type nat hook postrouting priority 100; policy accept;
+  iifname "{self.tunnel}" oifname "{self.wan}" ip saddr {self.network[2]} masquerade
+ }}
+}}
+"""
+
+
+def run(arguments, data=None, check=True):
+    result = subprocess.run(arguments, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
+    require(not check or result.returncode == 0, "exit_runtime_command_failed")
+    return result
+
+
+def _serve(spec, identity_path, directory):
+    require(os.environ.get("AMNEZIA_TWO_HOP_EXIT_NAMESPACE") == spec.pair,
+            "dedicated_exit_namespace_required")
+    check_directory(directory, os.geteuid())
+    identity = private_record(identity_path)
+    require(identity.get("pairId") == spec.pair, "exit_runtime_identity_pair_mismatch")
+    public = json.loads(run(["/usr/local/bin/amnezia-two-hop-health", "--initialize-identity",
+                             str(identity_path), "--pair-id", spec.pair]).stdout)
+    require(public.get("publicKey") == spec.pin, "exit_runtime_identity_pin_changed")
+    # Never adopt or flush pre-existing interfaces/tables.
+    require(run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode != 0,
+            "exit_runtime_interface_exists")
+    for family in ("inet", "ip"):
+        require(run(["nft", "list", "table", family, TABLE], check=False).returncode != 0,
+                "exit_runtime_policy_exists")
+    addresses = json.loads(run(["ip", "-j", "-4", "addr", "show"]).stdout)
+    require(all(item.get("local") != spec.health["address"]
+                for device in addresses for item in device.get("addr_info", [])),
+            "exit_runtime_health_address_exists")
+    expected_health = {"version": 1, "pairId": spec.pair, **spec.health,
+                       "adminKey": identity["adminKey"], "signingKey": identity["signingKey"]}
+    for name, expected in (("server.conf", spec.data["serverConfig"].encode()),
+                           ("health.json", canonical(expected_health))):
+        path = directory / name
+        if os.path.lexists(path):
+            info = path.lstat()
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and info.st_mode & 0o7777 == 0o600
+                    and private_bytes(path, maximum=131072) == expected,
+                    "exit_runtime_private_file_conflict")
+    if os.path.lexists(directory / "status.json"):
+        old = private_record(directory / "status.json")
+        require(old.get("pairId") == spec.pair and old.get("binding") == spec.binding
+                and old.get("materialDigest") == spec.digest, "exit_runtime_status_conflict")
+    children, policy, health_address, status_owned = [], False, False, False
+    owned_files = set()
+    stop = False
+    def halt(*_):
+        nonlocal stop
+        stop = True
+    signal.signal(signal.SIGTERM, halt)
+    signal.signal(signal.SIGINT, halt)
+    try:
+        policy = True
+        run(["nft", "-f", "-"], spec.policy().encode())
+        server_path = directory / "server.conf"
+        # Keys stay in a private file; never in command arguments.
+        owned_files.add("server.conf")
+        publish_bytes(server_path, spec.data["serverConfig"].encode())
+        children.append(spawn_bound([spec.binary, "-f", spec.tunnel]))
+        deadline = time.monotonic() + 15
+        while run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode:
+            require(not stop and children[0].poll() is None and time.monotonic() < deadline,
+                    "exit_listener_interface_timeout")
+            time.sleep(0.05)
+        run([spec.tool, "setconf", spec.tunnel, str(server_path)])
+        run(["ip", "addr", "add", spec.data["serverAddress"], "dev", spec.tunnel])
+        run(["ip", "link", "set", spec.tunnel, "mtu", str(spec.mtu), "up"])
+        health_address = True
+        run(["ip", "addr", "add", spec.health["address"] + "/32", "dev", "lo"])
+        health_path = directory / "health.json"
+        owned_files.add("health.json")
+        publish_record(health_path, expected_health)
+        children.append(spawn_bound(["/usr/local/bin/amnezia-two-hop-health", "--config", str(health_path)]))
+        while not stop:
+            require(all(child.poll() is None for child in children)
+                    and run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode == 0,
+                    "exit_runtime_child_failed")
+            # Public process observation only; never a readiness/admission lease.
+            status_owned = True
+            publish_record(directory / "status.json", {
+                "version": 1, "pairId": spec.pair, "binding": spec.binding,
+                "materialDigest": spec.digest, "processesRunning": True,
+                "observedMonotonicMs": int(time.monotonic() * 1000),
+            })
+            time.sleep(0.5)
+    finally:
+        if status_owned:
+            (directory / "status.json").unlink(missing_ok=True)
+        for child in reversed(children):
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+        if children:
+            run(["ip", "link", "del", spec.tunnel], check=False)
+        if health_address:
+            run(["ip", "addr", "del", spec.health["address"] + "/32", "dev", "lo"], check=False)
+        if policy:
+            for family in ("inet", "ip"):
+                run(["nft", "delete", "table", family, TABLE], check=False)
+        for name in owned_files:
+            (directory / name).unlink(missing_ok=True)
+
+
+def serve(spec, identity_path, directory):
+    directory = Path(directory)
+    check_directory(directory, os.geteuid())
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _serve(spec, identity_path, directory)
+    finally:
+        os.close(fd)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    for name in ("config", "material", "identity", "state-dir"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    args = parser.parse_args()
+    spec = Spec(private_record(args.config), private_record(args.material))
+    serve(spec, args.identity, args.state_dir)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
+        raise SystemExit("two_hop_exit_runtime_failed")
