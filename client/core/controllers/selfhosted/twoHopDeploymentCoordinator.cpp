@@ -2,10 +2,95 @@
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include "secureQSettings.h"
 #include "importController.h"
 
 namespace amnezia {
+TwoHopWorkerResult TwoHopDeploymentCoordinator::advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,
+    SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer)
+{
+    switch (journal.operation().step) {
+    case TwoHopOperation::Step::Preflight:
+        return preflight(journal, settings, sessions.entry(), sessions.exit());
+    case TwoHopOperation::Step::PrepareExit:
+        return prepareExit(journal, inputs.exitProtocolSpec, inputs.exitHealth, settings, sessions.exit());
+    case TwoHopOperation::Step::PrepareEntry:
+        return prepareEntry(journal, inputs.entryProtocolSpec, inputs.entryNetwork, inputs.entryRuntime,
+            settings, sessions.entry(), sessions.exit());
+    case TwoHopOperation::Step::Verify:
+        return verifyClosed(journal, settings, sessions.entry());
+    case TwoHopOperation::Step::Activate:
+        return activateAndImportDevice(journal, settings, sessions.entry(), importer);
+    case TwoHopOperation::Step::RemoveEntry:
+    case TwoHopOperation::Step::RemoveExit:
+        return removeNext(journal, settings, sessions.entry(), sessions.exit());
+    case TwoHopOperation::Step::Complete:
+    case TwoHopOperation::Step::Removed:
+        return {ErrorCode::NoError, true, {}};
+    }
+    return {ErrorCode::SshInternalError, false, {}};
+}
+
+TwoHopWorkerResult TwoHopDeploymentCoordinator::preflight(TwoHopDeploymentJournal &journal,
+    SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit)
+{
+    const auto failed = [] { return TwoHopWorkerResult {ErrorCode::SshInternalError, false, {}}; };
+    auto operation = journal.operation();
+    if (operation.step != TwoHopOperation::Step::Preflight)
+        return failed();
+    if (!operation.pending) {
+        if (!journal.begin(settings))
+            return failed();
+        operation = journal.operation();
+    }
+    // Read-only prerequisite observation. Dependency installation must have a
+    // separate durable bounded job; never hide package installs in a 30s RPC.
+    const QByteArray script = R"PY(import hashlib,json,os,pathlib,platform,shutil,stat,subprocess
+assert os.geteuid()==0 and platform.system()=="Linux" and platform.machine()=="x86_64"
+identity=pathlib.Path("/etc/machine-id").read_text().strip()
+assert len(identity)==32 and all(c in "0123456789abcdef" for c in identity) and identity!="0"*32
+assert pathlib.Path("/run/systemd/system").is_dir()
+assert stat.S_ISCHR(os.stat("/dev/net/tun").st_mode)
+assert all(shutil.which(tool) for tool in ("docker","systemctl","ip","iptables"))
+assert pathlib.Path("/sys/fs/cgroup/cgroup.controllers").is_file()
+for command in (["docker","info"],["docker","buildx","version"]):
+    subprocess.run(command,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+print(json.dumps({"version":1,"machineDigest":hashlib.sha256(identity.encode()).hexdigest(),"ready":True},sort_keys=True,separators=(",",":")))
+)PY";
+    const auto encoded = script.toBase64();
+    const QString command = "sudo -n python3 -I -c 'import base64;exec(base64.b64decode(\""
+        + QString::fromLatin1(encoded) + "\"))'";
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    QJsonObject reports;
+    for (const auto &role : {QStringLiteral("entry"), QStringLiteral("exit")}) {
+        QByteArray output;
+        const auto error = (role == "entry" ? entry : exit).runPublicCommand(command, output);
+        if (error != ErrorCode::NoError)
+            return {error, false, {}};
+        if (output.size() > 1024)
+            return failed();
+        const auto report = QJsonDocument::fromJson(output).object();
+        if (report.keys() != QStringList({"machineDigest", "ready", "version"})
+            || !report.value("version").isDouble() || report.value("version").toDouble() != 1
+            || !report.value("ready").isBool() || !report.value("ready").toBool()
+            || !digest.match(report.value("machineDigest").toString()).hasMatch())
+            return failed();
+        reports.insert(role, report);
+    }
+    if (reports.value("entry").toObject().value("machineDigest")
+        == reports.value("exit").toObject().value("machineDigest"))
+        return failed();
+    const auto requestDigest = QString::fromLatin1(QCryptographicHash::hash(
+        QJsonDocument(operation.toJson()).toJson(QJsonDocument::Compact) + script, QCryptographicHash::Sha256).toHex());
+    const auto receiptDigest = QString::fromLatin1(QCryptographicHash::hash(
+        QJsonDocument(reports).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+    if (!journal.acknowledge(operation, requestDigest, receiptDigest, settings))
+        return failed();
+    return {ErrorCode::NoError, true, {{"version", 1}, {"pairId", operation.topology.id},
+        {"step", "preflight"}, {"requestDigest", requestDigest}, {"complete", true}}};
+}
+
 std::unique_ptr<TwoHopReviewedSessions> TwoHopReviewedSessions::open(
     const TwoHopDeploymentJournal &journal, const ServerCredentials &entry, const ServerCredentials &exit)
 {

@@ -274,6 +274,36 @@ private slots:
         auto journal = TwoHopDeploymentJournal::create(operation().topology, entry, entryPin, exit, exitPin);
         QVERIFY(journal);
         QVERIFY(journal->persistInitial(settings));
+        SecureQSettings preflightSettings("TwoHopWorkerTest", "preflight", nullptr, false);
+        auto preflightJournal = *journal;
+        QVERIFY(preflightJournal.persistInitial(preflightSettings));
+        struct PreflightTransport final : TwoHopSshTransport {
+            QByteArray machine = QByteArray(64, 'a');
+            int calls = 0;
+            ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
+            {
+                ++calls;
+                if (!command.startsWith("sudo -n python3 -I -c "))
+                    return ErrorCode::SshInternalError;
+                output = QJsonDocument(QJsonObject {{"version", 1}, {"ready", true},
+                    {"machineDigest", QString::fromLatin1(machine)}}).toJson(QJsonDocument::Compact);
+                return ErrorCode::NoError;
+            }
+            ErrorCode uploadPrivate(const QString &, const QByteArray &) override { return ErrorCode::SshInternalError; }
+        } preflightEntry, preflightExit;
+        QVERIFY(TwoHopDeploymentCoordinator::preflight(preflightJournal, preflightSettings,
+            preflightEntry, preflightExit).error != ErrorCode::NoError);
+        QVERIFY(preflightJournal.operation().pending);
+        QCOMPARE(preflightJournal.operation().step, TwoHopOperation::Step::Preflight);
+        preflightExit.machine = QByteArray(64, 'b');
+        const auto preflight = TwoHopDeploymentCoordinator::preflight(
+            preflightJournal, preflightSettings, preflightEntry, preflightExit);
+        QCOMPARE(preflight.error, ErrorCode::NoError);
+        QVERIFY(preflight.complete);
+        QCOMPARE(preflightJournal.operation().step, TwoHopOperation::Step::PrepareExit);
+        QVERIFY(!preflightJournal.operation().pending);
+        QCOMPARE(preflightEntry.calls, 2);
+        QCOMPARE(preflightExit.calls, 2);
         auto stale = *journal;
         QVERIFY(journal->begin(settings));
         QVERIFY(journal->operation().pending);

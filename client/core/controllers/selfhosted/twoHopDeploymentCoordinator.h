@@ -29,6 +29,19 @@ private:
 class TwoHopDeploymentCoordinator
 {
 public:
+    struct Inputs {
+        QJsonObject entryProtocolSpec;
+        QJsonObject exitProtocolSpec;
+        QJsonObject exitHealth;
+        QJsonObject entryNetwork;
+        QJsonObject entryRuntime;
+    };
+    // Production single-step dispatcher; caller schedules retries, never builds
+    // concurrently. Only the reviewed pair owner supplies management transports.
+    static TwoHopWorkerResult advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,
+        SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer);
+    static TwoHopWorkerResult preflight(TwoHopDeploymentJournal &journal,
+        SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit);
     static std::optional<TwoHopHealthEndpoint> preparedExitHealth(
         const TwoHopDeploymentJournal &journal, SecureQSettings &settings);
     static TwoHopWorkerResult activateAndImportDevice(TwoHopDeploymentJournal &journal,
