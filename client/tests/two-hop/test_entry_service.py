@@ -1,0 +1,105 @@
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two_hop"))
+from exit_protocol_data import private_record
+from gateway_runtime import save_private
+from host_service import EntryServiceJob
+from test_host_job import request
+
+
+@unittest.skipUnless(os.geteuid() == 0, "private root service fixture")
+class EntryServiceTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        save_private(self.directory / "gateway.json", {})
+        self.request = request()
+        test = self
+        class Manager:
+            def __init__(self):
+                self.directory = test.directory / "units"
+                self.directory.mkdir(mode=0o700)
+            def guard(self, *_args, **_kwargs):
+                pass
+            def reload(self):
+                pass
+            def enable(self, name):
+                assert private_record(test.directory / "entry-service-control.json")["running"]
+            def disable(self, name):
+                assert not private_record(test.directory / "entry-service-control.json")["running"]
+            def active(self, name):
+                return True
+        class Runtime:
+            entry_name = "entry"
+            removed = False
+            closed = 0
+            admitted = False
+            healthy = True
+            def owned(self, *_args):
+                return None
+            def listener_running(self, *_args):
+                return False
+            def reconcile_closed(self):
+                assert private_record(test.directory / "entry-service-job.json")["request"] == test.request
+                self.closed += 1
+                return True
+            def activation_ready(self, admitted):
+                return self.healthy and self.admitted is admitted
+            def reconcile(self, admit):
+                assert private_record(test.directory / "entry-service-activation.json")["step"] == "activate"
+                self.admitted = admit and self.healthy
+                return self.admitted
+            def remove(self):
+                assert not private_record(test.directory / "entry-service-control.json")["running"]
+                self.removed = True
+        self.runtime = Runtime()
+        self.job = EntryServiceJob(self.directory, Manager(), lambda *_args: self.runtime)
+
+    def test_pending_before_effects_closed_reconciliation_and_no_resurrection(self):
+        receipt = self.job.install(self.request)
+        self.assertFalse(receipt["complete"])
+        self.assertNotIn("admitted", receipt)
+        self.assertTrue(self.job.tick(self.request))
+        self.assertTrue(self.job.poll(self.request)["complete"])
+        self.assertEqual(self.runtime.closed, 1)
+        unit = self.job.unit(self.request).decode()
+        self.assertIn("--serve --entry", unit)
+        self.assertIn("PartOf=docker.service", unit)
+        removal = {key: self.request[key] for key in (
+            "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
+        removal.update(step="remove-entry", revision="7", planDigest=self.job.validate_request(self.request))
+        self.assertTrue(self.job.stop(self.request, removal)["complete"])
+        self.assertTrue(self.runtime.removed)
+        self.assertFalse(self.job.tick(self.request))
+        with self.assertRaises(ValueError):
+            self.job.install(self.request)
+
+    def test_activation_is_bound_durable_and_requires_current_verified_closed_path(self):
+        self.job.install(self.request)
+        self.job.tick(self.request)
+        action = {key: self.request[key] for key in (
+            "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
+        action.update(step="activate", revision="5", planDigest=self.job.validate_request(self.request))
+        self.runtime.healthy = False
+        with self.assertRaises(ValueError):
+            self.job.activate(self.request, action)
+        self.assertFalse(self.job.service_path("-activation.json").exists())
+        self.runtime.healthy = True
+        self.assertFalse(self.job.activate(self.request, action)["complete"])
+        self.assertFalse(self.runtime.admitted)
+        self.job.tick(self.request)
+        self.assertTrue(self.job.activate(self.request, action)["complete"])
+        self.runtime.healthy = False
+        self.job.tick(self.request)
+        self.assertFalse(self.runtime.admitted)
+        with self.assertRaises(ValueError):
+            self.job.activate(self.request, {**action, "revision": "6"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -13,6 +13,22 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Persistent entry supervision/activation (closed-service systemd acceptance passed):
+  `host_service.py --entry` reuses owned unit installation and durable running/
+  stopped state. Closed preparation is the default; a separate exact-bound
+  activation request requires current closed gateway/listener observations in
+  the same live namespace before persisting desired admission. Reconciliation
+  closes admission on unhealthy/stale observations or namespace repair, and
+  waits for listener readiness before reopening. Python131 passed.
+  Actual activated installed two-host/reboot acceptance and key-loss removal
+  recovery for entry remain unfinished; gateway container isolation also still
+  needs hardening. These are not a finished installer.
+  Real installed entry service with an intentionally unavailable exit remained
+  closed, recovered gateway/supervisor SIGKILL and stopped durably with unchanged
+  keys. Exit systemd and WG→AWG2/WG traffic regressions passed. Full Linux build,
+  35/35 CTest, SFTP/bootstrap and image-job recovery passed; installed
+  activated-path acceptance is still pending.
+
 - `MaterialEntryRuntime` (actual Docker acceptance passed) now replaces the
   default pre-staged-volume path in installed `HostJob`: it binds completed entry
   material/image/source to the prepare-entry operation, validates private gateway

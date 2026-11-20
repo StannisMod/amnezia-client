@@ -125,6 +125,29 @@ class HostRuntimeTest(unittest.TestCase):
         self.assertTrue(self.runtime.reconcile_closed())
         self.assertEqual(self.docker.commands, [])
 
+    def test_authorized_admission_waits_for_gateway_observation(self):
+        self.pair()
+        self.status()
+        self.assertFalse(self.runtime.reconcile(True))
+        self.assertTrue(json.loads((self.directory / "control.json").read_text())["admit"])
+        self.status(admitted=True)
+        self.assertTrue(self.runtime.reconcile(True))
+        self.assertEqual(self.docker.commands, [])
+
+    def test_admitted_recovery_closes_before_restart_or_unhealthy_stop(self):
+        for gateway_running, healthy in ((False, True), (True, False)):
+            self.pair(gateway_running=gateway_running)
+            self.status(admitted=True, hopHealthy=healthy)
+            self.assertFalse(self.runtime.reconcile(True))
+            self.assertFalse(json.loads((self.directory / "control.json").read_text())["admit"])
+
+    def test_listener_observation_required_before_opening(self):
+        self.pair()
+        self.status()
+        self.runtime.listener_running = lambda _: False
+        self.assertFalse(self.runtime.reconcile(True))
+        self.assertFalse(json.loads((self.directory / "control.json").read_text())["admit"])
+
     def test_stale_wrong_pair_open_or_unhealthy_status_stops_listener(self):
         for changes in ({"observedMonotonicMs": 94000}, {"observedMonotonicMs": 100001},
                         {"pairId": "other"}, {"version": True}, {"instanceId": ""},

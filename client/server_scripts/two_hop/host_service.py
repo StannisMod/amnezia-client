@@ -15,9 +15,9 @@ import time
 
 from exit_material_job import validate as validate_material
 from exit_protocol_data import canonical, private_record, publish_record
-from gateway_runtime import object_pairs, require
-from host_job import canonical_id
-from host_runtime import ExitRuntime
+from gateway_runtime import object_pairs, private_bytes, require
+from host_job import canonical_id, validate as validate_entry
+from host_runtime import ExitRuntime, MaterialEntryRuntime
 from image_job import locked
 from import_staged import check_directory
 
@@ -92,6 +92,9 @@ class Systemd:
 
 
 class ExitServiceJob:
+    role = "exit"
+    validate_request = staticmethod(validate)
+
     def __init__(self, directory, manager=None, runtime_factory=ExitRuntime):
         self.directory = Path(directory)
         check_directory(self.directory, 0)
@@ -107,18 +110,22 @@ class ExitServiceJob:
     def paths(self, request):
         pair = request["pairId"]
         workers = Path("/opt/amnezia/two-hop") / pair / "workers" / request["workerBundle"]
-        name = "amnezia-two-hop-" + pair + "-exit.service"
-        return name, workers / "host_service.py", self.directory / "exit-service.json"
+        name = "amnezia-two-hop-" + pair + "-" + self.role + ".service"
+        return name, workers / "host_service.py", self.service_path(".json")
+
+    def service_path(self, suffix):
+        return self.directory / (self.role + "-service" + suffix)
 
     def unit(self, request):
         name, worker, plan = self.paths(request)
         # Every interpolated value is a validated UUID/digest or canonical
         # production path. No keys, profiles or arbitrary shell syntax here.
-        return (f"[Unit]\nDescription=Amnezia two-hop exit {request['pairId']}\n"
+        mode = " --entry" if self.role == "entry" else ""
+        return (f"[Unit]\nDescription=Amnezia two-hop {self.role} {request['pairId']}\n"
                 "Requires=docker.service\nPartOf=docker.service\nAfter=docker.service network-online.target\n"
                 "Wants=network-online.target\nStartLimitIntervalSec=0\n\n[Service]\n"
                 "Type=simple\nUser=root\nGroup=root\nUMask=0077\n"
-                f"ExecStart=/usr/bin/python3 -B -E -s {worker} --state-dir {self.directory} --serve\n"
+                f"ExecStart=/usr/bin/python3 -B -E -s {worker} --state-dir {self.directory} --serve{mode}\n"
                 "Restart=on-failure\nRestartSec=2\nTimeoutStopSec=20\nKillMode=control-group\n"
                 "Environment=PYTHONDONTWRITEBYTECODE=1\n"
                 "Environment=DOCKER_HOST=unix:///var/run/docker.sock\n"
@@ -128,16 +135,16 @@ class ExitServiceJob:
                 f"ReadWritePaths={self.directory}\n\n[Install]\nWantedBy=multi-user.target\n").encode()
 
     def stored(self, request):
-        digest = validate(request)
-        record = private_record(self.directory / "exit-service-job.json")
+        digest = self.validate_request(request)
+        record = private_record(self.service_path("-job.json"))
         require(set(record) == {"request", "requestDigest", "complete"}
                 and record["request"] == request and record["requestDigest"] == digest
                 and type(record["complete"]) is bool, "exit_service_job_conflict")
         return record
 
     def control(self, request):
-        digest = validate(request)
-        value = private_record(self.directory / "exit-service-control.json")
+        digest = self.validate_request(request)
+        value = private_record(self.service_path("-control.json"))
         require(set(value) == {"version", "planDigest", "running", "revision"}
                 and type(value["version"]) is int and value["version"] == 1
                 and value["planDigest"] == digest and type(value["running"]) is bool
@@ -196,12 +203,12 @@ class ExitServiceJob:
             os.close(fd)
 
     def install(self, request):
-        digest = validate(request)
+        digest = self.validate_request(request)
         name, _, _ = self.paths(request)
         self.manager.guard(name, missing=True)  # read-only init-system preflight
-        fd = locked(self.directory / "exit-service-job.lock")
+        fd = locked(self.service_path("-job.lock"))
         try:
-            path = self.directory / "exit-service-job.json"
+            path = self.service_path("-job.json")
             if os.path.lexists(path):
                 self.stored(request)
             else:
@@ -213,7 +220,7 @@ class ExitServiceJob:
                 require(private_record(plan) == request, "exit_service_plan_conflict")
             else:
                 publish_record(plan, request)
-            control_path = self.directory / "exit-service-control.json"
+            control_path = self.service_path("-control.json")
             if os.path.lexists(control_path):
                 require(self.control(request)["running"], "exit_service_already_stopped")
             else:
@@ -249,7 +256,7 @@ class ExitServiceJob:
 
     def tick(self, request):
         try:
-            fd = locked(self.directory / "exit-service-job.lock")
+            fd = locked(self.service_path("-job.lock"))
         except BlockingIOError:
             return None
         try:
@@ -261,28 +268,28 @@ class ExitServiceJob:
                 return False
             if runtime.reconcile_processes() and not record["complete"]:
                 record["complete"] = True
-                publish_record(self.directory / "exit-service-job.json", record)
+                publish_record(self.service_path("-job.json"), record)
             return True
         finally:
             os.close(fd)
 
     def stop(self, request, removal):
-        digest = validate(request)
+        digest = self.validate_request(request)
         require(isinstance(removal, dict) and set(removal) == {
             "version", "pairId", "operationId", "revision", "step", "workerBundle", "topologyDigest", "planDigest"
         } and type(removal["version"]) is int and removal["version"] == 1
                 and all(removal[name] == request[name]
                         for name in ("pairId", "operationId", "workerBundle", "topologyDigest"))
-                and removal["step"] == "remove-exit" and removal["planDigest"] == digest
+                and removal["step"] == "remove-" + self.role and removal["planDigest"] == digest
                 and revision(removal["revision"]) and int(removal["revision"]) > int(request["revision"]),
                 "invalid_exit_service_removal")
-        fd = locked(self.directory / "exit-service-job.lock")
+        fd = locked(self.service_path("-job.lock"))
         try:
             self.stored(request)
             control = self.control(request)
             require(control["running"] or control["revision"] == removal["revision"],
                     "exit_service_removal_revision_conflict")
-            publish_record(self.directory / "exit-service-control.json", {
+            publish_record(self.service_path("-control.json"), {
                 "version": 1, "planDigest": digest, "running": False, "revision": removal["revision"],
             })
         finally:
@@ -306,25 +313,118 @@ class ExitServiceJob:
         }
 
 
+class EntryServiceJob(ExitServiceJob):
+    role = "entry"
+    validate_request = staticmethod(validate_entry)
+
+    def __init__(self, directory, manager=None, runtime_factory=MaterialEntryRuntime):
+        super().__init__(directory, manager, runtime_factory)
+
+    def runtime(self, request, removal=False):
+        self.validate_request(request)
+        require(hashlib.sha256(private_bytes(self.directory / "gateway.json")).hexdigest()
+                == request["gatewayDigest"], "entry_service_gateway_changed")
+        return self.runtime_factory(request, self.directory)
+
+    def poll(self, request):
+        record = self.stored(request)
+        control = self.control(request)
+        name, _, _ = self.paths(request)
+        active, processes = False, False
+        if control["running"]:
+            self.unit_file(request)
+            active = self.manager.active(name)
+            runtime = self.runtime(request)
+            container = runtime.owned(runtime.entry_name, "entry")
+            processes = bool(container is not None and container["State"]["Running"]
+                             and runtime.listener_running(container))
+        return {**{key: request[key] for key in ("version", "pairId", "operationId", "revision", "step")},
+                "requestDigest": record["requestDigest"], "complete": record["complete"],
+                "desiredRunning": control["running"], "unitActive": active, "processesRunning": processes}
+
+    def tick(self, request):
+        try:
+            fd = locked(self.service_path("-job.lock"))
+        except BlockingIOError:
+            return None
+        try:
+            record = self.stored(request)
+            control = self.control(request)
+            runtime = self.runtime(request, removal=not control["running"])
+            if not control["running"]:
+                runtime.remove()
+                return False
+            activation = self.activation(request)
+            complete = runtime.reconcile(True) if activation is not None else runtime.reconcile_closed()
+            if complete and not record["complete"]:
+                record["complete"] = True
+                publish_record(self.service_path("-job.json"), record)
+            return True
+        finally:
+            os.close(fd)
+
+    def validate_activation(self, request, action):
+        require(isinstance(action, dict) and set(action) == {
+            "version", "pairId", "operationId", "revision", "step", "workerBundle", "topologyDigest", "planDigest"
+        } and type(action["version"]) is int and action["version"] == 1
+                and all(action[name] == request[name] for name in (
+                    "pairId", "operationId", "workerBundle", "topologyDigest"))
+                and action["step"] == "activate" and revision(action["revision"])
+                and int(action["revision"]) == int(request["revision"]) + 2
+                and action["planDigest"] == self.validate_request(request), "invalid_entry_service_activation")
+        return action
+
+    def activation(self, request):
+        path = self.service_path("-activation.json")
+        if not os.path.lexists(path):
+            return None
+        return self.validate_activation(request, private_record(path))
+
+    def activate(self, request, action):
+        self.validate_activation(request, action)
+        fd = locked(self.service_path("-job.lock"))
+        try:
+            require(self.stored(request)["complete"] and self.control(request)["running"],
+                    "entry_service_not_prepared_or_stopped")
+            old = self.activation(request)
+            require(old is None or old == action, "entry_service_activation_conflict")
+            runtime = self.runtime(request)
+            if old is None:
+                require(runtime.activation_ready(False), "entry_service_not_currently_verified_closed")
+                # Durable desired state precedes any admission effect. The
+                # supervisor rechecks health/listener/namespace on every tick.
+                publish_record(self.service_path("-activation.json"), action)
+            complete = runtime.activation_ready(True)
+            return {**{key: action[key] for key in ("version", "pairId", "operationId", "revision", "step")},
+                "requestDigest": hashlib.sha256(canonical(action)).hexdigest(), "complete": complete,
+            }
+        finally:
+            os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--request-base64")
+    parser.add_argument("--entry", action="store_true")
     mode = parser.add_mutually_exclusive_group(required=True)
-    for name in ("install", "poll", "serve", "stop"):
+    for name in ("install", "poll", "serve", "stop", "activate"):
         mode.add_argument("--" + name, action="store_true")
     args = parser.parse_args()
     require(os.geteuid() == 0, "exit_service_requires_root")
-    if args.serve or args.stop:
-        request = private_record(args.state_dir / "exit-service.json")
+    role = "entry" if args.entry else "exit"
+    validator = validate_entry if args.entry else validate
+    require(not args.activate or args.entry, "exit_service_cannot_activate_entry")
+    if args.serve or args.stop or args.activate:
+        request = private_record(args.state_dir / (role + "-service.json"))
     else:
         require(isinstance(args.request_base64, str) and len(args.request_base64) <= 49152,
                 "invalid_exit_service_arguments")
         request = json.loads(base64.b64decode(args.request_base64, validate=True), object_pairs_hook=object_pairs)
-    validate(request)
+    validator(request)
     require(args.state_dir == Path("/opt/amnezia/two-hop") / request["pairId"] / "state"
             and Path(__file__).resolve().parent.name == request["workerBundle"], "wrong_exit_service_location")
-    job = ExitServiceJob(args.state_dir)
+    job = (EntryServiceJob if args.entry else ExitServiceJob)(args.state_dir)
     if args.serve:
         require(args.request_base64 is None, "invalid_exit_service_serve_arguments")
         stopping = False
@@ -336,11 +436,11 @@ def main():
         while not stopping and job.tick(request) is not False:
             time.sleep(0.5)
         return
-    if args.stop:
+    if args.stop or args.activate:
         require(isinstance(args.request_base64, str) and len(args.request_base64) <= 8192,
                 "invalid_exit_service_stop_arguments")
         removal = json.loads(base64.b64decode(args.request_base64, validate=True), object_pairs_hook=object_pairs)
-        receipt = job.stop(request, removal)
+        receipt = job.activate(request, removal) if args.activate else job.stop(request, removal)
     else:
         receipt = job.install(request) if args.install else job.poll(request)
     print(json.dumps(receipt, sort_keys=True, separators=(",", ":")), flush=True)

@@ -154,6 +154,11 @@ class EntryRuntime:
         Caller must first validate/stage the private directory and images. This
         method never activates public admission and never issues a user profile.
         """
+        return self.reconcile(False)
+
+    def reconcile(self, desired_admit):
+        """Caller must durably authorize desired admission before this call."""
+        require(type(desired_admit) is bool, "invalid_desired_admission")
         fd = os.open(self.directory / "host-runtime.lock",
                      os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
         try:
@@ -161,12 +166,13 @@ class EntryRuntime:
             require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
                     and info.st_mode & 0o077 == 0, "unsafe_host_runtime_lock")
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return self._reconcile_closed()
+            return self._reconcile_closed(desired_admit)
         finally:
             os.close(fd)
 
-    def _reconcile_closed(self):
-        self.close_control()
+    def _reconcile_closed(self, desired_admit=False):
+        if not desired_admit:
+            self.close_control()
         gateway = self.owned(self.gateway_name, "gateway")
         entry = self.owned(self.entry_name, "entry")
         if gateway is not None:
@@ -174,6 +180,7 @@ class EntryRuntime:
         if entry is not None:
             require(entry["Config"]["Image"] == self.entry_image, "entry_image_conflict")
         if gateway is None or not gateway["State"]["Running"]:
+            self.close_control()
             # A listener pins the OLD namespace even when Docker starts the
             # SAME gateway container ID again. Stop/remove it before restart.
             self.remove_entry()
@@ -191,17 +198,28 @@ class EntryRuntime:
                 except (OSError, ValueError, RuntimeError):
                     same = False
             if not same or not entry["State"]["Running"]:
+                self.close_control()
                 self.remove_entry()
                 entry = None
         status = self.status()
-        if status is None or status.get("hopHealthy") is not True or status.get("admitted") is not False:
+        if status is None or status.get("hopHealthy") is not True \
+                or type(status.get("admitted")) is not bool \
+                or (not desired_admit and status["admitted"] is not False):
+            self.close_control()
             self.stop_entry()
             return False
         if entry is None:
+            self.close_control()
             self.create_entry(gateway)
             self.docker.call(["container", "start", self.entry_name])
             return False
-        return self.listener_running(entry)
+        if not self.listener_running(entry):
+            self.close_control()
+            return False
+        if desired_admit:
+            save_private(self.directory / "control.json", {"version": 1, "pairId": self.pair_id, "admit": True})
+            return status["admitted"] is True
+        return True
 
     def listener_running(self, entry):
         return True
@@ -380,6 +398,35 @@ class MaterialEntryRuntime(EntryRuntime):
         for target, (source, writable) in self.listener_mounts.items():
             arguments += ["--mount", f"type=bind,source={source},target={target}" + ("" if writable else ",readonly")]
         self.docker.call([*arguments, self.entry_image, *self.listener_command])
+
+    def remove(self):
+        from image_job import locked
+        fd = locked(self.directory / "host-runtime.lock")
+        try:
+            self.close_control()
+            self.remove_entry()
+            gateway = self.owned(self.gateway_name, "gateway")
+            if gateway is not None:
+                require(gateway["Config"]["Image"] == self.gateway_image, "gateway_image_conflict")
+                if gateway["State"]["Running"]:
+                    self.docker.call(["container", "stop", "--time", "10", self.gateway_name])
+                self.docker.call(["container", "rm", self.gateway_name])
+                require(self.owned(self.gateway_name, "gateway") is None, "gateway_removal_unacknowledged")
+        finally:
+            os.close(fd)
+
+    def activation_ready(self, admitted):
+        gateway = self.owned(self.gateway_name, "gateway")
+        entry = self.owned(self.entry_name, "entry")
+        if gateway is None or entry is None or not gateway["State"]["Running"] or not entry["State"]["Running"]:
+            return False
+        require(gateway["Config"]["Image"] == self.gateway_image, "gateway_image_conflict")
+        if entry["HostConfig"]["NetworkMode"] != "container:" + gateway["Id"] \
+                or self.docker.namespace(entry) != self.docker.namespace(gateway):
+            return False
+        status = self.status()
+        return bool(status is not None and status.get("hopHealthy") is True
+                    and status.get("admitted") is admitted and self.listener_running(entry))
 
 
 class ExitRuntime:
