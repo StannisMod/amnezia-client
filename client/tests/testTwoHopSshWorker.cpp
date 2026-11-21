@@ -512,6 +512,8 @@ private slots:
         QVERIFY(entryTransport.commands.last().contains("/host_service.py"));
         QVERIFY(entryTransport.commands.last().contains("--entry"));
         QVERIFY(entryTransport.commands.last().contains("--install"));
+        for (const auto &command : entryTransport.commands)
+            QVERIFY(!command.contains("/host_job.py"));
         const auto recovered = TwoHopSshWorker::pendingEntry(entry->pairId(), settings);
         QVERIFY(recovered);
         Transport pollTransport(*recovered);

@@ -206,7 +206,14 @@ class ExitServiceJob:
         digest = self.validate_request(request)
         name, _, _ = self.paths(request)
         self.manager.guard(name, missing=True)  # read-only init-system preflight
-        fd = locked(self.service_path("-job.lock"))
+        try:
+            fd = locked(self.service_path("-job.lock"))
+        except BlockingIOError:
+            # A running supervisor owns this lock during reconciliation. A
+            # repeated installer must observe the bound durable job, not fail
+            # or compete with its Docker effects. poll validates the exact
+            # request/control/unit and grants no new activation authority.
+            return self.poll(request)
         try:
             path = self.service_path("-job.json")
             if os.path.lexists(path):

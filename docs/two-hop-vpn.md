@@ -13,6 +13,12 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Persistent-service installation stages entry inputs without running the
+  legacy runtime reconciler alongside the supervisor. Install replay under a
+  supervisor lock observes the exact bound durable job instead of failing.
+  Python139 and Linux36 CTest passed; paired SSH test no longer hits hard
+  preparation errors, but still times out with second-hop health false.
+
 - Native wizard health default is outside the exit tunnel subnet; public input
   validation rejects health/tunnel overlap and health/transport port collisions
   before remote effects (Linux build/36 CTest passed). Paired SSH acceptance now

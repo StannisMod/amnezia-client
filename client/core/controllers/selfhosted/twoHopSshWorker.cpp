@@ -1056,7 +1056,12 @@ TwoHopWorkerResult TwoHopSshWorker::installEntryServicePersisted(const TwoHopOpe
     // Reuse reviewed private staging; pending operation/request is durable
     // before either staging or unit installation. Preparation need not yet be
     // complete: the installed supervisor owns ongoing closed reconciliation.
-    const auto staged = prepareEntryPersisted(operation, plan, settings, transport);
+    if (!TwoHopEntryPlan::resume(operation, plan.request())
+        || !persistPending(settings, "Conf/twoHopPendingEntry/" + plan.pairId(), operation, plan.request()))
+        return failed();
+    // Only the installed supervisor reconciles runtime state. The legacy
+    // prepareEntry path also runs host_job.py and would race that supervisor.
+    const auto staged = stageEntry(plan, transport);
     if (staged.error != ErrorCode::NoError)
         return staged;
     return serviceCommand(plan, transport, true, true);
@@ -1255,6 +1260,14 @@ std::optional<TwoHopExitMaterialPlan> TwoHopSshWorker::pendingExitMaterial(const
 
 TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
 {
+    const auto staged = stageEntry(plan, transport);
+    if (staged.error != ErrorCode::NoError)
+        return staged;
+    return pollEntry(plan, transport);
+}
+
+TwoHopWorkerResult TwoHopSshWorker::stageEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
+{
     if (plan.m_requestBytes.isEmpty())
         return failed();
     const auto staging = plan.m_bundle.stage(plan.pairId(), plan.requestDigest(),
@@ -1281,7 +1294,7 @@ TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, Tw
     error = staging.cleanup(transport);
     if (error != ErrorCode::NoError)
         return failed(error);
-    return pollEntry(plan, transport);
+    return {ErrorCode::NoError, false, {}};
 }
 
 TwoHopWorkerResult TwoHopSshWorker::pollEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)

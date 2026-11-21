@@ -91,6 +91,20 @@ class HostServiceTest(unittest.TestCase):
         self.assertNotIn("signingKey", unit)
         self.assertNotIn("PrivateKey", unit)
 
+    def test_install_during_supervisor_reconcile_observes_bound_job(self):
+        self.job.install(self.request)
+        expected = self.job.poll(self.request)
+        calls = list(self.manager.calls)
+        with patch("host_service.locked", side_effect=BlockingIOError):
+            self.assertEqual(self.job.install(self.request), expected)
+            changed = dict(self.request, revision="9")
+            with self.assertRaises(ValueError):
+                self.job.install(changed)
+        self.assertEqual(self.manager.calls, calls + [
+            ("guard", self.job.paths(self.request)[0]),
+            ("guard", self.job.paths(self.request)[0]),
+        ])
+
     def test_stop_is_durable_before_disable_and_cannot_resurrect(self):
         self.job.install(self.request)
         self.job.tick(self.request)

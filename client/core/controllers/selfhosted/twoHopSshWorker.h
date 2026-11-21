@@ -268,6 +268,8 @@ public:
     static ErrorCode cleanExitServiceClient(const TwoHopOperation &operation,
         const TwoHopExitMaterialPlan &plan, const QJsonObject &completedMaterialReceipt,
         const QByteArray &privateSnapshot, TwoHopSshTransport &transport);
+private:
+    static TwoHopWorkerResult stageEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
 };
 }
 #endif
