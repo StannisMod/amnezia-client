@@ -13,6 +13,12 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Detached prerequisite job (Linux build/36 CTest and real systemd acceptance passed): persists exact
+  public operation/source binding, launches a bounded root systemd recipe without
+  needing Python on the target, and inspects exact unit source/command/limits.
+  Both hosts are prepared sequentially before current preflight. Package-manager
+  availability and fresh-host SSH installer acceptance remain unverified.
+
 - Manual topology/QML wizard (full Linux build/36 CTest passed): Manual chooses
   Standard or Two-hop before protocol selection; automatic installation is
   unchanged. Two-hop UI exposes independent WG/AWG2 choices, SSH review/approval,

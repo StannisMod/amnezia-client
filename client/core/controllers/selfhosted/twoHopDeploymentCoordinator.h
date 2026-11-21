@@ -43,7 +43,8 @@ public:
     // Production single-step dispatcher; caller schedules retries, never builds
     // concurrently. Only the reviewed pair owner supplies management transports.
     static TwoHopWorkerResult advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,
-        SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer);
+        SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer,
+        bool retryPrerequisites = false);
     static TwoHopWorkerResult preflight(TwoHopDeploymentJournal &journal,
         SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit);
     static std::optional<TwoHopHealthEndpoint> preparedExitHealth(

@@ -7,6 +7,7 @@
 #include <QHostAddress>
 #include "secureQSettings.h"
 #include "importController.h"
+#include "twoHopPrerequisites.h"
 
 namespace amnezia {
 QJsonObject TwoHopDeploymentCoordinator::Inputs::toJson() const
@@ -94,14 +95,23 @@ std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::
 }
 
 TwoHopWorkerResult TwoHopDeploymentCoordinator::advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,
-    SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer)
+    SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer, bool retryPrerequisites)
 {
     const auto saved = loadInputs(journal, settings);
     if (!saved || saved->toJson() != inputs.toJson())
         return {ErrorCode::SshInternalError, false, {}};
     switch (journal.operation().step) {
-    case TwoHopOperation::Step::Preflight:
+    case TwoHopOperation::Step::Preflight: {
+        if (!journal.operation().pending && !journal.begin(settings))
+            return {ErrorCode::SshInternalError, false, {}};
+        for (const auto &role : {QStringLiteral("entry"), QStringLiteral("exit")}) {
+            const auto result = TwoHopPrerequisites::ensure(journal.operation(), role, settings,
+                role == "entry" ? sessions.entry() : sessions.exit(), retryPrerequisites);
+            if (result.error != ErrorCode::NoError || !result.complete)
+                return result;
+        }
         return preflight(journal, settings, sessions.entry(), sessions.exit());
+    }
     case TwoHopOperation::Step::PrepareExit:
         return prepareExit(journal, inputs.exitProtocolSpec, inputs.exitHealth, settings, sessions.exit());
     case TwoHopOperation::Step::PrepareEntry:

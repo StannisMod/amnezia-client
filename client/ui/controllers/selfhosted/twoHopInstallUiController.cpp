@@ -164,17 +164,19 @@ void TwoHopInstallUiController::advance()
 {
     if (m_busy || m_pairId.isEmpty())
         return;
+    const bool retryPrerequisites = !m_error.isEmpty();
     m_busy = true;
     m_error.clear();
     emit changed();
-    m_pool.start(QRunnable::create([this, pair = m_pairId, entry = m_entry, exit = m_exit] {
+    m_pool.start(QRunnable::create([this, pair = m_pairId, entry = m_entry, exit = m_exit, retryPrerequisites] {
         auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
         const auto inputs = journal ? TwoHopDeploymentCoordinator::loadInputs(*journal, *m_settings) : std::nullopt;
         auto sessions = journal && inputs ? TwoHopReviewedSessions::open(*journal, entry, exit) : nullptr;
         TwoHopWorkerResult result {ErrorCode::SshInternalError, false, {}};
         if (sessions && !m_stopping->load()) {
             if (journal->operation().step != TwoHopOperation::Step::Activate) {
-                result = TwoHopDeploymentCoordinator::advance(*journal, *inputs, *m_settings, *sessions, *m_importer);
+                result = TwoHopDeploymentCoordinator::advance(*journal, *inputs, *m_settings, *sessions, *m_importer,
+                    retryPrerequisites);
             } else {
                 const auto health = TwoHopDeploymentCoordinator::preparedExitHealth(*journal, *m_settings);
                 if (health) {

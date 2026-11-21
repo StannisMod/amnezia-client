@@ -11,6 +11,7 @@
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
 #include "core/controllers/selfhosted/twoHopDeploymentJournal.h"
 #include "core/controllers/selfhosted/twoHopDeploymentCoordinator.h"
+#include "core/controllers/selfhosted/twoHopPrerequisites.h"
 #include "core/controllers/selfhosted/importController.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
 
@@ -206,6 +207,59 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void prerequisiteJobPersistsSourceAndInspectsBoundDetachedUnit()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        SecureQSettings settings("TwoHopWorkerTest", "prerequisites", nullptr, false);
+        auto op = operation();
+        op.step = TwoHopOperation::Step::Preflight;
+        op.revision = 1;
+        struct Transport final : TwoHopSshTransport {
+            QByteArray report = "LoadState=not-found\n";
+            QStringList commands;
+            std::function<void()> before;
+            ErrorCode runPublicCommand(const QString &command, QByteArray &output) override {
+                if (before) before();
+                commands.append(command);
+                output = command.contains("systemctl show") ? report : QByteArray {};
+                return ErrorCode::NoError;
+            }
+            ErrorCode uploadPrivate(const QString &, const QByteArray &) override { return ErrorCode::SshInternalError; }
+        } transport;
+        const auto key = "Conf/twoHopPrerequisites/" + op.topology.id + "/entry";
+        transport.before = [&] { QVERIFY(settings.value(key).isValid()); };
+        const auto started = TwoHopPrerequisites::ensure(op, "entry", settings, transport);
+        QCOMPARE(started.error, ErrorCode::NoError);
+        QVERIFY(!started.complete);
+        QVERIFY(transport.commands.last().contains("systemd-run"));
+        QVERIFY(transport.commands.last().contains("MemoryMax=4294967296"));
+        const auto binding = digest(settings.value(key).toByteArray());
+        QFile source(":/server_scripts/two_hop_prerequisites.sh");
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        const auto recipe = source.readAll();
+        transport.report = "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\n"
+            "Description=amnezia-two-hop-prerequisites:" + binding.toLatin1()
+            + "\nEnvironment=AMNEZIA_RECIPE=" + recipe.toBase64()
+            + "\nExecStart={ path=/bin/sh ; argv[]=/bin/sh -c /bin/echo \"$$AMNEZIA_RECIPE\" | /usr/bin/base64 -d | /bin/sh ; ignore_errors=no ; status=0 }\n"
+              "User=root\nGroup=root\nCPUQuotaPerSecUSec=2s\nMemoryMax=4294967296\nMemorySwapMax=0\n"
+              "TimeoutStartUSec=30min\nRemainAfterExit=yes\nExecMainStatus=0\n";
+        const auto completed = TwoHopPrerequisites::ensure(op, "entry", settings, transport);
+        QCOMPARE(completed.error, ErrorCode::NoError);
+        QVERIFY(completed.complete);
+        QCOMPARE(completed.receipt.value("requestDigest").toString(), binding);
+        const auto valid = transport.report;
+        transport.report.replace("CPUQuotaPerSecUSec=2s", "CPUQuotaPerSecUSec=infinity");
+        QVERIFY(TwoHopPrerequisites::ensure(op, "entry", settings, transport).error != ErrorCode::NoError);
+        transport.report = valid;
+        transport.report.replace("ActiveState=active", "ActiveState=failed");
+        QVERIFY(TwoHopPrerequisites::ensure(op, "entry", settings, transport).error != ErrorCode::NoError);
+        QCOMPARE(TwoHopPrerequisites::ensure(op, "entry", settings, transport, true).error, ErrorCode::NoError);
+        QVERIFY(transport.commands.last().contains("systemctl restart"));
+        QVERIFY(!settings.backupAppConfig().contains("twoHopPrerequisites"));
+    }
+
     void composesNativeDeviceWithPinnedContainerHealthWithoutImporting()
     {
         QTemporaryDir directory;
