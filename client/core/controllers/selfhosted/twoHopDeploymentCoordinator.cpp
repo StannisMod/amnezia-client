@@ -61,6 +61,12 @@ std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::
         if (!ip(resolver))
             return std::nullopt;
     }
+    // Match the exit runtime boundary before any remote image/key effects.
+    const auto exitSubnet = QHostAddress::parseSubnet(inputs.exitProtocolSpec.value("network").toString());
+    if (QHostAddress(inputs.exitHealth.value("address").toString()).isInSubnet(exitSubnet)
+        || inputs.exitProtocolSpec.value("port") == inputs.exitHealth.value("adminPort")
+        || inputs.exitProtocolSpec.value("port") == inputs.exitHealth.value("clientPort"))
+        return std::nullopt;
     return inputs;
 }
 

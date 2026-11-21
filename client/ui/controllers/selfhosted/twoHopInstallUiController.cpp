@@ -63,7 +63,7 @@ bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, cons
     const QJsonObject inputs {
         {"entryProtocolSpec", spec(entryProtocol, m_entryPin.address, entryPort, "10.201.0.0/24")},
         {"exitProtocolSpec", spec(exitProtocol, m_exitPin.address, exitPort, "10.200.0.0/24")},
-        {"exitHealth", QJsonObject {{"address", "10.200.0.1"}, {"adminPort", 18080}, {"clientPort", 18081},
+        {"exitHealth", QJsonObject {{"address", "10.202.0.1"}, {"adminPort", 18080}, {"clientPort", 18081},
             {"resolvers", QJsonArray {"1.1.1.1", "8.8.8.8"}}}},
         {"entryNetwork", QJsonObject {{"wan", wan}, {"bridgeAddress", "172.31.255.1/30"},
             {"healthAddress", "172.30.255.1"}, {"healthPort", 62000}}},

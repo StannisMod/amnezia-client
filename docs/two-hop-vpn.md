@@ -13,6 +13,12 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Native wizard health default is outside the exit tunnel subnet; public input
+  validation rejects health/tunnel overlap and health/transport port collisions
+  before remote effects (Linux build/36 CTest passed). Paired SSH acceptance now
+  reaches a running exit and entry gateway, but still fails entry preparation;
+  full paired installer acceptance remains incomplete.
+
 - Detached prerequisite job (Linux build/36 CTest and real systemd acceptance passed): persists exact
   public operation/source binding, launches a bounded root systemd recipe without
   needing Python on the target, and inspects exact unit source/command/limits.
