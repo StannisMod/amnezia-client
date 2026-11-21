@@ -93,6 +93,8 @@ namespace PageLoader
         PageSettingsLanguage,
 
         PageUpdate,
+        PageSetupWizardTopology,
+        PageSetupWizardTwoHop,
     };
     Q_ENUM_NS(PageEnum)
 

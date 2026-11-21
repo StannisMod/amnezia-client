@@ -63,6 +63,9 @@ target_include_directories(test_common PUBLIC
 )
 
 if(NOT ANDROID)
+    add_executable(test_two_hop_installer_ui testTwoHopInstallerUi.cpp ../ui/qml/qml.qrc)
+    target_link_libraries(test_two_hop_installer_ui PRIVATE Qt6::Test test_common)
+    add_test(NAME TwoHopInstallerUiTest COMMAND test_two_hop_installer_ui)
     add_executable(test_two_hop_ssh_worker testTwoHopSshWorker.cpp)
     target_link_libraries(test_two_hop_ssh_worker PRIVATE Qt6::Test test_common)
     add_test(NAME TwoHopSshWorkerTest COMMAND test_two_hop_ssh_worker)

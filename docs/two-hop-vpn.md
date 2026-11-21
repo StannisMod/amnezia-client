@@ -13,6 +13,12 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Manual topology/QML wizard (full Linux build/36 CTest passed): Manual chooses
+  Standard or Two-hop before protocol selection; automatic installation is
+  unchanged. Two-hop UI exposes independent WG/AWG2 choices, SSH review/approval,
+  resume/retry and ordered stop. Explicitly marked in development: prepared
+  hosts only until prerequisite installation and remaining adapters are complete.
+
 - Asynchronous wizard controller (full Linux build/35 CTest passed): QML context
   `TwoHopInstallController` discovers both SSH identities, explicitly approves
   and persists topology/inputs, recovers saved reviews without repinning, and

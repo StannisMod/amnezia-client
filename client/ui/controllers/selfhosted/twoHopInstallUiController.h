@@ -15,6 +15,7 @@ class TwoHopInstallUiController : public QObject
     Q_PROPERTY(QString phase READ phase NOTIFY changed)
     Q_PROPERTY(QString review READ review NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QString resumePairId READ resumePairId NOTIFY changed)
 public:
     TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent = nullptr);
     ~TwoHopInstallUiController() override;
@@ -23,8 +24,11 @@ public:
     QString phase() const;
     QString review() const;
     QString error() const { return m_error; }
+    QString resumePairId() const;
     Q_INVOKABLE void discover(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE bool approve(const QJsonObject &topology, const QJsonObject &inputs);
+    Q_INVOKABLE bool approveNative(const QString &entryProtocol, const QString &exitProtocol,
+        int entryPort, int exitPort, const QString &wan);
     Q_INVOKABLE bool recover(const QString &pairId, const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE void advance();
     Q_INVOKABLE bool requestRemoval();

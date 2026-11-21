@@ -152,7 +152,7 @@ PageType {
                                               root.containerDefaultTransportProto,
                                               ServersUiController.processedServerId)
                 } else {
-                    PageController.goToPage(PageEnum.PageSetupWizardProtocols)
+                    PageController.goToPage(PageEnum.PageSetupWizardTopology)
                 }
             }
         }

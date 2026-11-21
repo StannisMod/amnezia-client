@@ -2,6 +2,8 @@
 
 #include <QMetaObject>
 #include <QRunnable>
+#include <QUuid>
+#include <QJsonArray>
 #include <condition_variable>
 #include <chrono>
 #include <mutex>
@@ -38,6 +40,36 @@ QString TwoHopInstallUiController::phase() const
 {
     const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
     return journal ? TwoHopOperation::stepName(journal->operation().step) : QString();
+}
+
+QString TwoHopInstallUiController::resumePairId() const
+{
+    return m_settings->value("Conf/twoHopLastPair").toString();
+}
+
+bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, const QString &exitProtocol,
+    int entryPort, int exitPort, const QString &wan)
+{
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QJsonObject topology {{"version", 1}, {"id", id}, {"entryServerId", id + "-entry"},
+        {"exitServerId", id + "-exit"}, {"entryProtocol", entryProtocol}, {"exitProtocol", exitProtocol},
+        {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
+    const auto spec = [](const QString &protocol, const QString &endpoint, int port, const QString &network) {
+        const QJsonObject awg = protocol == "amnezia-awg2"
+            ? QJsonObject {{"Jc", "4"}, {"Jmin", "40"}, {"Jmax", "70"}} : QJsonObject {};
+        return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
+            {"network", network}, {"mtu", 1280}, {"awg", awg}};
+    };
+    const QJsonObject inputs {
+        {"entryProtocolSpec", spec(entryProtocol, m_entryPin.address, entryPort, "10.201.0.0/24")},
+        {"exitProtocolSpec", spec(exitProtocol, m_exitPin.address, exitPort, "10.200.0.0/24")},
+        {"exitHealth", QJsonObject {{"address", "10.200.0.1"}, {"adminPort", 18080}, {"clientPort", 18081},
+            {"resolvers", QJsonArray {"1.1.1.1", "8.8.8.8"}}}},
+        {"entryNetwork", QJsonObject {{"wan", wan}, {"bridgeAddress", "172.31.255.1/30"},
+            {"healthAddress", "172.30.255.1"}, {"healthPort", 62000}}},
+        {"entryRuntime", QJsonObject {{"entryProtocol", entryProtocol}, {"entryPort", entryPort}, {"entryTransport", "udp"}}}
+    };
+    return approve(topology, inputs);
 }
 
 QString TwoHopInstallUiController::review() const
@@ -98,6 +130,9 @@ bool TwoHopInstallUiController::approve(const QJsonObject &topologyJson, const Q
     if (!saved.persistInitial(*m_settings) || !TwoHopDeploymentCoordinator::saveInputs(saved, *inputs, *m_settings))
         return false;
     m_pairId = topology->id;
+    m_settings->setValue("Conf/twoHopLastPair", m_pairId);
+    if (!m_settings->sync())
+        return false;
     m_error.clear();
     emit changed();
     return true;
