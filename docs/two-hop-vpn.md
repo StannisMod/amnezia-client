@@ -20,6 +20,11 @@ change its existing installation eligibility.
   missing docker-buildx installation is verified on Ubuntu 24.04 in a disposable
   systemd host. Other distro package availability and full fresh-host SSH
   installer acceptance remain unverified.
+- Production pinned-SSH prerequisite acceptance passed: a disposable Ubuntu
+  host missing buildx is prepared through `TwoHopPrerequisites` and
+  `TwoHopPinnedTransport`, reconnecting with the original SSH pin between polls.
+  Run after the full build with `scripts/local-tests/two-hop-prerequisites-ssh.sh`.
+  This is not yet complete paired deployment/profile-import acceptance.
 
 - Manual topology/QML wizard (full Linux build/36 CTest passed): Manual chooses
   Standard or Two-hop before protocol selection; automatic installation is

@@ -12,6 +12,7 @@
 #include "core/controllers/selfhosted/twoHopDeploymentJournal.h"
 #include "core/controllers/selfhosted/twoHopDeploymentCoordinator.h"
 #include "core/controllers/selfhosted/twoHopPrerequisites.h"
+#include <QElapsedTimer>
 #include "core/controllers/selfhosted/importController.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
 
@@ -207,6 +208,50 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void prerequisiteJobThroughReviewedSsh()
+    {
+        const auto portText = qEnvironmentVariable("AMNEZIA_TWO_HOP_PREREQUISITE_SSH_PORT");
+        if (portText.isEmpty())
+            QSKIP("Explicit disposable SSH fixture required");
+        bool validPort = false;
+        const auto port = portText.toInt(&validPort);
+        QVERIFY(validPort && port > 0 && port <= 65535);
+        const auto password = qEnvironmentVariable("AMNEZIA_TWO_HOP_PREREQUISITE_SSH_PASSWORD");
+        QVERIFY(!password.isEmpty());
+        const auto identity = PinnedSshSession::discover("127.0.0.1", port);
+        QVERIFY2(identity.valid(), qPrintable(identity.error));
+        ServerCredentials credentials {"127.0.0.1", "root", password, port};
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        SecureQSettings settings("TwoHopWorkerTest", "real-prerequisites", nullptr, false);
+        auto op = operation();
+        op.step = TwoHopOperation::Step::Preflight;
+        op.revision = 1;
+        bool complete = false;
+        QElapsedTimer deadline;
+        deadline.start();
+        while (!complete && deadline.elapsed() < 600000) {
+            // Reconnect with the original reviewed pin after every bounded call:
+            // package installation must not depend on SSH channel lifetime.
+            PinnedSshSession session;
+            const auto error = session.connect(credentials, identity);
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+            TwoHopPinnedTransport transport(session);
+            const auto result = TwoHopPrerequisites::ensure(op, "entry", settings, transport);
+            QCOMPARE(result.error, ErrorCode::NoError);
+            complete = result.complete;
+            if (!complete)
+                QTest::qWait(1000);
+        }
+        QVERIFY(complete);
+        PinnedSshSession session;
+        QVERIFY(session.connect(credentials, identity).isEmpty());
+        const auto check = session.executeBoundedPublic("docker buildx version");
+        QVERIFY2(check.succeeded(), qPrintable(check.error));
+        QVERIFY(check.output.contains("buildx"));
+    }
+
     void prerequisiteJobPersistsSourceAndInspectsBoundDetachedUnit()
     {
         QTemporaryDir directory;
