@@ -15,6 +15,12 @@ def main():
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode:
         assert time.monotonic() < deadline, "systemd_bus_startup_timeout"
         time.sleep(0.2)
+    missing_package = os.environ.get("AMNEZIA_TWO_HOP_MISSING_PACKAGE_TEST") == "1"
+    if missing_package:
+        # Disposable container only: force the actual package-install branch.
+        subprocess.run(["dpkg", "--remove", "docker-buildx"], check=True, timeout=60)
+        assert subprocess.run(["docker", "buildx", "version"], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=15).returncode != 0
     recipe = Path("/src/client/server_scripts/two_hop_prerequisites.sh").read_bytes()
     binding = hashlib.sha256(recipe).hexdigest()
     unit = "amnezia-two-hop-prereq-" + binding + ".service"
@@ -32,7 +38,7 @@ def main():
     properties = ("LoadState", "ActiveState", "SubState", "Result", "Description", "Environment", "ExecStart",
                   "User", "Group", "CPUQuotaPerSecUSec", "MemoryMax", "MemorySwapMax",
                   "TimeoutStartUSec", "RemainAfterExit", "ExecMainStatus")
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + (600 if missing_package else 90)
     while True:
         raw = subprocess.check_output(["systemctl", "show", unit, "--property=" + ",".join(properties)], timeout=15)
         fields = dict(line.split("=", 1) for line in raw.decode().splitlines())
@@ -52,6 +58,9 @@ def main():
     assert fields["MemorySwapMax"] == "0" and fields["TimeoutStartUSec"] == "30min"
     assert fields["RemainAfterExit"] == "yes"
     subprocess.run(["systemctl", "restart", unit], check=True, timeout=90)
+    if missing_package:
+        subprocess.run(["docker", "buildx", "version"], check=True, timeout=15)
+        print("PASS: missing docker-buildx installed by detached production recipe")
     print("PASS: detached source-bound prerequisite recipe, actual systemd exec/environment serialization, "
           "2CPU/4GiB limits, completion after launcher disconnect and idempotent prepared-host replay")
 

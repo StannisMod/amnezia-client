@@ -17,7 +17,9 @@ change its existing installation eligibility.
   public operation/source binding, launches a bounded root systemd recipe without
   needing Python on the target, and inspects exact unit source/command/limits.
   Both hosts are prepared sequentially before current preflight. Package-manager
-  availability and fresh-host SSH installer acceptance remain unverified.
+  missing docker-buildx installation is verified on Ubuntu 24.04 in a disposable
+  systemd host. Other distro package availability and full fresh-host SSH
+  installer acceptance remain unverified.
 
 - Manual topology/QML wizard (full Linux build/36 CTest passed): Manual chooses
   Standard or Two-hop before protocol selection; automatic installation is
