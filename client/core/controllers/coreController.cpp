@@ -1,6 +1,7 @@
 #include "coreController.h"
 #include "selfhosted/connectionUpdatesController.h"
 #include "selfhosted/serverMigrationController.h"
+#include "ui/controllers/selfhosted/twoHopInstallUiController.h"
 
 #include <QCoreApplication>
 #include <QDirIterator>
@@ -184,6 +185,12 @@ void CoreController::initCoreControllers()
     m_localProxyController = new LocalProxyController(m_serversRepository, m_appSettingsRepository, m_subscriptionController, this);
 }
 
+CoreController::~CoreController()
+{
+    // Join SSH work while its settings/import repository dependencies still live.
+    delete m_twoHopInstallUiController;
+}
+
 void CoreController::initControllers()
 {
     m_connectionUiController = new ConnectionUiController(m_connectionController, m_serversController, this);
@@ -209,6 +216,8 @@ void CoreController::initControllers()
 
     m_importController = new ImportUiController(m_importCoreController, this);
     setQmlContextProperty("ImportController", m_importController);
+    m_twoHopInstallUiController = new TwoHopInstallUiController(m_settings, m_importCoreController, this);
+    setQmlContextProperty("TwoHopInstallController", m_twoHopInstallUiController);
 
     m_exportUiController = new ExportUiController(m_exportController, this);
     setQmlContextProperty("ExportController", m_exportUiController);

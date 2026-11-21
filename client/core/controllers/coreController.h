@@ -100,6 +100,7 @@ public:
     explicit CoreController(const QSharedPointer<VpnConnection> &vpnConnection, SecureQSettings* settings,
                             QQmlApplicationEngine *engine, QObject *parent = nullptr,
                             bool skipPlatformControllerInit = false);
+    ~CoreController() override;
 
     PageController* pageController() const;
     void setQmlRoot();
@@ -175,6 +176,7 @@ private:
     InstallUiController* m_installUiController;
     ImportUiController* m_importController;
     ImportController* m_importCoreController;
+    QObject *m_twoHopInstallUiController = nullptr;
     ExportUiController* m_exportUiController;
     SettingsUiController* m_settingsUiController;
     LocalProxyUiController* m_localProxyUiController;

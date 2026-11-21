@@ -12,6 +12,7 @@
 #include "core/controllers/selfhosted/twoHopDeploymentJournal.h"
 #include "core/controllers/selfhosted/twoHopDeploymentCoordinator.h"
 #include "core/controllers/selfhosted/importController.h"
+#include "ui/controllers/selfhosted/twoHopInstallUiController.h"
 
 using namespace amnezia;
 
@@ -214,6 +215,15 @@ private slots:
         SecureServersRepository servers(&settings);
         SecureAppSettingsRepository app(&settings);
         ImportController importer(&servers, &app);
+        TwoHopInstallUiController wizard(&settings, &importer);
+        QVERIFY(!wizard.approve({}, {}));
+        QVERIFY(!wizard.recover("unknown", {}, {}));
+        wizard.discover({}, {});
+        QVERIFY(!wizard.busy());
+        QVERIFY(!wizard.error().isEmpty());
+        QVERIFY(wizard.review().isEmpty());
+        wizard.advance();
+        QVERIFY(!wizard.busy());
         auto topology = operation().topology;
         TwoHopHealthEndpoint health {topology.id, "10.200.0.1", 18081, QByteArray(32, 'k')};
         const auto key = QString::fromLatin1(QByteArray(32, 'a').toBase64());

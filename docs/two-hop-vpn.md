@@ -13,6 +13,14 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Asynchronous wizard controller (full Linux build/35 CTest passed): QML context
+  `TwoHopInstallController` discovers both SSH identities, explicitly approves
+  and persists topology/inputs, recovers saved reviews without repinning, and
+  runs a single phase on a one-thread pool. Credentials remain memory-only.
+  Private repository saves return to the owning UI thread; shutdown cancels the
+  save waiter and joins SSH work before repository destruction. QML pages and
+  automatic prerequisite installation remain pending.
+
 - Persistent public installation inputs (full Linux build/35 CTest passed): exact schemas
   exclude secret fields and bind protocol/port/network selections to operation
   and topology. Production dispatcher refuses missing/changed persisted inputs.
