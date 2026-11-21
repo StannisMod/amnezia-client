@@ -4,6 +4,12 @@ set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 volume=${AMNEZIA_LOCAL_FULL_BUILD_VOLUME:-amnezia-two-hop-full-build}
 image=amnezia-two-hop-prerequisite-tests
+entry_protocol=${1:-amnezia-wireguard}
+exit_protocol=${2:-amnezia-wireguard}
+test $# -le 2
+for protocol in "$entry_protocol" "$exit_protocol"; do
+    case "$protocol" in amnezia-wireguard|amnezia-awg2) ;; *) exit 2 ;; esac
+done
 bash "$repo/scripts/local-tests/build-two-hop-image.sh" -t "$image" \
     -f "$repo/client/tests/two-hop/Dockerfile.prerequisites" "$repo/client/tests/two-hop"
 hosts=()
@@ -55,6 +61,8 @@ if ! docker run --rm --network "$network" --cpus 2 --memory 4g --memory-swap 4g 
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT="${addresses[1]}" \
     -e AMNEZIA_TWO_HOP_INSTALL_PASSWORD="$password" \
     -e AMNEZIA_TWO_HOP_INSTALL_RESOLVER="$resolver" \
+    -e AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL="$entry_protocol" \
+    -e AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL="$exit_protocol" \
     --mount "type=volume,source=$volume,target=/work" \
     amnezia-local-full-build \
     /work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh; then

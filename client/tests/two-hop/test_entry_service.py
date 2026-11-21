@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two_hop"))
 from exit_protocol_data import canonical, private_record, publish_record
@@ -14,6 +15,20 @@ from test_host_job import request
 
 @unittest.skipUnless(os.geteuid() == 0, "private root service fixture")
 class EntryServiceTest(unittest.TestCase):
+    def test_busy_verification_and_activation_remain_pending_without_effects(self):
+        self.job.install(self.request)
+        action = {key: self.request[key] for key in (
+            "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
+        action.update(step="verify", revision="4", planDigest=self.job.validate_request(self.request))
+        with patch("host_service.locked", side_effect=BlockingIOError):
+            self.assertFalse(self.job.verify_closed(self.request, action)["complete"])
+            activation = {**action, "step": "activate", "revision": "5"}
+            self.assertFalse(self.job.activate(self.request, activation)["complete"])
+            with self.assertRaises(ValueError):
+                self.job.activate(self.request, {**activation, "planDigest": "0" * 64})
+        self.assertFalse(self.job.service_path("-activation.json").exists())
+        self.assertFalse(self.runtime.admitted)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

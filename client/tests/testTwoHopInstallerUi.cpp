@@ -36,27 +36,33 @@ private slots:
         QVERIFY2(controller->error().isEmpty(), qPrintable(controller->error()));
         QVERIFY(!controller->review().isEmpty());
         const auto resolver = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_RESOLVER");
+        const auto entryProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL", "amnezia-wireguard");
+        const auto exitProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL", "amnezia-wireguard");
+        for (const auto &protocol : {entryProtocol, exitProtocol})
+            QVERIFY(protocol == "amnezia-wireguard" || protocol == "amnezia-awg2");
         if (resolver.isEmpty()) {
-            QVERIFY(controller->approveNative("amnezia-wireguard", "amnezia-wireguard", 51820, 51821, "eth0"));
+            QVERIFY(controller->approveNative(entryProtocol, exitProtocol, 51820, 51821, "eth0"));
         } else {
             // Explicit controlled-egress fixture; never claim public Internet
             // acceptance from this test. Use the normal immutable approval API.
             const auto pair = QUuid::createUuid().toString(QUuid::WithoutBraces);
             const QJsonObject topology {{"version", 1}, {"id", pair}, {"entryServerId", pair + "-entry"},
-                {"exitServerId", pair + "-exit"}, {"entryProtocol", "amnezia-wireguard"},
-                {"exitProtocol", "amnezia-wireguard"}, {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
-            const auto spec = [](const QString &endpoint, int port, const QString &network) {
-                return QJsonObject {{"protocol", "amnezia-wireguard"}, {"endpoint", endpoint}, {"port", port},
-                    {"network", network}, {"mtu", 1280}, {"awg", QJsonObject {}}};
+                {"exitServerId", pair + "-exit"}, {"entryProtocol", entryProtocol},
+                {"exitProtocol", exitProtocol}, {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
+            const auto spec = [](const QString &protocol, const QString &endpoint, int port, const QString &network) {
+                const QJsonObject awg = protocol == "amnezia-awg2"
+                    ? QJsonObject {{"Jc", "4"}, {"Jmin", "40"}, {"Jmax", "70"}} : QJsonObject {};
+                return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
+                    {"network", network}, {"mtu", 1280}, {"awg", awg}};
             };
             const QJsonObject inputs {
-                {"entryProtocolSpec", spec(entry, 51820, "10.201.0.0/24")},
-                {"exitProtocolSpec", spec(exit, 51821, "10.200.0.0/24")},
+                {"entryProtocolSpec", spec(entryProtocol, entry, 51820, "10.201.0.0/24")},
+                {"exitProtocolSpec", spec(exitProtocol, exit, 51821, "10.200.0.0/24")},
                 {"exitHealth", QJsonObject {{"address", "10.202.0.1"}, {"adminPort", 18080},
                     {"clientPort", 18081}, {"resolvers", QJsonArray {resolver}}}},
                 {"entryNetwork", QJsonObject {{"wan", "eth0"}, {"bridgeAddress", "172.31.255.1/30"},
                     {"healthAddress", "10.202.0.1"}, {"healthPort", 18080}}},
-                {"entryRuntime", QJsonObject {{"entryProtocol", "amnezia-wireguard"},
+                {"entryRuntime", QJsonObject {{"entryProtocol", entryProtocol},
                     {"entryPort", 51820}, {"entryTransport", "udp"}}}
             };
             QVERIFY(controller->approve(topology, inputs));

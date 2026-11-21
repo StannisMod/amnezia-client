@@ -14,6 +14,14 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- AWG2→AWG2 paired app-controller/pinned-SSH installation and profile import
+  passed with the same controlled DNS fixture and public native defaults.
+  The launcher accepts independent entry/exit protocol arguments:
+  `bash scripts/local-tests/two-hop-installer-ssh.sh amnezia-awg2 amnezia-awg2`.
+  Mixed combinations are not yet verified. Verify/Activate return a bound
+  incomplete receipt when the supervisor lock is busy, without admission
+  effects; invalid actions still fail validation (Python140, Linux36 passed).
+
 - **Paired app-controller/pinned-SSH WG→WG installation passed** on disposable
   systemd/Docker hosts: source builds, preparation, closed verification,
   activation and durable profile import. The fixture uses a synthetic UDP/TCP

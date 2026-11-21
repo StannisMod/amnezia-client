@@ -395,7 +395,11 @@ class EntryServiceJob(ExitServiceJob):
                 and revision(action.get("revision")), "invalid_entry_service_verification")
         activation = {**action, "step": "activate", "revision": str(int(action["revision"]) + 1)}
         self.validate_activation(request, activation)
-        fd = locked(self.service_path("-job.lock"))
+        try:
+            fd = locked(self.service_path("-job.lock"))
+        except BlockingIOError:
+            return {**{key: action[key] for key in ("version", "pairId", "operationId", "revision", "step")},
+                    "requestDigest": hashlib.sha256(canonical(action)).hexdigest(), "complete": False}
         try:
             require(self.stored(request)["complete"] and self.control(request)["running"]
                     and self.activation(request) is None, "entry_service_not_prepared_closed")
@@ -407,7 +411,11 @@ class EntryServiceJob(ExitServiceJob):
 
     def activate(self, request, action):
         self.validate_activation(request, action)
-        fd = locked(self.service_path("-job.lock"))
+        try:
+            fd = locked(self.service_path("-job.lock"))
+        except BlockingIOError:
+            return {**{key: action[key] for key in ("version", "pairId", "operationId", "revision", "step")},
+                    "requestDigest": hashlib.sha256(canonical(action)).hexdigest(), "complete": False}
         try:
             require(self.stored(request)["complete"] and self.control(request)["running"],
                     "entry_service_not_prepared_or_stopped")
