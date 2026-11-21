@@ -3,6 +3,8 @@
 #include <QQmlComponent>
 #include <QScopedPointer>
 #include <QUuid>
+#include <QElapsedTimer>
+#include <QJsonArray>
 #include "utils/testCoreController.h"
 #include "ui/utils/pageEnum.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
@@ -12,6 +14,67 @@ class TwoHopInstallerUiTest : public QObject
     Q_OBJECT
 private slots:
     void initTestCase() { PageLoader::declareQmlPageEnum(); }
+    void installsPairThroughReviewedSsh()
+    {
+        const auto entry = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY");
+        if (entry.isEmpty())
+            QSKIP("Explicit disposable paired SSH fixture required");
+        const auto exit = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT");
+        const auto password = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_PASSWORD");
+        QVERIFY(!exit.isEmpty() && !password.isEmpty());
+        SecureQSettings settings("TwoHopInstaller-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        auto *controller = core.findChild<TwoHopInstallUiController *>();
+        QVERIFY(controller);
+        const auto credentials = [&](const QString &host) {
+            return QJsonObject {{"hostName", host}, {"userName", "root"}, {"secretData", password}, {"port", 22}};
+        };
+        controller->discover(credentials(entry), credentials(exit));
+        QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 45000);
+        QVERIFY2(controller->error().isEmpty(), qPrintable(controller->error()));
+        QVERIFY(!controller->review().isEmpty());
+        const auto resolver = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_RESOLVER");
+        if (resolver.isEmpty()) {
+            QVERIFY(controller->approveNative("amnezia-wireguard", "amnezia-wireguard", 51820, 51821, "eth0"));
+        } else {
+            // Explicit controlled-egress fixture; never claim public Internet
+            // acceptance from this test. Use the normal immutable approval API.
+            const auto pair = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            const QJsonObject topology {{"version", 1}, {"id", pair}, {"entryServerId", pair + "-entry"},
+                {"exitServerId", pair + "-exit"}, {"entryProtocol", "amnezia-wireguard"},
+                {"exitProtocol", "amnezia-wireguard"}, {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
+            const auto spec = [](const QString &endpoint, int port, const QString &network) {
+                return QJsonObject {{"protocol", "amnezia-wireguard"}, {"endpoint", endpoint}, {"port", port},
+                    {"network", network}, {"mtu", 1280}, {"awg", QJsonObject {}}};
+            };
+            const QJsonObject inputs {
+                {"entryProtocolSpec", spec(entry, 51820, "10.201.0.0/24")},
+                {"exitProtocolSpec", spec(exit, 51821, "10.200.0.0/24")},
+                {"exitHealth", QJsonObject {{"address", "10.202.0.1"}, {"adminPort", 18080},
+                    {"clientPort", 18081}, {"resolvers", QJsonArray {resolver}}}},
+                {"entryNetwork", QJsonObject {{"wan", "eth0"}, {"bridgeAddress", "172.31.255.1/30"},
+                    {"healthAddress", "10.202.0.1"}, {"healthPort", 18080}}},
+                {"entryRuntime", QJsonObject {{"entryProtocol", "amnezia-wireguard"},
+                    {"entryPort", 51820}, {"entryTransport", "udp"}}}
+            };
+            QVERIFY(controller->approve(topology, inputs));
+        }
+        QElapsedTimer deadline;
+        deadline.start();
+        while (controller->phase() != "complete" && deadline.elapsed() < 1800000) {
+            controller->advance();
+            QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 90000);
+            QVERIFY2(controller->error().isEmpty(),
+                     qPrintable(controller->phase() + ": " + controller->error()));
+            QTest::qWait(1000);
+        }
+        QCOMPARE(controller->phase(), QString("complete"));
+        QVERIFY(core.m_serversModel->rowCount() > 0);
+        QVERIFY(settings.sync());
+        settings.clearSettings();
+    }
     void loadsManualTopologyAndTwoHopPages_data()
     {
         QTest::addColumn<QString>("page");

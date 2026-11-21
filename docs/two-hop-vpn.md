@@ -1,10 +1,11 @@
 # Two-hop VPN — implementation in progress
 
-This is **not yet an available installation mode**. The manual-install UI,
-complete deployment orchestrator, cross-host lifecycle journal, protocol lifecycle
-integration and end-to-end VPN protocol matrix are not implemented. Ordinary single-server
-automatic/manual installation has not been changed. Do not deploy these modules
-on a live host as though they were a finished feature.
+This is **an unfinished installation mode, not a release-ready feature**. A manual
+wizard, paired SSH orchestrator, cross-host journal and native WG/AWG2 deployment
+path exist. WG→WG app-controller installation/profile import has passed with
+controlled DNS egress; the full protocol/platform/Internet/reboot matrix remains
+incomplete. Automatic single-server setup is unchanged; Manual first selects
+Standard or Two-hop. Do not treat this as a finished production installer.
 
 The approved design is greenfield, optional manual two-hop setup, with independent
 protocol choices. IPsec is excluded on both legs. Existing unsupported OpenVPN
@@ -13,17 +14,25 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- **Paired app-controller/pinned-SSH WG→WG installation passed** on disposable
+  systemd/Docker hosts: source builds, preparation, closed verification,
+  activation and durable profile import. The fixture uses a synthetic UDP/TCP
+  root-NS resolver, not public Internet egress. Reproduce after the full build
+  with `bash scripts/local-tests/two-hop-installer-ssh.sh`. It is opt-in and
+  skipped by default CTest. Full protocol/platform/Internet/reboot acceptance
+  remains incomplete.
+- Gateway admin-health destination must match the selected exit's health
+  address/admin port; mismatches are rejected before remote effects. Native
+  defaults now use `10.202.0.1:18080` consistently.
+
 - Persistent-service installation stages entry inputs without running the
   legacy runtime reconciler alongside the supervisor. Install replay under a
   supervisor lock observes the exact bound durable job instead of failing.
-  Python139 and Linux36 CTest passed; paired SSH test no longer hits hard
-  preparation errors, but still times out with second-hop health false.
+  Python139 and Linux36 CTest passed.
 
 - Native wizard health default is outside the exit tunnel subnet; public input
   validation rejects health/tunnel overlap and health/transport port collisions
-  before remote effects (Linux build/36 CTest passed). Paired SSH acceptance now
-  reaches a running exit and entry gateway, but still fails entry preparation;
-  full paired installer acceptance remains incomplete.
+  before remote effects (Linux build/36 CTest passed).
 
 - Detached prerequisite job (Linux build/36 CTest and real systemd acceptance passed): persists exact
   public operation/source binding, launches a bounded root systemd recipe without
@@ -36,32 +45,30 @@ change its existing installation eligibility.
   host missing buildx is prepared through `TwoHopPrerequisites` and
   `TwoHopPinnedTransport`, reconnecting with the original SSH pin between polls.
   Run after the full build with `scripts/local-tests/two-hop-prerequisites-ssh.sh`.
-  This is not yet complete paired deployment/profile-import acceptance.
+  This prerequisite-only test is separate from paired deployment/profile import.
 
 - Manual topology/QML wizard (full Linux build/36 CTest passed): Manual chooses
   Standard or Two-hop before protocol selection; automatic installation is
   unchanged. Two-hop UI exposes independent WG/AWG2 choices, SSH review/approval,
-  resume/retry and ordered stop. Explicitly marked in development: prepared
-  hosts only until prerequisite installation and remaining adapters are complete.
+   resume/retry and ordered stop. Explicitly marked in development; the UI's
+   prepared-host warning remains conservative pending broader bootstrap coverage.
 
 - Asynchronous wizard controller (full Linux build/35 CTest passed): QML context
   `TwoHopInstallController` discovers both SSH identities, explicitly approves
   and persists topology/inputs, recovers saved reviews without repinning, and
   runs a single phase on a one-thread pool. Credentials remain memory-only.
   Private repository saves return to the owning UI thread; shutdown cancels the
-  save waiter and joins SSH work before repository destruction. QML pages and
-  automatic prerequisite installation remain pending.
+  save waiter and joins SSH work before repository destruction.
 
 - Persistent public installation inputs (full Linux build/35 CTest passed): exact schemas
   exclude secret fields and bind protocol/port/network selections to operation
   and topology. Production dispatcher refuses missing/changed persisted inputs.
-  Records are excluded from backup; manual UI/driver remains pending.
+  Records are excluded from backup.
 
 - Preflight/production dispatcher (full Linux build/35 CTest passed): read-only checks for
   root Linux amd64/systemd/TUN/cgroup2/network tools/Docker+buildx on both reviewed
   sessions and rejects identical machine-id hashes. One-phase dispatcher links
-  all core operations. Missing prerequisites currently fail explicitly;
-  automated dependency installation and manual UI still need implementation.
+  all core operations after detached prerequisite preparation.
 
 - Reviewed SSH pair owner (Linux35/35 and SFTP passed): validates both endpoints
   against saved reviews before authentication and exposes two reused pinned
@@ -70,7 +77,7 @@ change its existing installation eligibility.
 - Core activation/import wiring (full Linux build/35 CTest passed): derives selected exit
   public pin from mutually bound saved identity/material/service preparation,
   then uses current activation/private export and native composition with the
-  durable repository sink. Manual installer UI remains unwired.
+  durable repository sink.
 
 - Durable device repository sink (full Linux build/35 CTest passed): composes the pinned
   native profile, saves through ordinary server storage with explicit sync before

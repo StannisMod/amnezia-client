@@ -824,7 +824,7 @@ private slots:
         inputs.entryProtocolSpec.insert("network", "10.201.0.0/24");
         inputs.exitHealth = health;
         inputs.entryNetwork = {{"wan", "eth0"}, {"bridgeAddress", "172.31.255.1/30"},
-                               {"healthAddress", "172.30.255.1"}, {"healthPort", 62000}};
+                               {"healthAddress", health.value("address")}, {"healthPort", health.value("adminPort")}};
         inputs.entryRuntime = {{"entryProtocol", "amnezia-wireguard"}, {"entryPort", 51820}, {"entryTransport", "udp"}};
         auto overlappingHealth = inputs;
         overlappingHealth.exitHealth.insert("address", "10.200.0.1");
@@ -832,6 +832,9 @@ private slots:
         auto conflictingPort = inputs;
         conflictingPort.exitHealth.insert("clientPort", inputs.exitProtocolSpec.value("port"));
         QVERIFY(!TwoHopDeploymentCoordinator::Inputs::fromJson(conflictingPort.toJson(), op.topology));
+        auto wrongHealthTarget = inputs;
+        wrongHealthTarget.entryNetwork.insert("healthPort", 62000);
+        QVERIFY(!TwoHopDeploymentCoordinator::Inputs::fromJson(wrongHealthTarget.toJson(), op.topology));
         QVERIFY(TwoHopDeploymentCoordinator::saveInputs(*journal, inputs, settings));
         const auto recoveredInputs = TwoHopDeploymentCoordinator::loadInputs(*journal, settings);
         QVERIFY(recoveredInputs);

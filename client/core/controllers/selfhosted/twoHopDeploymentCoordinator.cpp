@@ -52,6 +52,8 @@ std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::
         || !interface.match(inputs.entryNetwork.value("wan").toString()).hasMatch()
         || !bridge.match(inputs.entryNetwork.value("bridgeAddress").toString()).hasMatch()
         || !ip(inputs.entryNetwork.value("healthAddress")) || !port(inputs.entryNetwork.value("healthPort"))
+        || inputs.entryNetwork.value("healthAddress") != inputs.exitHealth.value("address")
+        || inputs.entryNetwork.value("healthPort") != inputs.exitHealth.value("adminPort")
         || inputs.entryRuntime.keys() != QStringList({"entryPort", "entryProtocol", "entryTransport"})
         || inputs.entryRuntime.value("entryProtocol") != descriptor.value("entryProtocol")
         || inputs.entryRuntime.value("entryPort") != inputs.entryProtocolSpec.value("port")

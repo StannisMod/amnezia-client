@@ -66,7 +66,7 @@ bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, cons
         {"exitHealth", QJsonObject {{"address", "10.202.0.1"}, {"adminPort", 18080}, {"clientPort", 18081},
             {"resolvers", QJsonArray {"1.1.1.1", "8.8.8.8"}}}},
         {"entryNetwork", QJsonObject {{"wan", wan}, {"bridgeAddress", "172.31.255.1/30"},
-            {"healthAddress", "172.30.255.1"}, {"healthPort", 62000}}},
+            {"healthAddress", "10.202.0.1"}, {"healthPort", 18080}}},
         {"entryRuntime", QJsonObject {{"entryProtocol", entryProtocol}, {"entryPort", entryPort}, {"entryTransport", "udp"}}}
     };
     return approve(topology, inputs);
