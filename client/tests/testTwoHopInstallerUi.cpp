@@ -106,7 +106,16 @@ private slots:
             QCOMPARE(controller->phase(), QString("remove-entry"));
             QElapsedTimer removal;
             removal.start();
+            bool recoveredRemoval = false;
             while (controller->phase() != "removed" && removal.elapsed() < 300000) {
+                if (!recoveredRemoval && controller->phase() == "remove-exit") {
+                    QVERIFY(settings.sync());
+                    controller.reset();
+                    controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+                    QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
+                    QCOMPARE(controller->phase(), QString("remove-exit"));
+                    recoveredRemoval = true;
+                }
                 controller->advance();
                 QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 90000);
                 QVERIFY2(controller->error().isEmpty(),
@@ -114,6 +123,7 @@ private slots:
                 QTest::qWait(1000);
             }
             QCOMPARE(controller->phase(), QString("removed"));
+            QVERIFY(recoveredRemoval);
             QVERIFY(settings.sync());
         }
         settings.clearSettings();

@@ -19,6 +19,8 @@ change its existing installation eligibility.
   Complete without a duplicate profile, then remove entry before exit through
   Removed. Run with `AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE=1`.
   This does not establish application-process restart or OS reboot behavior.
+- AWG2→AWG2 also passed controller recreation at RemoveExit after entry
+  removal, recovering the exact pending phase and finishing exit removal.
 - Removal under supervisor-lock contention returns a validated removal-bound
   incomplete receipt without desired-state or runtime effects. Entry removal
   must complete before exit removal can advance.
