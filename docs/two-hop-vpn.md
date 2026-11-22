@@ -14,7 +14,7 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
-- WG→AWG2 opt-in lifecycle acceptance passed: recreate the production UI
+- Both WG→AWG2 and AWG2→WG opt-in lifecycle acceptance passed: recreate the production UI
   controller at Verify, recover the saved pair, finish profile import, recover
   Complete without a duplicate profile, then remove entry before exit through
   Removed. Run with `AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE=1`.
