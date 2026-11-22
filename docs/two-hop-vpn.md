@@ -27,8 +27,13 @@ change its existing installation eligibility.
   prerequisites restored buildx on both before deployment. Reproduce with
   `AMNEZIA_TWO_HOP_INSTALL_MISSING_BUILDX=1 AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE=1`.
   This is not a completely fresh host: Docker, Python and systemd are present.
-  An earlier Preflight failure remains unexplained; a successful retry alone
-  does not establish bootstrap reliability.
+  Investigation found prerequisite oneshot startup waiting inside the 30-second
+  SSH RPC. Startup now uses `systemd-run --no-block`; a 35-second systemd
+  experiment returned in 35.01s without the flag versus 0.01s with it.
+  Linux36 CTest passed. Post-fix paired acceptance was blocked before fixture
+  startup by Docker Hub token-service connection refusal, not by Preflight.
+  The original failed host's logs were not retained, so its exact apt outcome
+  cannot be established.
 - Removal under supervisor-lock contention returns a validated removal-bound
   incomplete receipt without desired-state or runtime effects. Entry removal
   must complete before exit removal can advance.

@@ -87,7 +87,7 @@ TwoHopWorkerResult TwoHopPrerequisites::ensure(const TwoHopOperation &operation,
             privileged("/usr/bin/systemctl restart " + quote(unit) + " --no-block"), output);
         return {restarted, false, {}};
     }
-    const QString command = "/usr/bin/systemd-run --quiet --unit=" + quote(unit)
+    const QString command = "/usr/bin/systemd-run --quiet --no-block --unit=" + quote(unit)
         + " --property=" + quote("Description=" + description)
         + " --property=Type=oneshot --property=RemainAfterExit=yes --property=User=root --property=Group=root"
           " --property=CPUQuota=200% --property=MemoryMax=4294967296 --property=MemorySwapMax=0"

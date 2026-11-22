@@ -282,6 +282,7 @@ private slots:
         QCOMPARE(started.error, ErrorCode::NoError);
         QVERIFY(!started.complete);
         QVERIFY(transport.commands.last().contains("systemd-run"));
+        QVERIFY(transport.commands.last().contains("--no-block"));
         QVERIFY(transport.commands.last().contains("MemoryMax=4294967296"));
         const auto binding = digest(settings.value(key).toByteArray());
         QFile source(":/server_scripts/two_hop_prerequisites.sh");
