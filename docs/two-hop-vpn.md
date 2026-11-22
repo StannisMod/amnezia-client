@@ -21,6 +21,8 @@ change its existing installation eligibility.
   This does not establish application-process restart or OS reboot behavior.
 - AWG2→AWG2 also passed controller recreation at RemoveExit after entry
   removal, recovering the exact pending phase and finishing exit removal.
+- WG→AWG2 passed saved-profile reload through an independent repository and
+  exact profile preservation after Complete replay (without logging secrets).
 - Removal under supervisor-lock contention returns a validated removal-bound
   incomplete receipt without desired-state or runtime effects. Entry removal
   must complete before exit removal can advance.

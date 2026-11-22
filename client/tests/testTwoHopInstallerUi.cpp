@@ -94,6 +94,15 @@ private slots:
             QVERIFY(recovered);
             const auto pair = controller->pairId();
             const auto rows = core.m_serversModel->rowCount();
+            const auto savedIds = core.m_serversRepository->orderedServerIds();
+            QVERIFY(savedIds.contains(pair));
+            const auto savedProfile = core.m_serversRepository->serverJsonById(pair);
+            QVERIFY(savedProfile.has_value());
+            {
+                SecureServersRepository reloaded(&settings);
+                QCOMPARE(reloaded.orderedServerIds(), savedIds);
+                QVERIFY(reloaded.serverJsonById(pair) == savedProfile);
+            }
             controller.reset();
             controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
             QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
@@ -102,6 +111,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 90000);
             QVERIFY2(controller->error().isEmpty(), qPrintable(controller->error()));
             QCOMPARE(core.m_serversModel->rowCount(), rows);
+            QVERIFY(core.m_serversRepository->serverJsonById(pair) == savedProfile);
             QVERIFY(controller->requestRemoval());
             QCOMPARE(controller->phase(), QString("remove-entry"));
             QElapsedTimer removal;
