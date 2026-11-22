@@ -14,11 +14,17 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- WG→AWG2 opt-in lifecycle acceptance passed: recreate the production UI
+  controller at Verify, recover the saved pair, finish profile import, recover
+  Complete without a duplicate profile, then remove entry before exit through
+  Removed. Run with `AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE=1`.
+  This does not establish application-process restart or OS reboot behavior.
+
 - AWG2→AWG2 paired app-controller/pinned-SSH installation and profile import
   passed with the same controlled DNS fixture and public native defaults.
   The launcher accepts independent entry/exit protocol arguments:
   `bash scripts/local-tests/two-hop-installer-ssh.sh amnezia-awg2 amnezia-awg2`.
-  WG→AWG2 also passed; AWG2→WG remains unverified. Verify/Activate return a bound
+  Both mixed combinations WG→AWG2 and AWG2→WG also passed. Verify/Activate return a bound
   incomplete receipt when the supervisor lock is busy, without admission
   effects; invalid actions still fail validation (Python140, Linux36 passed).
 - Device export under supervisor contention returns an exact plan-bound busy

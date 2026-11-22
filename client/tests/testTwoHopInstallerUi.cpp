@@ -5,6 +5,7 @@
 #include <QUuid>
 #include <QElapsedTimer>
 #include <QJsonArray>
+#include <memory>
 #include "utils/testCoreController.h"
 #include "ui/utils/pageEnum.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
@@ -26,8 +27,9 @@ private slots:
         QQmlApplicationEngine engine;
         auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
         TestCoreController core(vpn, &settings, &engine);
-        auto *controller = core.findChild<TwoHopInstallUiController *>();
-        QVERIFY(controller);
+        auto controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+        const bool lifecycle = qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE") == 1;
+        bool recovered = false;
         const auto credentials = [&](const QString &host) {
             return QJsonObject {{"hostName", host}, {"userName", "root"}, {"secretData", password}, {"port", 22}};
         };
@@ -70,6 +72,15 @@ private slots:
         QElapsedTimer deadline;
         deadline.start();
         while (controller->phase() != "complete" && deadline.elapsed() < 1800000) {
+            if (lifecycle && !recovered && controller->phase() == "verify") {
+                const auto pair = controller->pairId();
+                QVERIFY(settings.sync());
+                controller.reset();
+                controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+                QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
+                QCOMPARE(controller->phase(), QString("verify"));
+                recovered = true;
+            }
             controller->advance();
             QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 90000);
             QVERIFY2(controller->error().isEmpty(),
@@ -79,6 +90,32 @@ private slots:
         QCOMPARE(controller->phase(), QString("complete"));
         QVERIFY(core.m_serversModel->rowCount() > 0);
         QVERIFY(settings.sync());
+        if (lifecycle) {
+            QVERIFY(recovered);
+            const auto pair = controller->pairId();
+            const auto rows = core.m_serversModel->rowCount();
+            controller.reset();
+            controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+            QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
+            QCOMPARE(controller->phase(), QString("complete"));
+            controller->advance();
+            QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 90000);
+            QVERIFY2(controller->error().isEmpty(), qPrintable(controller->error()));
+            QCOMPARE(core.m_serversModel->rowCount(), rows);
+            QVERIFY(controller->requestRemoval());
+            QCOMPARE(controller->phase(), QString("remove-entry"));
+            QElapsedTimer removal;
+            removal.start();
+            while (controller->phase() != "removed" && removal.elapsed() < 300000) {
+                controller->advance();
+                QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 90000);
+                QVERIFY2(controller->error().isEmpty(),
+                         qPrintable(controller->phase() + ": " + controller->error()));
+                QTest::qWait(1000);
+            }
+            QCOMPARE(controller->phase(), QString("removed"));
+            QVERIFY(settings.sync());
+        }
         settings.clearSettings();
     }
     void loadsManualTopologyAndTwoHopPages_data()

@@ -63,6 +63,7 @@ if ! docker run --rm --network "$network" --cpus 2 --memory 4g --memory-swap 4g 
     -e AMNEZIA_TWO_HOP_INSTALL_RESOLVER="$resolver" \
     -e AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL="$entry_protocol" \
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL="$exit_protocol" \
+    -e AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE="${AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE:-0}" \
     --mount "type=volume,source=$volume,target=/work" \
     amnezia-local-full-build \
     /work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh; then
