@@ -14,11 +14,14 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
-- Both WG→AWG2 and AWG2→WG opt-in lifecycle acceptance passed: recreate the production UI
+- All four WG/AWG2 combinations passed opt-in lifecycle acceptance: recreate the production UI
   controller at Verify, recover the saved pair, finish profile import, recover
   Complete without a duplicate profile, then remove entry before exit through
   Removed. Run with `AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE=1`.
   This does not establish application-process restart or OS reboot behavior.
+- Removal under supervisor-lock contention returns a validated removal-bound
+  incomplete receipt without desired-state or runtime effects. Entry removal
+  must complete before exit removal can advance.
 
 - AWG2→AWG2 paired app-controller/pinned-SSH installation and profile import
   passed with the same controlled DNS fixture and public native defaults.

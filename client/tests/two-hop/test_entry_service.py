@@ -92,6 +92,15 @@ class EntryServiceTest(unittest.TestCase):
         removal = {key: self.request[key] for key in (
             "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
         removal.update(step="remove-entry", revision="7", planDigest=self.job.validate_request(self.request))
+        with patch("host_service.locked", side_effect=BlockingIOError):
+            pending = self.job.stop(self.request, removal)
+            self.assertFalse(pending["complete"])
+            self.assertEqual(pending["requestDigest"], hashlib.sha256(canonical(removal)).hexdigest())
+            self.assertEqual(pending["step"], "remove-entry")
+            self.assertTrue(self.job.control(self.request)["running"])
+            self.assertFalse(self.runtime.removed)
+            with self.assertRaises(ValueError):
+                self.job.stop(self.request, {**removal, "planDigest": "0" * 64})
         self.assertTrue(self.job.stop(self.request, removal)["complete"])
         self.assertTrue(self.runtime.removed)
         self.assertFalse(self.job.tick(self.request))

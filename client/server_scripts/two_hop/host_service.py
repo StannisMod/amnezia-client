@@ -290,7 +290,12 @@ class ExitServiceJob:
                 and removal["step"] == "remove-" + self.role and removal["planDigest"] == digest
                 and revision(removal["revision"]) and int(removal["revision"]) > int(request["revision"]),
                 "invalid_exit_service_removal")
-        fd = locked(self.service_path("-job.lock"))
+        try:
+            fd = locked(self.service_path("-job.lock"))
+        except BlockingIOError:
+            return {**{key: removal[key] for key in ("version", "pairId", "operationId", "revision", "step")},
+                "requestDigest": hashlib.sha256(canonical(removal)).hexdigest(), "complete": False,
+            }
         try:
             self.stored(request)
             control = self.control(request)
