@@ -6,6 +6,8 @@ volume=${AMNEZIA_LOCAL_FULL_BUILD_VOLUME:-amnezia-two-hop-full-build}
 image=amnezia-two-hop-prerequisite-tests
 entry_protocol=${1:-amnezia-wireguard}
 exit_protocol=${2:-amnezia-wireguard}
+missing_buildx=${AMNEZIA_TWO_HOP_INSTALL_MISSING_BUILDX:-0}
+case "$missing_buildx" in 0|1) ;; *) exit 2 ;; esac
 test $# -le 2
 for protocol in "$entry_protocol" "$exit_protocol"; do
     case "$protocol" in amnezia-wireguard|amnezia-awg2) ;; *) exit 2 ;; esac
@@ -53,6 +55,12 @@ for role in entry exit; do
         chpasswd
         systemctl restart ssh
     ' <<< "root:$password"
+    if [[ "$missing_buildx" == 1 ]]; then
+        docker exec "$host" sh -ec '
+            apt-get remove -y docker-buildx
+            if docker buildx version >/dev/null 2>&1; then exit 1; fi
+        '
+    fi
     addresses+=("$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$host")")
 done
 if ! docker run --rm --network "$network" --cpus 2 --memory 4g --memory-swap 4g \
@@ -69,6 +77,7 @@ if ! docker run --rm --network "$network" --cpus 2 --memory 4g --memory-swap 4g 
     /work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh; then
     for host in "${hosts[@]}"; do
         docker exec "$host" systemctl --failed --no-pager
+        docker exec "$host" journalctl --no-pager -u 'amnezia-two-hop-prereq-*' -n 120
         docker exec "$host" sh -ec '
             if test -d /opt/amnezia/two-hop; then
                 find /opt/amnezia/two-hop -maxdepth 4 -type f \( -name image-job.json -o -name exit-identity-job.json -o -name exit-material-job.json \) -exec cat {} \;
@@ -76,7 +85,7 @@ if ! docker run --rm --network "$network" --cpus 2 --memory 4g --memory-swap 4g 
                 find /opt/amnezia/two-hop -maxdepth 5 -type f -path "*/gateway-runtime-state/status.json" -exec cat {} \;
             fi
             docker ps --format "{{.Names}} {{.Status}}"
-            docker buildx ls
+            docker buildx ls || true
             docker info --format "{{.ServerVersion}} {{.Driver}}"
             for container in $(docker ps --filter label=org.amnezia.two-hop.pair --format "{{.ID}}"); do
                 docker exec "$container" wg show all latest-handshakes || true
@@ -94,4 +103,9 @@ print(\"fixture_dns_egress\",egress_ready(os.environ[\"TEST_RESOLVER\"]))
         '
     done
     exit 1
+fi
+if [[ "$missing_buildx" == 1 ]]; then
+    for host in "${hosts[@]}"; do
+        docker exec "$host" docker buildx version
+    done
 fi

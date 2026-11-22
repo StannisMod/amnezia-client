@@ -23,6 +23,12 @@ change its existing installation eligibility.
   removal, recovering the exact pending phase and finishing exit removal.
 - WG→AWG2 passed saved-profile reload through an independent repository and
   exact profile preservation after Complete replay (without logging secrets).
+- WG→AWG2 lifecycle installation passed with buildx removed from both hosts;
+  prerequisites restored buildx on both before deployment. Reproduce with
+  `AMNEZIA_TWO_HOP_INSTALL_MISSING_BUILDX=1 AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE=1`.
+  This is not a completely fresh host: Docker, Python and systemd are present.
+  An earlier Preflight failure remains unexplained; a successful retry alone
+  does not establish bootstrap reliability.
 - Removal under supervisor-lock contention returns a validated removal-bound
   incomplete receipt without desired-state or runtime effects. Entry removal
   must complete before exit removal can advance.
