@@ -852,9 +852,11 @@ static bool validDeviceSnapshot(const TwoHopEntryActivationPlan &plan,
 
 ErrorCode TwoHopSshWorker::fetchDeviceProfile(const TwoHopOperation &operation, const TwoHopEntryActivationPlan &plan,
     const QJsonObject &completedActivationReceipt, const QJsonObject &completedMaterialReceipt,
-    TwoHopSshTransport &transport, QByteArray &payload)
+    TwoHopSshTransport &transport, QByteArray &payload, bool *pending)
 {
     payload.clear();
+    if (pending)
+        *pending = false;
     if (!validDeviceExport(operation, plan, completedActivationReceipt, completedMaterialReceipt))
         return ErrorCode::SshInternalError;
     QByteArray output;
@@ -875,6 +877,14 @@ ErrorCode TwoHopSshWorker::fetchDeviceProfile(const TwoHopOperation &operation, 
     if (error != ErrorCode::NoError)
         return error;
     const auto receipt = object(output);
+    if (receipt.size() == 4 && versionOne(receipt) && receipt.value("pairId").toString() == plan.pairId()
+        && receipt.value("planDigest") == plan.request().value("planDigest")
+        && receipt.value("busy").isBool() && receipt.value("busy").toBool()) {
+        if (!pending)
+            return ErrorCode::SshInternalError;
+        *pending = true;
+        return ErrorCode::NoError;
+    }
     const auto path = "/var/lib/amnezia-two-hop-device-exports/" + QString::number(uid)
         + "-" + plan.requestDigest() + "/device-profile.json";
     const auto bytes = receipt.value("bytes").toDouble(-1);

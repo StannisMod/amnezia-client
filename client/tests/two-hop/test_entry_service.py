@@ -24,6 +24,9 @@ class EntryServiceTest(unittest.TestCase):
             self.assertFalse(self.job.verify_closed(self.request, action)["complete"])
             activation = {**action, "step": "activate", "revision": "5"}
             self.assertFalse(self.job.activate(self.request, activation)["complete"])
+            self.assertEqual(self.job.export_device(self.request, 0), {
+                "version": 1, "pairId": self.request["pairId"], "busy": True,
+                "planDigest": self.job.validate_request(self.request)})
             with self.assertRaises(ValueError):
                 self.job.activate(self.request, {**activation, "planDigest": "0" * 64})
         self.assertFalse(self.job.service_path("-activation.json").exists())

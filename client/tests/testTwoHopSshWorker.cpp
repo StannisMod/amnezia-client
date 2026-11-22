@@ -137,6 +137,9 @@ public:
                        {"bytes", privatePayload.size()}, {"sha256", digest(privatePayload)}};
             if (corrupt == "export-path")
                 receipt.insert("path", "/etc/shadow");
+            if (corrupt == "export-busy" || corrupt == "export-busy-binding")
+                receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"busy", true},
+                    {"planDigest", corrupt == "export-busy" ? plan.request().value("planDigest") : QJsonValue(QString(64, '0'))}};
         } else if (command.contains("--verify-closed")) {
             const auto encoded = command.section("--request-base64 ", 1).trimmed();
             auto token = encoded;
@@ -567,6 +570,18 @@ private slots:
         QCOMPARE(TwoHopSshWorker::fetchDeviceProfile(activate, *activation, activated.receipt,
             initialized.receipt, activationTransport, privateOutput), ErrorCode::NoError);
         QCOMPARE(privateOutput, activationTransport.privatePayload);
+        activationTransport.corrupt = "export-busy";
+        bool exportPending = false;
+        QCOMPARE(TwoHopSshWorker::fetchDeviceProfile(activate, *activation, activated.receipt,
+            initialized.receipt, activationTransport, privateOutput, &exportPending), ErrorCode::NoError);
+        QVERIFY(exportPending);
+        QVERIFY(privateOutput.isEmpty());
+        activationTransport.corrupt = "export-busy-binding";
+        QVERIFY(TwoHopSshWorker::fetchDeviceProfile(activate, *activation, activated.receipt,
+            initialized.receipt, activationTransport, privateOutput, &exportPending) != ErrorCode::NoError);
+        QVERIFY(!exportPending);
+        activationTransport.corrupt.clear();
+        privateOutput = activationTransport.privatePayload;
         QCOMPARE(TwoHopSshWorker::cleanDeviceProfile(activate, *activation, activated.receipt,
             initialized.receipt, privateOutput, activationTransport), ErrorCode::NoError);
         QVERIFY(!activationTransport.commands.join('\n').contains("SYNTHETIC-DEVICE-PRIVATE-KEY"));

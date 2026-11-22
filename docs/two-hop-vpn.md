@@ -18,9 +18,12 @@ change its existing installation eligibility.
   passed with the same controlled DNS fixture and public native defaults.
   The launcher accepts independent entry/exit protocol arguments:
   `bash scripts/local-tests/two-hop-installer-ssh.sh amnezia-awg2 amnezia-awg2`.
-  Mixed combinations are not yet verified. Verify/Activate return a bound
+  WG→AWG2 also passed; AWG2→WG remains unverified. Verify/Activate return a bound
   incomplete receipt when the supervisor lock is busy, without admission
   effects; invalid actions still fail validation (Python140, Linux36 passed).
+- Device export under supervisor contention returns an exact plan-bound busy
+  receipt. The coordinator keeps activation pending without private import,
+  cleanup or journal acknowledgement; malformed or mismatched receipts fail.
 
 - **Paired app-controller/pinned-SSH WG→WG installation passed** on disposable
   systemd/Docker hosts: source builds, preparation, closed verification,

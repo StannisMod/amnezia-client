@@ -218,7 +218,7 @@ public:
     // Output contains a device private key. Never log/store in public settings.
     static ErrorCode fetchDeviceProfile(const TwoHopOperation &operation, const TwoHopEntryActivationPlan &plan,
         const QJsonObject &completedActivationReceipt, const QJsonObject &completedMaterialReceipt,
-        TwoHopSshTransport &transport, QByteArray &payload);
+        TwoHopSshTransport &transport, QByteArray &payload, bool *pending = nullptr);
     static ErrorCode cleanDeviceProfile(const TwoHopOperation &operation, const TwoHopEntryActivationPlan &plan,
         const QJsonObject &completedActivationReceipt, const QJsonObject &completedMaterialReceipt,
         const QByteArray &privateSnapshot, TwoHopSshTransport &transport);

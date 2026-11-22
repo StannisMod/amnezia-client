@@ -436,7 +436,11 @@ class EntryServiceJob(ExitServiceJob):
 
     def export_device(self, request, uid, root=Path("/var/lib/amnezia-two-hop-device-exports")):
         from exit_material_job import ExitMaterialJob
-        fd = locked(self.service_path("-job.lock"))
+        try:
+            fd = locked(self.service_path("-job.lock"))
+        except BlockingIOError:
+            return {"version": 1, "pairId": request["pairId"],
+                    "planDigest": self.validate_request(request), "busy": True}
         try:
             require(self.stored(request)["complete"] and self.control(request)["running"],
                     "entry_device_export_not_prepared_or_stopped")

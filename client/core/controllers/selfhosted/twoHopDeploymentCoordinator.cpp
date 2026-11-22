@@ -282,10 +282,13 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::activateAndSaveDevice(TwoHopDepl
     if (activated.error != ErrorCode::NoError || !activated.complete)
         return activated;
     QByteArray snapshot;
+    bool exportPending = false;
     auto error = TwoHopSshWorker::fetchDeviceProfile(operation, *activation, activated.receipt,
-        receipts.value("material").toObject(), entry, snapshot);
+        receipts.value("material").toObject(), entry, snapshot, &exportPending);
     if (error != ErrorCode::NoError)
         return {error, false, {}};
+    if (exportPending)
+        return {ErrorCode::NoError, false, {}};
     error = savePrivate(snapshot);
     if (error != ErrorCode::NoError)
         return {error, false, {}}; // do not remove the recoverable remote snapshot
