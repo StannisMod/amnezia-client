@@ -28,6 +28,15 @@ private slots:
         service->write("{\"type\":\"status\",\"connected\":false}\n");
         service->flush();
         QTRY_COMPARE(initialized.count(), 1);
+        // Qt client builds do not define the legacy service's MZ_LINUX macro.
+        // Routed activation must still reach the same backend as health probes.
+        const QJsonObject profile{{"protocol", "wireguard"},
+                                  {"sing_box_routing", QJsonObject{{"version", 1}}}};
+        controller.activate(profile);
+        QTRY_VERIFY(service->canReadLine());
+        const auto activation = QJsonDocument::fromJson(service->readLine()).object();
+        QCOMPARE(activation.value("type").toString(), "activate");
+        QCOMPARE(activation.value("routing_profile").toObject(), profile);
         const auto payload = QByteArray("AMZC") + QByteArray(32, '\x37');
         QByteArray result;
         int completed = 0;

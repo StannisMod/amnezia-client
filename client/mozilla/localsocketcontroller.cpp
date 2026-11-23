@@ -128,7 +128,7 @@ void LocalSocketController::daemonConnected() {
 }
 
 void LocalSocketController::activate(const QJsonObject &rawConfig) {
-#if defined(MZ_LINUX) || defined(MZ_WINDOWS)
+#if defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
   if (rawConfig.contains("sing_box_routing")) {
     m_deviceIpv4 = "172.19.0.1";
     write(QJsonObject{{"type", "activate"}, {"routing_profile", rawConfig}});
@@ -494,6 +494,7 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
     if (!m_healthCompletion || obj.value("id").toString() != m_healthProbeId) return;
     const auto encoded = obj.value("response").toString().toLatin1();
     const auto packet = QByteArray::fromBase64(encoded);
+    logger.debug() << "Tunnel health response bytes:" << packet.size();
     const auto complete = std::move(m_healthCompletion);
     m_healthProbeId.clear();
     complete(packet.size() == 101 && packet.toBase64() == encoded ? packet : QByteArray{});
