@@ -57,7 +57,7 @@ def main():
     profile = native["config"]
     health = container["twoHopHealth"]
     if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_APP") == "1":
-        app_acceptance(client, exit_host, health)
+        app_acceptance(client, exit_host, health, resolver)
         return
     core = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_CORE") == "1"
     # Match existing installed-pair fixture: separate device, no shared host
@@ -144,25 +144,55 @@ def main():
         call(["rm", "--force", device], check=False)
 
 
-def app_acceptance(client, exit_host, health):
+def app_acceptance(client, exit_host, health, resolver):
     def flag(name):
         return call(["exec", client, "test", "-f", "/run/two-hop-fixture/" + name],
                     check=False).returncode == 0
     def publish(name):
         call(["exec", client, "touch", "/run/two-hop-fixture/" + name])
+    split = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_SPLIT") == "1"
+    def fixture_address(host):
+        networks = json.loads(call(["inspect", "--format", "{{json .NetworkSettings.Networks}}", host]).stdout)
+        return next(row["IPAddress"] for row in networks.values()
+                    if row["IPAddress"].startswith("192.0.2."))
+    if split:
+        device_address = fixture_address(client)
+        exit_address = fixture_address(exit_host)
+    def flow(port, source):
+        result = call(["exec", client, "python3", "-c",
+            "import os,socket,sys;"
+            "s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(2);"
+            "nonce=os.urandom(16).hex().encode();s.sendto(nonce,(sys.argv[1],int(sys.argv[2])));"
+            "assert s.recv(256)==sys.argv[3].encode()+b' '+nonce",
+            resolver, str(port), source], check=False)
+        return result.returncode == 0
     wait(lambda: flag("app-connected"), "installed_app_connected_timeout", 120)
+    if split:
+        wait(lambda: flow(23000, exit_address), "split_vpn_flow_did_not_exit_selected_server")
+        wait(lambda: flow(23001, device_address), "split_direct_flow_did_not_bypass_vpn")
     unit = "amnezia-two-hop-" + health["pairId"] + "-exit.service"
     name = "amnezia-two-hop-" + health["pairId"] + "-exit"
     call(["exec", exit_host, "systemctl", "stop", unit])
     call(["exec", exit_host, "docker", "kill", name])
     publish("exit-stopped")
     wait(lambda: flag("app-lost"), "installed_app_retained_connected_after_exit_loss", 45)
+    if split:
+        if flow(23000, exit_address) or flow(23000, device_address):
+            raise RuntimeError("split_vpn_flow_survived_exit_loss_or_fell_back_direct")
+        if not flow(23001, device_address):
+            raise RuntimeError("split_direct_flow_lost_during_exit_loss")
     call(["exec", exit_host, "systemctl", "start", unit])
     publish("exit-restored")
     wait(lambda: flag("app-recovered"), "installed_app_reconnect_timeout", 150)
+    if split:
+        wait(lambda: flow(23000, exit_address), "split_vpn_flow_recovery_timeout")
+        wait(lambda: flow(23001, device_address), "split_direct_flow_recovery_timeout")
+        print("PASS: production Qt split policy routes selected UDP via exit and other UDP DIRECT;"
+              " exit loss blocks selected flow without breaking DIRECT; recovery passed"
+              " (not domain/app/TCP/Internet acceptance)", flush=True)
     publish("traffic-passed")
     print("PASS: installed service IPC and production VpnConnection Connected,"
-          " exit-loss revocation and explicit reconnect (not split-flow/Internet evidence)", flush=True)
+          " exit-loss revocation and explicit reconnect (not Internet evidence)", flush=True)
 
 
 if __name__ == "__main__":

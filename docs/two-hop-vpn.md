@@ -757,6 +757,13 @@ The reverse AWG2 entry → WG exit passed the same installed-service/app
 assertions (627.4 seconds, 3 passed, 0 failed/skipped). Earlier attempts failed
 before activation while pulling BuildKit or installing Alpine packages;
 this successful retry does not establish reliable cold bootstrap.
+With `AMNEZIA_TWO_HOP_INSTALL_SPLIT=1`, WG → AWG2 also passed actual
+device UDP split-flow acceptance (574.4 seconds, 3 passed, 0 failed/skipped):
+production Qt schema-v2 policy defaults to DIRECT, selecting one UDP port
+for VPN. Fresh source-echo challenges identify the exit host versus device.
+Exit loss blocks the selected flow without DIRECT fallback, while the
+DIRECT flow remains usable; both recover after reconnect. This is limited
+to controlled UDP/CIDR/port routing, not domain/app/TCP/Internet acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

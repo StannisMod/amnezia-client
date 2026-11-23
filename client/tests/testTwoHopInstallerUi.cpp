@@ -113,6 +113,14 @@ private slots:
                 core.m_appSettingsRepository->setUseAmneziaDns(false);
                 core.m_appSettingsRepository->setPrimaryDns(resolver);
                 core.m_appSettingsRepository->setSecondaryDns(resolver);
+                if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_SPLIT") == 1) {
+                    core.m_appSettingsRepository->setSitesSplitTunnelingEnabled(true);
+                    core.m_appSettingsRepository->setDomainRoutingConfig(
+                        QJsonObject{{"version", 2}, {"default", "direct"},
+                            {"rules", QJsonArray{QJsonObject{{"kind", "cidr"},
+                                {"value", resolver + "/32"}, {"action", "vpn"},
+                                {"network", "udp"}, {"ports", "23000"}}}}});
+                }
             }
             // Opt-in disposable fixture only. Never send private profiles to logs.
             const auto profile = core.m_serversRepository->serverJsonById(controller->pairId());

@@ -11,6 +11,8 @@ traffic=${AMNEZIA_TWO_HOP_INSTALL_TRAFFIC:-0}
 cached_buildkit=${AMNEZIA_TWO_HOP_INSTALL_CACHED_BUILDKIT:-0}
 core=${AMNEZIA_TWO_HOP_INSTALL_CORE:-0}
 app_device=${AMNEZIA_TWO_HOP_INSTALL_APP:-0}
+split_flow=${AMNEZIA_TWO_HOP_INSTALL_SPLIT:-0}
+case "$split_flow" in 0) ;; 1) test "$app_device" == 1 ;; *) exit 2 ;; esac
 case "$app_device" in
     0) ;;
     1) test "$traffic" == 1; test "$core" == 0
@@ -50,6 +52,19 @@ code = next(ast.literal_eval(node.value) for node in tree.body
 print(code.replace("198.18.0.2", "0.0.0.0").replace("(udp,tcp,echo,private_echo)", "(udp,tcp)"))
 PY
 )
+if [[ "$split_flow" == 1 ]]; then
+    server_code+=$'\n'
+    # Reachability identity, not a private profile or a fabricated health reply.
+    server_code=${server_code/'threading.Event().wait()'/'
+def source_echo(port):
+    s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(("0.0.0.0",port))
+    while True:
+        packet,peer=s.recvfrom(128)
+        s.sendto(peer[0].encode()+b" "+packet,peer)
+for port in (23000,23001):
+    threading.Thread(target=source_echo,args=(port,),daemon=True).start()
+threading.Event().wait()'}
+fi
 resolver_id=$(docker run --detach --network "$network" --cpus 1 --memory 128m --memory-swap 128m \
     --cap-add NET_ADMIN \
     --entrypoint python3 "$image" -c "$server_code")
@@ -128,7 +143,11 @@ cat > /usr/local/bin/docker <<'WRAPPER'
 #!/bin/bash
 set -o pipefail
 if [ "${1:-}" = buildx ] && [ "${2:-}" = build ]; then
-    /usr/bin/docker "$@" 2>&1 | tee -a /run/two-hop-build-diagnostics/buildx.stderr
+    args=()
+    for arg in "$@"; do
+        if [ "$arg" != --quiet ]; then args+=("$arg"); fi
+    done
+    /usr/bin/docker "${args[@]}" --progress=plain 2>&1 | tee -a /run/two-hop-build-diagnostics/buildx.stderr
     exit "${PIPESTATUS[0]}"
 fi
 if [ "${1:-}" = buildx ]; then
@@ -167,15 +186,21 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     -e AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE="${AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE:-0}" \
     -e AMNEZIA_TWO_HOP_INSTALL_TRAFFIC="$traffic" \
     -e AMNEZIA_TWO_HOP_INSTALL_APP="$app_device" \
+    -e AMNEZIA_TWO_HOP_INSTALL_SPLIT="$split_flow" \
     --mount "type=volume,source=$volume,target=/work" \
     "$client_image" "${command[@]}"
 if [[ "$app_device" == 1 ]]; then
+    if [[ "$split_flow" == 1 ]]; then docker network connect "$dns_network" "$client_name"; fi
     docker exec "$client_name" bash -ec '
         count=0
         until systemctl show --property=Version >/dev/null 2>&1; do
             count=$((count+1)); test "$count" -lt 150; sleep 0.2
         done
         systemctl start dbus systemd-resolved
+        if test "${AMNEZIA_TWO_HOP_INSTALL_SPLIT:-0}" = 1; then
+            resolvectl dns eth0 "$AMNEZIA_TWO_HOP_INSTALL_RESOLVER"
+            resolvectl domain eth0 "~."
+        fi
         mount --bind /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
         packages=(/work/build/AmneziaVPN_*_linux_x64.run)
         test "${#packages[@]}" = 1
