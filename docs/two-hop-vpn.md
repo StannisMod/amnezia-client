@@ -771,6 +771,8 @@ WG → AWG2 subsequently passed the extended TCP + UDP split-flow scenario
 Both transports independently verify exit/device source identity before loss,
 selected-flow failure without DIRECT fallback during exit loss, DIRECT survival,
 and routing recovery after reconnect. Domain/app/Internet acceptance remains open.
+AWG2 → WG passed the same TCP + UDP assertions (619.8 seconds, 3 passed,
+0 failed/skipped), completing both mixed combinations for controlled port routing.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
