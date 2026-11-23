@@ -753,6 +753,10 @@ The app fixture exclusively owns device keys, installs an actual IFW package,
 and uses isolated systemd/D-Bus/resolved. Its controlled DNS uses TEST-NET
 192.0.2.0/24 because the production validator reserves 198.18.0.0/15 for
 FakeIP. This does not establish split-flow or public Internet acceptance.
+The reverse AWG2 entry → WG exit passed the same installed-service/app
+assertions (627.4 seconds, 3 passed, 0 failed/skipped). Earlier attempts failed
+before activation while pulling BuildKit or installing Alpine packages;
+this successful retry does not establish reliable cold bootstrap.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

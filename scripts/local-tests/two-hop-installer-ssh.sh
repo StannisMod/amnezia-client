@@ -125,7 +125,12 @@ test -x /usr/bin/docker
 mkdir -p /run/two-hop-build-diagnostics
 chmod 700 /run/two-hop-build-diagnostics
 cat > /usr/local/bin/docker <<'WRAPPER'
-#!/bin/sh
+#!/bin/bash
+set -o pipefail
+if [ "${1:-}" = buildx ] && [ "${2:-}" = build ]; then
+    /usr/bin/docker "$@" 2>&1 | tee -a /run/two-hop-build-diagnostics/buildx.stderr
+    exit "${PIPESTATUS[0]}"
+fi
 if [ "${1:-}" = buildx ]; then
     exec /usr/bin/docker "$@" 2>>/run/two-hop-build-diagnostics/buildx.stderr
 fi
