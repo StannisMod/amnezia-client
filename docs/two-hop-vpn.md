@@ -808,6 +808,8 @@ supervisor restores service without a manual VPN unit start. Signed Connected
 revocation, selected-flow blocking, DIRECT survival, explicit client reconnect,
 restored TCP/UDP source identities and removal passed. This establishes
 container-host recovery, not physical OS reboot or automatic client reconnect.
+AWG2 → WG passed the same whole-exit-host recovery with domain/exclude
+rules (567.9 seconds, 3 passed, 0 failed/skipped).
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
