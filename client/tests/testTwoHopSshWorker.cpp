@@ -299,6 +299,16 @@ private slots:
         QVERIFY(completed.complete);
         QCOMPARE(completed.receipt.value("requestDigest").toString(), binding);
         const auto valid = transport.report;
+        transport.report.replace("$$AMNEZIA_RECIPE", "$AMNEZIA_RECIPE");
+        QVERIFY(TwoHopPrerequisites::ensure(op, "entry", settings, transport).complete);
+        transport.report.replace("ActiveState=active", "ActiveState=activating");
+        transport.report.replace("SubState=exited", "SubState=start");
+        const auto running = TwoHopPrerequisites::ensure(op, "entry", settings, transport);
+        QCOMPARE(running.error, ErrorCode::NoError);
+        QVERIFY(!running.complete);
+        transport.report.replace("$AMNEZIA_RECIPE", "$OTHER_RECIPE");
+        QVERIFY(TwoHopPrerequisites::ensure(op, "entry", settings, transport).error != ErrorCode::NoError);
+        transport.report = valid;
         transport.report.replace("CPUQuotaPerSecUSec=2s", "CPUQuotaPerSecUSec=infinity");
         QVERIFY(TwoHopPrerequisites::ensure(op, "entry", settings, transport).error != ErrorCode::NoError);
         transport.report = valid;

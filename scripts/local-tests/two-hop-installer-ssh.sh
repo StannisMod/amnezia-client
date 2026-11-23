@@ -77,7 +77,12 @@ if ! docker run --rm --network "$network" --cpus 2 --memory 4g --memory-swap 4g 
     /work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh; then
     for host in "${hosts[@]}"; do
         docker exec "$host" systemctl --failed --no-pager
-        docker exec "$host" journalctl --no-pager -u 'amnezia-two-hop-prereq-*' -n 120
+        docker exec "$host" journalctl --no-pager -u 'amnezia-two-hop-prereq-*' -n 120 || true
+        docker exec "$host" sh -ec '
+            for unit in $(systemctl list-units --all --plain --no-legend "amnezia-two-hop-prereq-*" | awk "{print \$1}"); do
+                systemctl show "$unit" --property=LoadState,ActiveState,SubState,Result,ExecMainStatus,CPUQuotaPerSecUSec,MemoryMax,MemorySwapMax,TimeoutStartUSec,RemainAfterExit
+            done
+        ' || true
         docker exec "$host" sh -ec '
             if test -d /opt/amnezia/two-hop; then
                 find /opt/amnezia/two-hop -maxdepth 4 -type f \( -name image-job.json -o -name exit-identity-job.json -o -name exit-material-job.json \) -exec cat {} \;

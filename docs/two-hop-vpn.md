@@ -34,6 +34,11 @@ change its existing installation eligibility.
   startup by Docker Hub token-service connection refusal, not by Preflight.
   The original failed host's logs were not retained, so its exact apt outcome
   cannot be established.
+- Post-fix paired missing-buildx WG→AWG2 lifecycle passed (674.8s):
+  both hosts regained buildx, installation/profile reload/recovery/removal
+  completed. Prerequisite inspection accepts only the two exact observed
+  literal/escaped dollar serializations of the same ExecStart command; altered
+  commands still fail validation. Linux36/36 passed.
 - Removal under supervisor-lock contention returns a validated removal-bound
   incomplete receipt without desired-state or runtime effects. Entry removal
   must complete before exit removal can advance.

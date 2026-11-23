@@ -28,7 +28,7 @@ def main():
     environment = "AMNEZIA_RECIPE=" + base64.b64encode(recipe).decode()
     execution = '/bin/echo "$AMNEZIA_RECIPE" | /usr/bin/base64 -d | /bin/sh'
     subprocess.run([
-        "/usr/bin/systemd-run", "--quiet", "--unit=" + unit,
+        "/usr/bin/systemd-run", "--quiet", "--no-block", "--unit=" + unit,
         "--property=Description=" + description, "--property=Type=oneshot",
         "--property=RemainAfterExit=yes", "--property=User=root", "--property=Group=root",
         "--property=CPUQuota=200%", "--property=MemoryMax=4294967296", "--property=MemorySwapMax=0",
@@ -51,7 +51,8 @@ def main():
     assert fields["SubState"] == "exited" and fields["Result"] == "success" and fields["ExecMainStatus"] == "0"
     assert fields["Description"] == description and fields["Environment"] == environment
     prefix = "{ path=/bin/sh ; argv[]=/bin/sh -c " + execution.replace("$", "$$") + " ; ignore_errors=no ;"
-    assert fields["ExecStart"].startswith(prefix), repr(fields["ExecStart"])
+    literal_prefix = "{ path=/bin/sh ; argv[]=/bin/sh -c " + execution + " ; ignore_errors=no ;"
+    assert fields["ExecStart"].startswith((prefix, literal_prefix)), repr(fields["ExecStart"])
     assert fields["ExecStart"].count("path=") == fields["ExecStart"].count("argv[]=") == 1
     assert fields["User"] == fields["Group"] == "root"
     assert fields["CPUQuotaPerSecUSec"] == "2s" and fields["MemoryMax"] == "4294967296"

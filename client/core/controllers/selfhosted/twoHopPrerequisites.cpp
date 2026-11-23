@@ -66,9 +66,10 @@ TwoHopWorkerResult TwoHopPrerequisites::ensure(const TwoHopOperation &operation,
         auto serializedExecution = execution;
         serializedExecution.replace("$", "$$");
         const auto prefix = "{ path=/bin/sh ; argv[]=/bin/sh -c " + serializedExecution + " ; ignore_errors=no ;";
+        const auto literalPrefix = "{ path=/bin/sh ; argv[]=/bin/sh -c " + execution + " ; ignore_errors=no ;";
         if (fields.size() != 15 || fields.value("LoadState") != "loaded"
             || fields.value("Description") != description || fields.value("Environment") != environment
-            || !exec.startsWith(prefix) || !exec.endsWith("}")
+            || (!exec.startsWith(prefix) && !exec.startsWith(literalPrefix)) || !exec.endsWith("}")
             || exec.count("argv[]=") != 1 || exec.count("path=") != 1
             || fields.value("User") != "root" || fields.value("Group") != "root"
             || fields.value("CPUQuotaPerSecUSec") != "2s" || fields.value("MemoryMax") != "4294967296"
