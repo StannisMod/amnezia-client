@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from runtime_acceptance import CLIENT_HEALTH
 
@@ -158,7 +159,7 @@ def app_acceptance(client, exit_host, health, resolver):
     if split:
         device_address = fixture_address(client)
         exit_address = fixture_address(exit_host)
-    def flow(port, source, transport):
+    def flow(port, source, transport, target=resolver):
         result = call(["exec", client, "python3", "-c",
             "import os,socket,sys;"
             "s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM if sys.argv[4]=='udp' else socket.SOCK_STREAM);"
@@ -170,13 +171,24 @@ def app_acceptance(client, exit_host, health, resolver):
             " assert chunk\n"
             " reply+=chunk\n"
             "assert reply==expected",
-            resolver, str(port), source, transport], check=False)
+            target, str(port), source, transport], check=False)
         return result.returncode == 0
+    targets = [(23000, resolver)]
+    direct_targets = [(23001, resolver)]
+    if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_DOMAIN") == "1":
+        targets.append((23001, "vpn.fixture.test"))
+        direct_targets.append((23001, "direct.fixture.test"))
+    def require_flows(stage):
+        for transport in ("udp", "tcp"):
+            for port, target in targets:
+                wait(lambda: flow(port, exit_address, transport, target),
+                     "split_" + transport + "_vpn_" + ("domain" if target != resolver else "literal") + "_" + stage)
+            for port, target in direct_targets:
+                wait(lambda: flow(port, device_address, transport, target),
+                     "split_" + transport + "_direct_" + ("domain" if target != resolver else "literal") + "_" + stage)
     wait(lambda: flag("app-connected"), "installed_app_connected_timeout", 120)
     if split:
-        for transport in ("udp", "tcp"):
-            wait(lambda: flow(23000, exit_address, transport), "split_" + transport + "_vpn_flow_did_not_exit_selected_server")
-            wait(lambda: flow(23001, device_address, transport), "split_" + transport + "_direct_flow_did_not_bypass_vpn")
+        require_flows("baseline")
     unit = "amnezia-two-hop-" + health["pairId"] + "-exit.service"
     name = "amnezia-two-hop-" + health["pairId"] + "-exit"
     call(["exec", exit_host, "systemctl", "stop", unit])
@@ -184,18 +196,27 @@ def app_acceptance(client, exit_host, health, resolver):
     publish("exit-stopped")
     wait(lambda: flag("app-lost"), "installed_app_retained_connected_after_exit_loss", 45)
     if split:
-        for transport in ("udp", "tcp"):
-            if flow(23000, exit_address, transport) or flow(23000, device_address, transport):
-                raise RuntimeError("split_" + transport + "_vpn_flow_survived_exit_loss_or_fell_back_direct")
-            if not flow(23001, device_address, transport):
-                raise RuntimeError("split_" + transport + "_direct_flow_lost_during_exit_loss")
+        # Keep outage assertions within the unchanged production health deadline.
+        # Each call uses an independent fresh socket/challenge.
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            blocked = [pool.submit(flow, port, source, transport, target)
+                       for transport in ("udp", "tcp") for port, target in targets
+                       for source in (exit_address, device_address)]
+            direct = [pool.submit(flow, port, device_address, transport, target)
+                      for transport in ("udp", "tcp") for port, target in direct_targets]
+            if any(result.result() for result in blocked):
+                raise RuntimeError("split_vpn_flow_survived_exit_loss_or_fell_back_direct")
+            if not all(result.result() for result in direct):
+                raise RuntimeError("split_direct_flow_lost_during_exit_loss")
     call(["exec", exit_host, "systemctl", "start", unit])
     publish("exit-restored")
     wait(lambda: flag("app-recovered"), "installed_app_reconnect_timeout", 150)
     if split:
-        for transport in ("udp", "tcp"):
-            wait(lambda: flow(23000, exit_address, transport), "split_" + transport + "_vpn_flow_recovery_timeout")
-            wait(lambda: flow(23001, device_address, transport), "split_" + transport + "_direct_flow_recovery_timeout")
+        require_flows("recovery")
+        if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_DOMAIN") == "1":
+            print("PASS: system-resolved domain TCP/UDP selected VPN and default DIRECT,"
+                  " exit-loss rejection/DIRECT survival and reconnect"
+                  " (controlled DNS, not per-app/Internet acceptance)", flush=True)
         print("PASS: production Qt split policy routes selected UDP/TCP via exit and other UDP/TCP DIRECT;"
               " exit loss blocks selected flow without breaking DIRECT; recovery passed"
               " (not domain/app/Internet acceptance)", flush=True)

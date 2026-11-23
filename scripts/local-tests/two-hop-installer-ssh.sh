@@ -12,6 +12,8 @@ cached_buildkit=${AMNEZIA_TWO_HOP_INSTALL_CACHED_BUILDKIT:-0}
 core=${AMNEZIA_TWO_HOP_INSTALL_CORE:-0}
 app_device=${AMNEZIA_TWO_HOP_INSTALL_APP:-0}
 split_flow=${AMNEZIA_TWO_HOP_INSTALL_SPLIT:-0}
+domain_flow=${AMNEZIA_TWO_HOP_INSTALL_DOMAIN:-0}
+case "$domain_flow" in 0) ;; 1) test "$split_flow" == 1 ;; *) exit 2 ;; esac
 case "$split_flow" in 0) ;; 1) test "$app_device" == 1 ;; *) exit 2 ;; esac
 case "$app_device" in
     0) ;;
@@ -75,6 +77,11 @@ for port in (23000,23001):
     threading.Thread(target=source_echo,args=(port,),daemon=True).start()
     threading.Thread(target=source_tcp,args=(port,),daemon=True).start()
 threading.Event().wait()'}
+fi
+if [[ "$domain_flow" == 1 ]]; then
+    domain_code=$(cat "$repo/client/tests/two-hop/installer_dns_fixture.py")
+    domain_code+=$'\nroot_answer=answer\nanswer=lambda packet: domain_answer(packet,root_answer)\nthreading.Event().wait()'
+    server_code=${server_code/'threading.Event().wait()'/"$domain_code"}
 fi
 resolver_id=$(docker run --detach --network "$network" --cpus 1 --memory 128m --memory-swap 128m \
     --cap-add NET_ADMIN \
@@ -198,6 +205,7 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     -e AMNEZIA_TWO_HOP_INSTALL_TRAFFIC="$traffic" \
     -e AMNEZIA_TWO_HOP_INSTALL_APP="$app_device" \
     -e AMNEZIA_TWO_HOP_INSTALL_SPLIT="$split_flow" \
+    -e AMNEZIA_TWO_HOP_INSTALL_DOMAIN="$domain_flow" \
     --mount "type=volume,source=$volume,target=/work" \
     "$client_image" "${command[@]}"
 if [[ "$app_device" == 1 ]]; then
@@ -209,8 +217,11 @@ if [[ "$app_device" == 1 ]]; then
         done
         systemctl start dbus systemd-resolved
         if test "${AMNEZIA_TWO_HOP_INSTALL_SPLIT:-0}" = 1; then
-            resolvectl dns eth0 "$AMNEZIA_TWO_HOP_INSTALL_RESOLVER"
-            resolvectl domain eth0 "~."
+            dns_link=$(ip -4 route get "$AMNEZIA_TWO_HOP_INSTALL_RESOLVER" |
+                awk "{for(i=1;i<=NF;i++) if(\$i==\"dev\") {print \$(i+1); exit}}")
+            test -n "$dns_link"
+            resolvectl dns "$dns_link" "$AMNEZIA_TWO_HOP_INSTALL_RESOLVER"
+            resolvectl domain "$dns_link" "~."
         fi
         mount --bind /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
         packages=(/work/build/AmneziaVPN_*_linux_x64.run)

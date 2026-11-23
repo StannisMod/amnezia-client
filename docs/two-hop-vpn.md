@@ -773,6 +773,13 @@ selected-flow failure without DIRECT fallback during exit loss, DIRECT survival,
 and routing recovery after reconnect. Domain/app/Internet acceptance remains open.
 AWG2 → WG passed the same TCP + UDP assertions (619.8 seconds, 3 passed,
 0 failed/skipped), completing both mixed combinations for controlled port routing.
+With `AMNEZIA_TWO_HOP_INSTALL_DOMAIN=1` (also requires SPLIT/APP),
+WG → AWG2 passed system-resolved domain TCP/UDP acceptance (580.9 seconds,
+3 passed, 0 failed/skipped; DNS fixture tests 4/4): two `.test` names resolve
+to the same controlled address but follow different domain routes, with actual
+exit/device source checks. Exit-loss blocking, DIRECT survival and reconnect
+also passed. Native DNS is configured on the fixture interface that actually
+reaches the DNS server. This is controlled DNS, not per-app or Internet evidence.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

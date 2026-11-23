@@ -120,6 +120,13 @@ private slots:
                             {"rules", QJsonArray{QJsonObject{{"kind", "cidr"},
                                 {"value", resolver + "/32"}, {"action", "vpn"},
                                 {"ports", "23000"}}}}});
+                    if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_DOMAIN") == 1) {
+                        auto routing = core.m_appSettingsRepository->domainRoutingConfig();
+                        auto rules = routing.value("rules").toArray();
+                        rules.append(QJsonObject{{"kind", "domain"}, {"value", "vpn.fixture.test"}, {"action", "vpn"}});
+                        routing.insert("rules", rules);
+                        core.m_appSettingsRepository->setDomainRoutingConfig(routing);
+                    }
                 }
             }
             // Opt-in disposable fixture only. Never send private profiles to logs.
