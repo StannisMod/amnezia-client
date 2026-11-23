@@ -764,6 +764,8 @@ for VPN. Fresh source-echo challenges identify the exit host versus device.
 Exit loss blocks the selected flow without DIRECT fallback, while the
 DIRECT flow remains usable; both recover after reconnect. This is limited
 to controlled UDP/CIDR/port routing, not domain/app/TCP/Internet acceptance.
+The reverse AWG2 → WG UDP split-flow scenario also passed (548.0 seconds,
+3 passed, 0 failed/skipped), including exit-loss blocking and DIRECT survival.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
