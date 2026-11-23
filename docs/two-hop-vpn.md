@@ -780,6 +780,8 @@ to the same controlled address but follow different domain routes, with actual
 exit/device source checks. Exit-loss blocking, DIRECT survival and reconnect
 also passed. Native DNS is configured on the fixture interface that actually
 reaches the DNS server. This is controlled DNS, not per-app or Internet evidence.
+AWG2 → WG passed the reverse domain scenario as well (527.6 seconds,
+3 passed, 0 failed/skipped).
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
