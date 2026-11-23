@@ -836,6 +836,8 @@ and TCP/UDP domain/per-app source checks passed again, followed by disconnect
 and ordered removal. Parent 3/3 (540.9 seconds), replacement 3/3 (2.8 seconds),
 no failures/skips; Linux CTest 36/36. This does not establish service/OS crash
 recovery or uninterrupted traffic guarantees during UI replacement.
+AWG2 → WG domain/exclude passed forced UI kill/relaunch too:
+parent 3/3 (543.3 seconds), replacement 3/3 (2.9 seconds), no failures/skips.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
