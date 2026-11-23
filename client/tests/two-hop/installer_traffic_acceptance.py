@@ -260,6 +260,13 @@ def app_acceptance(client, exit_host, health, resolver, entry_host=None):
         print("PASS: production Qt split policy routes selected UDP/TCP via exit and other UDP/TCP DIRECT;"
               " exit loss blocks selected flow without breaking DIRECT; recovery passed"
               " (not domain/app/Internet acceptance)", flush=True)
+    if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD") == "1":
+        publish("reload-requested")
+        wait(lambda: flag("reloaded-connected"), "fresh_process_signed_connected_timeout", 150)
+        if split:
+            require_flows("fresh_process")
+        print("PASS: fresh app process reloads durable pair and policy, signed Connected and TCP/UDP flows"
+              " (parent disconnected; not crash recovery)", flush=True)
     publish("traffic-passed")
     print("PASS: installed service IPC and production VpnConnection Connected,"
           " exit-loss revocation and explicit reconnect (not Internet evidence)", flush=True)

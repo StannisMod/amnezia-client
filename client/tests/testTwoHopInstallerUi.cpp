@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QStandardPaths>
+#include <QProcess>
 #include "amneziaApplication.h"
 #include <memory>
 #include "utils/testCoreController.h"
@@ -21,6 +22,27 @@ class TwoHopInstallerUiTest : public QObject
     Q_OBJECT
 private slots:
     void initTestCase() { PageLoader::declareQmlPageEnum(); }
+    void reloadsPairInFreshProcess()
+    {
+        const auto store = qEnvironmentVariable("AMNEZIA_TWO_HOP_RELOAD_STORE");
+        if (store.isEmpty())
+            QSKIP("Explicit fresh-process fixture required");
+        SecureQSettings settings(store, "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        ConnectionController connection(core.m_serversRepository, core.m_appSettingsRepository, vpn.data());
+        const auto pair = qEnvironmentVariable("AMNEZIA_TWO_HOP_RELOAD_PAIR");
+        QVERIFY(core.m_serversRepository->serverJsonById(pair).has_value());
+        QCOMPARE(connection.openConnection(pair), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+        QFile marker("/run/two-hop-fixture/reloaded-connected");
+        QVERIFY(marker.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+        marker.close();
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/traffic-passed"), 120000);
+        connection.closeConnection();
+        QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+    }
     void connectedUiUsesTheRealApplicationNetworkManager()
     {
         QVERIFY(amnApp->networkManager());
@@ -40,7 +62,8 @@ private slots:
         const auto exit = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT");
         const auto password = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_PASSWORD");
         QVERIFY(!exit.isEmpty() && !password.isEmpty());
-        SecureQSettings settings("TwoHopInstaller-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        const auto store = "TwoHopInstaller-" + QUuid::createUuid().toString();
+        SecureQSettings settings(store, "test", nullptr, false);
         QQmlApplicationEngine engine;
         auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
         TestCoreController core(vpn, &settings, &engine);
@@ -173,6 +196,23 @@ private slots:
                 QCOMPARE(connection.openConnection(controller->pairId()), ErrorCode::NoError);
                 QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
                 QVERIFY(mark("app-recovered"));
+                if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD") == 1) {
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/reload-requested"), 90000);
+                    connection.closeConnection();
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                    QVERIFY(settings.sync());
+                    QProcess child;
+                    auto environment = QProcessEnvironment::systemEnvironment();
+                    environment.insert("AMNEZIA_TWO_HOP_RELOAD_STORE", store);
+                    environment.insert("AMNEZIA_TWO_HOP_RELOAD_PAIR", controller->pairId());
+                    child.setProcessEnvironment(environment);
+                    child.setProcessChannelMode(QProcess::ForwardedChannels);
+                    child.start(QCoreApplication::applicationFilePath(), {"reloadsPairInFreshProcess"});
+                    QVERIFY(child.waitForStarted());
+                    QTRY_VERIFY_WITH_TIMEOUT(child.state() == QProcess::NotRunning, 270000);
+                    QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+                    QCOMPARE(child.exitCode(), 0);
+                }
             }
             QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/traffic-passed"), 600000);
             if (appDevice) {

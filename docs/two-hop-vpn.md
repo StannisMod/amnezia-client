@@ -819,6 +819,13 @@ explicit-reconnect limitations apply.
 AWG2 → WG passed whole-entry-host recovery with domain/exclude rules too
 (632.8 seconds, 3 passed, 0 failed/skipped), completing entry/exit container-host
 recovery in both mixed directions.
+`AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD=1` passed WG → AWG2 domain/include:
+the disconnected parent syncs settings, then a fresh process loads the same
+durable pair and policies without reapplying them. Signed Connected and real
+TCP/UDP domain/per-app source checks passed; child disconnect precedes removal.
+Parent 3/3 (516.2 seconds), child 3/3 (2.4 seconds), no failures/skips;
+Linux CTest 36/36 and actual IFW package passed. This is fresh-process reload,
+not parent termination/crash recovery or simultaneous tunnel ownership.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

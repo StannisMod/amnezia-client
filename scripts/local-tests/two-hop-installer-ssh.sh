@@ -209,6 +209,7 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     -e AMNEZIA_TWO_HOP_INSTALL_SPLIT="$split_flow" \
     -e AMNEZIA_TWO_HOP_INSTALL_DOMAIN="$domain_flow" \
     -e AMNEZIA_TWO_HOP_INSTALL_SCOPE="$app_scope" \
+    -e AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD="${AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD:-0}" \
     --mount "type=volume,source=$volume,target=/work" \
     "$client_image" "${command[@]}"
 if [[ "$app_device" == 1 ]]; then
