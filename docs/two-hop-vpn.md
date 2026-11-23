@@ -826,6 +826,8 @@ TCP/UDP domain/per-app source checks passed; child disconnect precedes removal.
 Parent 3/3 (516.2 seconds), child 3/3 (2.4 seconds), no failures/skips;
 Linux CTest 36/36 and actual IFW package passed. This is fresh-process reload,
 not parent termination/crash recovery or simultaneous tunnel ownership.
+AWG2 → WG domain/exclude passed fresh-process reload as well:
+parent 3/3 (583.7 seconds), child 3/3 (2.5 seconds), no failures/skips.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
