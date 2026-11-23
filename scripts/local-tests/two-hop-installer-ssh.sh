@@ -9,6 +9,8 @@ exit_protocol=${2:-amnezia-wireguard}
 missing_buildx=${AMNEZIA_TWO_HOP_INSTALL_MISSING_BUILDX:-0}
 traffic=${AMNEZIA_TWO_HOP_INSTALL_TRAFFIC:-0}
 cached_buildkit=${AMNEZIA_TWO_HOP_INSTALL_CACHED_BUILDKIT:-0}
+core=${AMNEZIA_TWO_HOP_INSTALL_CORE:-0}
+case "$core" in 0) ;; 1) test "$traffic" == 1; bash "$repo/scripts/local-tests/build-two-hop-core-test.sh" ;; *) exit 2 ;; esac
 case "$cached_buildkit" in 0|1) ;; *) exit 2 ;; esac
 case "$traffic" in 0|1) ;; *) exit 2 ;; esac
 client_name="amnezia-installer-client-$(python3 -c 'import uuid;print(uuid.uuid4().hex)')"
@@ -128,7 +130,7 @@ done
 run_client() {
 docker run --rm --name "$client_name" --network "$network" --cpus 2 --memory 4g --memory-swap 4g \
     --tmpfs /run/two-hop-fixture:mode=0700 \
-    -e QT_QPA_PLATFORM=offscreen -e LANG=C.UTF-8 -e QTEST_FUNCTION_TIMEOUT=2100000 \
+    -e QT_QPA_PLATFORM=offscreen -e LANG=C.UTF-8 -e QTEST_FUNCTION_TIMEOUT=2700000 \
     -e AMNEZIA_TWO_HOP_INSTALL_ENTRY="${addresses[0]}" \
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT="${addresses[1]}" \
     -e AMNEZIA_TWO_HOP_INSTALL_PASSWORD="$password" \

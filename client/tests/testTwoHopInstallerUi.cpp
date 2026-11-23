@@ -102,7 +102,7 @@ private slots:
             const auto bytes = QJsonDocument(*profile).toJson(QJsonDocument::Compact);
             QCOMPARE(output.write(bytes), qint64(bytes.size()));
             output.close();
-            QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/traffic-passed"), 240000);
+            QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/traffic-passed"), 600000);
             QVERIFY(output.remove());
         }
         if (lifecycle) {

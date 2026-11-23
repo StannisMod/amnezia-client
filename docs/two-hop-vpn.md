@@ -14,6 +14,15 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- WG→AWG2 installed saved-profile production routed-core health acceptance
+  passed with DIRECT-default policy: ready → exit loss → recovered ready, with
+  zero DIRECT calls in each phase, followed by native DNS/traffic and lifecycle
+  removal (598.5s; Linux36/36 passed). Enable
+  `AMNEZIA_TWO_HOP_INSTALL_CORE=1` with traffic mode.
+  The core test uses mapped saved native fields, not the production Qt
+  configurator/IPC/Connected path; it does not establish full split-policy or
+  platform acceptance.
+
 - WG→AWG2 app-installed, repository-saved native profile passed a separate
   real WireGuard device fixture: pinned fresh exit challenge, controlled UDP/TCP
   DNS through the tunnel, exit-loss rejection and recovery, followed by normal
@@ -23,6 +32,8 @@ change its existing installation eligibility.
   transit protection is not relaxed. Optional
   `AMNEZIA_TWO_HOP_INSTALL_CACHED_BUILDKIT=1` seeds only the build dependency.
   This is not production app Connected/split-tunneling or Internet acceptance.
+- Reverse AWG2→WG saved-profile traffic/failure/recovery/lifecycle also passed
+  (648.1s; 3 passed, zero failed/skipped), including a real AWG2 first leg.
 
 - All four WG/AWG2 combinations passed opt-in lifecycle acceptance: recreate the production UI
   controller at Verify, recover the saved pair, finish profile import, recover

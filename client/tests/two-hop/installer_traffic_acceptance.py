@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Native transport from an app-saved profile; not app Connected/Internet evidence."""
 import json
+import os
 import subprocess
 import sys
 import time
@@ -25,8 +26,7 @@ def wait(predicate, category, seconds=90):
         time.sleep(0.3)
 
 
-def main():
-    client, exit_host, resolver = sys.argv[1:]
+def wait_for_profile(client):
     seen_client = False
     def profile_ready():
         nonlocal seen_client
@@ -35,11 +35,16 @@ def main():
             return True
         state = call(["inspect", "--format", "{{.State.Running}}", client], check=False)
         # The shell starts docker run concurrently, so allow its initial creation.
-        if (state.returncode == 0 and state.stdout.strip() == b"false") or (seen_client and state.returncode != 0):
+        if seen_client and (state.returncode != 0 or state.stdout.strip() != b"true"):
             raise RuntimeError("installer_client_stopped_before_profile")
-        seen_client = seen_client or state.returncode == 0
+        seen_client = seen_client or (state.returncode == 0 and state.stdout.strip() == b"true")
         return False
     wait(profile_ready, "installer_profile_timeout", 1800)
+
+
+def main():
+    client, exit_host, resolver = sys.argv[1:]
+    wait_for_profile(client)
     saved = json.loads(call(["exec", client, "cat", "/run/two-hop-fixture/profile.json"]).stdout)
     container, = saved["containers"]
     protocol = container["container"]
@@ -47,11 +52,13 @@ def main():
     native = json.loads(container["wireguard" if protocol == "amnezia-wireguard" else "awg"]["last_config"])
     profile = native["config"]
     health = container["twoHopHealth"]
+    core = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_CORE") == "1"
     # Match existing installed-pair fixture: separate device, no shared host
     # network/socket and no synthetic first-leg ingress.
     device = call(["run", "--detach", "--network", "bridge", "--cpus", "0.25",
                    "--memory", "256m", "--memory-swap", "256m", "--cap-drop", "ALL",
                    "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
+                   *(["--mount", "type=volume,source=amnezia-two-hop-artifacts,target=/artifacts,readonly"] if core else []),
                    "--entrypoint", "sleep", "amnezia-two-hop-server-runtime", "infinity"]).stdout.decode().strip()
     try:
         clean = "\n".join(line for line in profile.splitlines()
@@ -61,6 +68,45 @@ def main():
               "fd=os.open('/run/device/native.conf',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600);"
               "os.write(fd,sys.stdin.buffer.read());os.close(fd)"], clean.encode())
         tool = "wg" if protocol == "amnezia-wireguard" else "awg"
+        def core_probe(ready):
+            result = call(["exec", "-e", "AMNEZIA_INSTALLED_CORE_PROFILE=/run/device/core.json",
+                           "-e", "AMNEZIA_INSTALLED_CORE_READY=" + ("1" if ready else "0"),
+                           device, "/artifacts/two-hop-core.test",
+                           "-test.run=^TestInstalledTwoHopHealthUsesSelectedCore$", "-test.v"], check=False)
+            if (result.returncode != 0
+                    or b"--- PASS: TestInstalledTwoHopHealthUsesSelectedCore" not in result.stdout
+                    or b"--- SKIP:" in result.stdout):
+                return False
+            return True
+        def require_core(ready):
+            if ready:
+                wait(lambda: core_probe(True), "installed_production_core_readiness_timeout")
+            elif not core_probe(False):
+                raise RuntimeError("installed_production_core_failure_not_rejected")
+            print("PASS: production routed core readiness=" + str(ready) + ", zero DIRECT calls", flush=True)
+        if core:
+            fields = {}
+            for line in profile.splitlines():
+                if "=" in line:
+                    key, value = line.split("=", 1)
+                    fields[key.strip()] = value.strip()
+            vpn = {"type": "amnezia-wireguard" if tool == "wg" else "amneziawg", "tag": "vpn",
+                   "address": [native["client_ip"].split("/")[0]],
+                   "private_key": fields["PrivateKey"], "public_key": fields["PublicKey"],
+                   "pre_shared_key": fields["PresharedKey"],
+                   "endpoint": fields["Endpoint"], "allowed_ips": native["allowed_ips"]}
+            if tool == "awg":
+                vpn["parameters"] = {key.lower(): value for key, value in fields.items()
+                                     if key.startswith(("J", "S", "H", "I")) and key not in ("PrivateKey", "PublicKey")}
+            fixture = {"config": {"dns": {"servers": [{"type": "hosts", "tag": "empty"}], "final": "empty"},
+                                  "outbounds": [{"type": "direct", "tag": "direct"}, vpn],
+                                  "route": {"final": "direct"}},
+                       "pair": health["pairId"], "address": health["address"] + ":" + str(health["port"]),
+                       "pin": health["publicKey"]}
+            call(["exec", "-i", device, "python3", "-c",
+                  "import os,sys;fd=os.open('/run/device/core.json',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600);"
+                  "os.write(fd,sys.stdin.buffer.read());os.close(fd)"], json.dumps(fixture).encode())
+            require_core(True)
         binary = "wireguard-go" if tool == "wg" else "amneziawg-go"
         call(["exec", "--detach", device, binary, "-f", "device"])
         wait(lambda: call(["exec", device, "ip", "link", "show", "device"],
@@ -86,7 +132,11 @@ def main():
         time.sleep(6)
         assert call(probe, check=False).returncode != 0, "exit_loss_still_ready"
         assert call(dns, check=False).returncode != 0, "exit_loss_dns_direct_fallback"
+        if core:
+            require_core(False)
         call(["exec", exit_host, "systemctl", "start", unit])
+        if core:
+            require_core(True)
         wait(lambda: call(probe, check=False).returncode == 0, "installer_device_path_recovery_timeout")
         wait(lambda: call(dns, check=False).returncode == 0, "installer_device_dns_recovery_timeout")
         call(["exec", client, "touch", "/run/two-hop-fixture/traffic-passed"])
