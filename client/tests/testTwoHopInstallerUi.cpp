@@ -11,6 +11,7 @@
 #include "utils/testCoreController.h"
 #include "ui/utils/pageEnum.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
+#include "core/controllers/connectionController.h"
 
 class TwoHopInstallerUiTest : public QObject
 {
@@ -99,7 +100,14 @@ private slots:
             QFile output("/run/two-hop-fixture/profile.json");
             QVERIFY(output.open(QIODevice::WriteOnly | QIODevice::NewOnly));
             QVERIFY(output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner));
-            const auto bytes = QJsonDocument(*profile).toJson(QJsonDocument::Compact);
+            auto fixture = *profile;
+            ConnectionController connection(core.m_serversRepository, core.m_appSettingsRepository, vpn.data());
+            QJsonObject prepared;
+            DockerContainer selected;
+            QCOMPARE(connection.prepareConnection(controller->pairId(), prepared, selected), ErrorCode::NoError);
+            QVERIFY(prepared.value("twoHopHealth").isObject());
+            fixture.insert("__fixtureConnection", prepared);
+            const auto bytes = QJsonDocument(fixture).toJson(QJsonDocument::Compact);
             QCOMPARE(output.write(bytes), qint64(bytes.size()));
             output.close();
             QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/traffic-passed"), 600000);

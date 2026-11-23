@@ -85,22 +85,12 @@ def main():
                 raise RuntimeError("installed_production_core_failure_not_rejected")
             print("PASS: production routed core readiness=" + str(ready) + ", zero DIRECT calls", flush=True)
         if core:
-            fields = {}
-            for line in profile.splitlines():
-                if "=" in line:
-                    key, value = line.split("=", 1)
-                    fields[key.strip()] = value.strip()
-            vpn = {"type": "amnezia-wireguard" if tool == "wg" else "amneziawg", "tag": "vpn",
-                   "address": [native["client_ip"].split("/")[0]],
-                   "private_key": fields["PrivateKey"], "public_key": fields["PublicKey"],
-                   "pre_shared_key": fields["PresharedKey"],
-                   "endpoint": fields["Endpoint"], "allowed_ips": native["allowed_ips"]}
-            if tool == "awg":
-                vpn["parameters"] = {key.lower(): value for key, value in fields.items()
-                                     if key.startswith(("J", "S", "H", "I")) and key not in ("PrivateKey", "PublicKey")}
-            fixture = {"config": {"dns": {"servers": [{"type": "hosts", "tag": "empty"}], "final": "empty"},
-                                  "outbounds": [{"type": "direct", "tag": "direct"}, vpn],
-                                  "route": {"final": "direct"}},
+            prepared = saved["__fixtureConnection"]
+            # The routing choice is explicit fixture policy, not VpnConnection's
+            # live split-policy/IPC path. Transport fields are entirely Qt-produced.
+            prepared["sing_box_routing"] = {"version": 1, "default": "direct", "rules": []}
+            prepared["sing_box_dns_path"] = "vpn"
+            fixture = {"profile": prepared,
                        "pair": health["pairId"], "address": health["address"] + ":" + str(health["port"]),
                        "pin": health["publicKey"]}
             call(["exec", "-i", device, "python3", "-c",

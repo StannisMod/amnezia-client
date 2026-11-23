@@ -1,4 +1,4 @@
-package engine
+package engine_test
 
 import (
 	"context"
@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StannisMod/amnezia-client/native/routing/desktop"
+	"github.com/StannisMod/amnezia-client/native/routing/engine"
 	"github.com/StannisMod/amnezia-client/native/routing/twohophealth"
 )
 
@@ -27,7 +29,7 @@ func TestInstalledTwoHopHealthUsesSelectedCore(t *testing.T) {
 		t.Fatal("private core fixture unavailable")
 	}
 	var fixture struct {
-		Config  json.RawMessage `json:"config"`
+		Profile json.RawMessage `json:"profile"`
 		Pair    string          `json:"pair"`
 		Address string          `json:"address"`
 		Pin     string          `json:"pin"`
@@ -43,17 +45,25 @@ func TestInstalledTwoHopHealthUsesSelectedCore(t *testing.T) {
 	if err != nil {
 		t.Fatal("invalid health address")
 	}
+	session, err := desktop.ProfileSession(fixture.Profile)
+	if err != nil {
+		t.Fatal("Qt-prepared desktop profile rejected")
+	}
+	config, err := session.Compile()
+	if err != nil {
+		t.Fatal("Qt-prepared desktop profile compilation failed")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var directCalls atomic.Int32
 	var listen net.ListenConfig
-	runtime, err := StartRuntime(Context(ctx, Underlay{
+	runtime, err := engine.StartRuntime(engine.Context(ctx, engine.Underlay{
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
 			directCalls.Add(1)
 			return nil, net.ErrClosed
 		},
 		ListenPacket: listen.ListenPacket,
-	}), fixture.Config, "")
+	}), config, "")
 	if err != nil {
 		t.Fatal("installed core startup failed")
 	}

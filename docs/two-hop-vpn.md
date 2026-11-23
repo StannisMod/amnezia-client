@@ -14,6 +14,13 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- WG→AWG2 passed the Qt-prepared transport path: installed repository profile →
+  production `ConnectionController::prepareConnection` →
+  `desktop.ProfileSession`/`SessionConfig.Compile` → routed core signed
+  ready/lost/recovered checks with zero DIRECT calls, native DNS and lifecycle
+  (807.6s; Linux36/36). DIRECT-default policy is deliberately fixture-injected;
+  live `VpnConnection` split-policy, IPC and Connected are not covered here.
+
 - WG→AWG2 installed saved-profile production routed-core health acceptance
   passed with DIRECT-default policy: ready → exit loss → recovered ready, with
   zero DIRECT calls in each phase, followed by native DNS/traffic and lifecycle
@@ -22,6 +29,8 @@ change its existing installation eligibility.
   The core test uses mapped saved native fields, not the production Qt
   configurator/IPC/Connected path; it does not establish full split-policy or
   platform acceptance.
+- Reverse AWG2→WG production routed-core ready/lost/recovered checks passed
+  with zero DIRECT calls, plus native traffic and lifecycle (725.3s, no skips).
 
 - WG→AWG2 app-installed, repository-saved native profile passed a separate
   real WireGuard device fixture: pinned fresh exit challenge, controlled UDP/TCP
