@@ -10,6 +10,13 @@ missing_buildx=${AMNEZIA_TWO_HOP_INSTALL_MISSING_BUILDX:-0}
 traffic=${AMNEZIA_TWO_HOP_INSTALL_TRAFFIC:-0}
 cached_buildkit=${AMNEZIA_TWO_HOP_INSTALL_CACHED_BUILDKIT:-0}
 core=${AMNEZIA_TWO_HOP_INSTALL_CORE:-0}
+app_device=${AMNEZIA_TWO_HOP_INSTALL_APP:-0}
+case "$app_device" in
+    0) ;;
+    1) test "$traffic" == 1; test "$core" == 0
+       app_image=$(bash "$repo/scripts/local-tests/two-hop-app-test-image.sh") ;;
+    *) exit 2 ;;
+esac
 case "$core" in 0) ;; 1) test "$traffic" == 1; bash "$repo/scripts/local-tests/build-two-hop-core-test.sh" ;; *) exit 2 ;; esac
 case "$cached_buildkit" in 0|1) ;; *) exit 2 ;; esac
 case "$traffic" in 0|1) ;; *) exit 2 ;; esac
@@ -51,9 +58,16 @@ if [[ "$traffic" == 1 ]]; then
     # Keep registry/SSH on the default bridge. DNS has a separate internal
     # benchmark underlay: no RFC1918 transit exceptions or host routes.
     octet=$(python3 -c 'import secrets;print(secrets.randbelow(250)+1)')
-    dns_network=$(docker network create --internal --subnet "198.18.$octet.0/24" \
-        "amnezia-installer-dns-${client_name##*-}")
+    dns_subnet="198.18.$octet.0/24"
     resolver="198.18.$octet.2"
+    if [[ "$app_device" == 1 ]]; then
+        # The production DNS validator reserves 198.18.0.0/15 for FakeIP.
+        # TEST-NET is fixture-only, non-RFC1918, and outside managed pools.
+        dns_subnet="192.0.2.0/24"
+        resolver="192.0.2.2"
+    fi
+    dns_network=$(docker network create --internal --subnet "$dns_subnet" \
+        "amnezia-installer-dns-${client_name##*-}")
     docker network connect --ip "$resolver" "$dns_network" "$resolver_id"
 fi
 addresses=()
@@ -128,7 +142,15 @@ SH
     addresses+=("$(docker inspect --format '{{(index .NetworkSettings.Networks "bridge").IPAddress}}' "$host")")
 done
 run_client() {
-docker run --rm --name "$client_name" --network "$network" --cpus 2 --memory 4g --memory-swap 4g \
+local mode=()
+local client_image=amnezia-local-full-build
+if [[ "$app_device" == 1 ]]; then
+    mode=(--detach --privileged --cgroupns private --tmpfs /run --tmpfs /run/lock --entrypoint /sbin/init)
+    client_image=$app_image
+fi
+local command=(/work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh)
+if [[ "$app_device" == 1 ]]; then command=(); fi
+docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2 --memory 4g --memory-swap 4g \
     --tmpfs /run/two-hop-fixture:mode=0700 \
     -e QT_QPA_PLATFORM=offscreen -e LANG=C.UTF-8 -e QTEST_FUNCTION_TIMEOUT=2700000 \
     -e AMNEZIA_TWO_HOP_INSTALL_ENTRY="${addresses[0]}" \
@@ -139,9 +161,35 @@ docker run --rm --name "$client_name" --network "$network" --cpus 2 --memory 4g 
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL="$exit_protocol" \
     -e AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE="${AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE:-0}" \
     -e AMNEZIA_TWO_HOP_INSTALL_TRAFFIC="$traffic" \
+    -e AMNEZIA_TWO_HOP_INSTALL_APP="$app_device" \
     --mount "type=volume,source=$volume,target=/work" \
-    amnezia-local-full-build \
-    /work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh
+    "$client_image" "${command[@]}"
+if [[ "$app_device" == 1 ]]; then
+    docker exec "$client_name" bash -ec '
+        count=0
+        until systemctl show --property=Version >/dev/null 2>&1; do
+            count=$((count+1)); test "$count" -lt 150; sleep 0.2
+        done
+        systemctl start dbus systemd-resolved
+        mount --bind /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+        packages=(/work/build/AmneziaVPN_*_linux_x64.run)
+        test "${#packages[@]}" = 1
+        "${packages[0]}" --root /opt/AmneziaVPN --accept-licenses --default-answer --confirm-command install \
+            >/run/package-install.log 2>&1
+        systemctl daemon-reload
+        systemctl restart AmneziaVPN
+        count=0
+        until test -S /var/run/amneziavpn/daemon.socket; do
+            count=$((count+1)); test "$count" -lt 150; sleep 0.2
+        done
+    '
+    if ! docker exec "$client_name" /work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh; then
+        docker exec "$client_name" bash -c \
+            'journalctl --no-pager -u AmneziaVPN | grep -F "Tunnel health failure:" | tail -20' || true
+        docker exec "$client_name" touch /run/two-hop-fixture/client-failed || true
+        return 1
+    fi
+fi
 }
 run_acceptance() {
     if [[ "$traffic" == 0 ]]; then run_client; return; fi
@@ -149,6 +197,10 @@ run_acceptance() {
     client_pid=$!
     if ! python3 "$repo/client/tests/two-hop/installer_traffic_acceptance.py" \
         "$client_name" "${hosts[1]}" "$resolver"; then
+        if [[ "$app_device" == 1 ]]; then
+            docker exec "$client_name" bash -c \
+                'journalctl --no-pager -u AmneziaVPN | grep -F "Tunnel health failure:" | tail -20' || true
+        fi
         docker rm --force "$client_name" >/dev/null 2>&1 || true
         wait "$client_pid" || true
         return 1

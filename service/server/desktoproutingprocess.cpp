@@ -8,6 +8,7 @@
 #include <QRegularExpression>
 #include <QHostAddress>
 #include <QUuid>
+#include <QDebug>
 
 #include "killswitch.h"
 
@@ -110,6 +111,15 @@ void DesktopRoutingProcess::readOutput()
         m_buffer.remove(0, newline + 1);
         const auto type = row.value("type").toString();
         if (type == "health_response") {
+            const QString category = row.value("category").toString();
+            const QStringList categories = {
+                "invalid VPN health request", "VPN health exchange cancelled",
+                "VPN health transport unavailable", "VPN health dial failed",
+                "VPN health deadline failed", "VPN health write failed",
+                "VPN health response failed"
+            };
+            if (categories.contains(category))
+                qWarning().noquote() << "Tunnel health failure:" << category;
             const auto encoded = row.value("response").toString().toLatin1();
             const auto response = QByteArray::fromBase64(encoded);
             finishHealth(row.value("id").toString(),
@@ -135,7 +145,21 @@ void DesktopRoutingProcess::readOutput()
                 "systemd-resolved link configuration failed", "system resolver bus unavailable",
                 "system resolver link configuration failed", "system resolver link configuration lost",
                 "routing statistics unavailable", "capture policy installation failed",
-                "capture reverse-path configuration failed", "native policy routing inventory unavailable"
+                "capture reverse-path configuration failed", "native policy routing inventory unavailable",
+                "native network DNS inventory unavailable",
+                "native extended DNS server inventory unavailable; configure explicit DNS policies",
+                "native DNS encryption setting unavailable", "native DNS domain inventory unavailable",
+                "native network has an unsupported DNS routing domain",
+                "corporate DNS domain has no usable native DNS server", "native DNS link inventory changed",
+                "native DNS link settings unavailable", "native DNS default route unavailable",
+                "native DNS link encryption setting unavailable",
+                "unsupported native DNS encryption mode; configure explicit DNS policies",
+                "native network DNS bus unavailable", "DNS network interface is unavailable",
+                "unsupported routed desktop transport", "a numeric DNS resolver is required",
+                "missing VPN transport profile", "AWG parameters require the AWG adapter",
+                "VPN endpoint must be bootstrapped before OS capture", "invalid VPN endpoint port",
+                "VPN allowed IPs must be a list", "domain routing requires an IPv4 default route",
+                "DNS upstream is not a usable address or points at managed DNS"
             };
             QString category = categories.contains(message) ? message : "native backend failure";
             // Native resolver diagnostics contain only the D-Bus error name,
@@ -145,6 +169,9 @@ void DesktopRoutingProcess::readOutput()
             if (resolverCategory.match(message).hasMatch()) category = message;
             if (message.startsWith("capture route installation failed (family ")) category = "capture route installation failed";
             if (message.startsWith("reserved routing ")) category = "reserved routing state is occupied";
+            const QString stage = row.value("stage").toString();
+            if (stage == "profile" || stage == "resolver" || stage == "session")
+                qWarning().noquote() << "Tunnel health failure: native startup" << stage << category;
             m_status.insert("routingError", category);
             // Do not substitute the legacy backend after a routed failure.
             emit failed();
@@ -174,6 +201,18 @@ void DesktopRoutingProcess::probeHealth(QObject *owner, const QJsonObject &reque
         || !privateV4 || !port.isDouble() || port.toDouble() != port.toInt()
         || port.toInt() < 1 || port.toInt() > 65535
         || packet.size() != 36 || !packet.startsWith("AMZC") || packet.toBase64() != encoded) {
+        qWarning() << "Tunnel health failure: service admission rejected"
+                   << "stopping" << m_stopping << "owned" << m_owned
+                   << "running" << (m_process.state() == QProcess::Running)
+                   << "connected" << m_status.value("connected").toBool()
+                   << "capacity" << (m_health.size() < 4)
+                   << "peerBound" << (!request.value("expectedPeer").toString().isEmpty()
+                       && request.value("expectedPeer").toString() == m_peerPublicKey)
+                   << "privateV4" << privateV4
+                   << "portValid" << (port.isDouble() && port.toDouble() == port.toInt()
+                       && port.toInt() > 0 && port.toInt() <= 65535)
+                   << "packetValid" << (packet.size() == 36 && packet.startsWith("AMZC")
+                       && packet.toBase64() == encoded);
         complete({});
         return;
     }

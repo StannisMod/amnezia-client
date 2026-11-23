@@ -7,17 +7,31 @@
 #include <QJsonArray>
 #include <QFile>
 #include <QJsonDocument>
+#include <QStandardPaths>
+#include "amneziaApplication.h"
 #include <memory>
 #include "utils/testCoreController.h"
 #include "ui/utils/pageEnum.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
 #include "core/controllers/connectionController.h"
+#include "ui/controllers/connectionUiController.h"
 
 class TwoHopInstallerUiTest : public QObject
 {
     Q_OBJECT
 private slots:
     void initTestCase() { PageLoader::declareQmlPageEnum(); }
+    void connectedUiUsesTheRealApplicationNetworkManager()
+    {
+        QVERIFY(amnApp->networkManager());
+        SecureQSettings settings("TwoHopApp-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        core.m_connectionUiController->onConnectionStateChanged(Vpn::Connected);
+        core.m_connectionUiController->onConnectionStateChanged(Vpn::Disconnected);
+        settings.clearSettings();
+    }
     void installsPairThroughReviewedSsh()
     {
         const auto entry = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY");
@@ -94,6 +108,12 @@ private slots:
         QVERIFY(core.m_serversModel->rowCount() > 0);
         QVERIFY(settings.sync());
         if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_TRAFFIC") == 1) {
+            const bool appDevice = qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_APP") == 1;
+            if (appDevice) {
+                core.m_appSettingsRepository->setUseAmneziaDns(false);
+                core.m_appSettingsRepository->setPrimaryDns(resolver);
+                core.m_appSettingsRepository->setSecondaryDns(resolver);
+            }
             // Opt-in disposable fixture only. Never send private profiles to logs.
             const auto profile = core.m_serversRepository->serverJsonById(controller->pairId());
             QVERIFY(profile.has_value());
@@ -110,7 +130,29 @@ private slots:
             const auto bytes = QJsonDocument(fixture).toJson(QJsonDocument::Compact);
             QCOMPARE(output.write(bytes), qint64(bytes.size()));
             output.close();
+            if (appDevice) {
+                const auto mark = [](const QString &name) {
+                    QFile file("/run/two-hop-fixture/" + name);
+                    return file.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+                };
+                QCOMPARE(connection.openConnection(controller->pairId()), ErrorCode::NoError);
+                QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                QVERIFY(mark("app-connected"));
+                QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/exit-stopped"), 90000);
+                QTRY_VERIFY_WITH_TIMEOUT(vpn->connectionState() != Vpn::Connected, 30000);
+                QVERIFY(mark("app-lost"));
+                QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/exit-restored"), 90000);
+                connection.closeConnection();
+                QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                QCOMPARE(connection.openConnection(controller->pairId()), ErrorCode::NoError);
+                QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                QVERIFY(mark("app-recovered"));
+            }
             QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/traffic-passed"), 600000);
+            if (appDevice) {
+                connection.closeConnection();
+                QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+            }
             QVERIFY(output.remove());
         }
         if (lifecycle) {
@@ -187,5 +229,13 @@ private slots:
         settings.clearSettings();
     }
 };
-QTEST_MAIN(TwoHopInstallerUiTest)
+// ConnectionUiController's Connected handler uses amnApp->networkManager().
+// A plain QTEST_MAIN QApplication is not an AmneziaApplication.
+int main(int argc, char **argv)
+{
+    QStandardPaths::setTestModeEnabled(true);
+    AmneziaApplication app(argc, argv);
+    TwoHopInstallerUiTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "testTwoHopInstallerUi.moc"

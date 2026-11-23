@@ -30,6 +30,10 @@ def wait_for_profile(client):
     seen_client = False
     def profile_ready():
         nonlocal seen_client
+        if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_APP") == "1":
+            if call(["exec", client, "test", "-f", "/run/two-hop-fixture/client-failed"],
+                    check=False).returncode == 0:
+                raise RuntimeError("installed_app_client_failed")
         if call(["exec", client, "test", "-f", "/run/two-hop-fixture/profile.json"],
                 check=False).returncode == 0:
             return True
@@ -52,6 +56,9 @@ def main():
     native = json.loads(container["wireguard" if protocol == "amnezia-wireguard" else "awg"]["last_config"])
     profile = native["config"]
     health = container["twoHopHealth"]
+    if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_APP") == "1":
+        app_acceptance(client, exit_host, health)
+        return
     core = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_CORE") == "1"
     # Match existing installed-pair fixture: separate device, no shared host
     # network/socket and no synthetic first-leg ingress.
@@ -135,6 +142,27 @@ def main():
               " (not app Connected/Internet acceptance)", flush=True)
     finally:
         call(["rm", "--force", device], check=False)
+
+
+def app_acceptance(client, exit_host, health):
+    def flag(name):
+        return call(["exec", client, "test", "-f", "/run/two-hop-fixture/" + name],
+                    check=False).returncode == 0
+    def publish(name):
+        call(["exec", client, "touch", "/run/two-hop-fixture/" + name])
+    wait(lambda: flag("app-connected"), "installed_app_connected_timeout", 120)
+    unit = "amnezia-two-hop-" + health["pairId"] + "-exit.service"
+    name = "amnezia-two-hop-" + health["pairId"] + "-exit"
+    call(["exec", exit_host, "systemctl", "stop", unit])
+    call(["exec", exit_host, "docker", "kill", name])
+    publish("exit-stopped")
+    wait(lambda: flag("app-lost"), "installed_app_retained_connected_after_exit_loss", 45)
+    call(["exec", exit_host, "systemctl", "start", unit])
+    publish("exit-restored")
+    wait(lambda: flag("app-recovered"), "installed_app_reconnect_timeout", 150)
+    publish("traffic-passed")
+    print("PASS: installed service IPC and production VpnConnection Connected,"
+          " exit-loss revocation and explicit reconnect (not split-flow/Internet evidence)", flush=True)
 
 
 if __name__ == "__main__":

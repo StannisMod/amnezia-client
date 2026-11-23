@@ -730,6 +730,36 @@ commit-named source directories configured by `AMNEZIA_STATIC_QT_SOURCE` and
 `AMNEZIA_IFW_SOURCE`, builds sequentially in the dedicated
 `amnezia-two-hop-ifw-build` volume, and rejects shared-Qt linkage in
 `installerbase`. Tooling build passed; this alone does not verify the app package.
+CPack IFW subsequently generated `AmneziaVPN_5.1.0.0_linux_x64.run` in the
+full-build volume. Rebuild and package sequentially with
+`bash scripts/local-tests/build-two-hop-linux-package.sh`.
+Actual install/service/IPC acceptance is still required; package generation
+alone is not a release-readiness result.
+The real-package app fixture exposed a client platform-guard defect:
+`LocalSocketController::activate` used service-only `MZ_*` macros, sending
+routed profiles to legacy WG while health probes targeted the idle routing
+backend. It now uses Qt desktop platform macros. The focused `EndpointIpc`
+regression verifies exact routed activation without `MZ_*` defines and passed,
+as did Linux CTest 36/36. Actual routed-backend startup remains under
+investigation; this is not signed Connected acceptance.
+Subsequently, the real IFW-installed Linux service and production
+`ConnectionController`/`VpnConnection` passed WG entry → AWG2 exit acceptance:
+fresh signed Connected, exit-loss revocation, explicit disconnect/reconnect
+to signed Connected, and ordered paired removal (655.6 seconds, 3 passed,
+0 failed/skipped; Linux CTest 36/36). Run with
+`AMNEZIA_TWO_HOP_INSTALL_APP=1 AMNEZIA_TWO_HOP_INSTALL_TRAFFIC=1
+AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE=1` using `two-hop-installer-ssh.sh`.
+The app fixture exclusively owns device keys, installs an actual IFW package,
+and uses isolated systemd/D-Bus/resolved. Its controlled DNS uses TEST-NET
+192.0.2.0/24 because the production validator reserves 198.18.0.0/15 for
+FakeIP. This does not establish split-flow or public Internet acceptance.
+An offline install smoke passed on a disposable Ubuntu 24.04 host with the
+desktop runtime libraries used by the existing service fixture:
+`active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
+`/opt/AmneziaVPN/bin/amnezia-routing` present. The minimal server prerequisite
+image alone lacks those desktop libraries; this does not prove dependency-free
+installation or VPN activation. The activation fixture also needs
+`systemd-resolved`, absent from that first smoke.
 
 ```sh
 bash scripts/local-tests/two-hop.sh all

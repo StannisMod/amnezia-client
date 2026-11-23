@@ -44,7 +44,8 @@ func main() {
 	input.Buffer(make([]byte, 4096), 4<<20)
 	var output sync.Mutex
 	write := func(value any) { output.Lock(); defer output.Unlock(); json.NewEncoder(os.Stdout).Encode(value) }
-	fail := func(message string) { write(map[string]any{"type": "error", "message": message}) }
+	stage := "profile"
+	fail := func(message string) { write(map[string]any{"type": "error", "message": message, "stage": stage}) }
 	if !input.Scan() {
 		fail("missing routing profile")
 		return
@@ -54,6 +55,7 @@ func main() {
 		fail(err.Error())
 		return
 	}
+	stage = "resolver"
 	if err := desktop.PrepareResolver(&config); err != nil {
 		fail(err.Error())
 		return
@@ -65,6 +67,7 @@ func main() {
 	rawConfig, _ = json.Marshal(sessionConfig)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	stage = "session"
 	session, err := desktop.Start(ctx, rawConfig, !*noDNS)
 	if err != nil {
 		fail(err.Error())
@@ -118,8 +121,13 @@ func main() {
 					case probes <- struct{}{}:
 						go func() {
 							defer func() { <-probes }()
-							packet, _ := session.ProbeTunnelHealth(ctx, netip.AddrPortFrom(address, probe.Port), probe.Request)
-							write(map[string]any{"type": "health_response", "id": probe.ID, "response": packet})
+							packet, probeErr := session.ProbeTunnelHealth(ctx, netip.AddrPortFrom(address, probe.Port), probe.Request)
+							category := ""
+							if probeErr != nil {
+								// The engine returns fixed categories, never endpoint or profile data.
+								category = probeErr.Error()
+							}
+							write(map[string]any{"type": "health_response", "id": probe.ID, "response": packet, "category": category})
 						}()
 					default:
 						write(map[string]any{"type": "health_response", "id": probe.ID, "response": []byte{}})
