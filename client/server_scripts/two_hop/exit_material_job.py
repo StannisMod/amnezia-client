@@ -27,6 +27,10 @@ def validate(request):
     identity = {name: value for name, value in request.items() if name != "protocolSpec"}
     validate_identity(identity)
     spec = request["protocolSpec"]
+    if isinstance(spec, dict) and spec.get("protocol") == "amnezia-openvpn":
+        from openvpn_material import validate as validate_openvpn
+        validate_openvpn(spec)
+        return hashlib.sha256(canonical(request)).hexdigest(), identity
     require(isinstance(spec, dict) and set(spec) == {
         "protocol", "endpoint", "port", "network", "mtu", "awg"
     } and spec["protocol"] in ("amnezia-wireguard", "amnezia-awg2")
@@ -105,10 +109,12 @@ class ExitMaterialJob:
             # only through this private exit-owned directory.
             code = (
                 "import base64,json,sys;"
-                "sys.path.insert(0,'/opt/amnezia/two_hop');"
-                "from exit_protocol_data import initialize_wireguard;"
+                "sys.path.insert(0,'/opt/amnezia/two_hop');" +
+                ("from openvpn_material import initialize as initialize_protocol;"
+                 if request["protocolSpec"]["protocol"] == "amnezia-openvpn" else
+                 "from exit_protocol_data import initialize_wireguard as initialize_protocol;") +
                 "s=json.loads(base64.b64decode(sys.argv[1]));"
-                "r=initialize_wireguard('/material',s,sys.argv[2]);"
+                "r=initialize_protocol('/material',s,sys.argv[2]);"
                 "print(json.dumps(r,sort_keys=True,separators=(',',':')))"
             )
             raw = self.docker.call([

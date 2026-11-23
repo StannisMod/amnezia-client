@@ -54,8 +54,13 @@ class ExitMaterialJobTest(unittest.TestCase):
                     count.append(arguments)
                     return base64.b64encode(bytes([len(count)]) * 32) + b"\n"
 
-                receipt = initialize_wireguard(test.directory / "exit-material",
-                    test.request["protocolSpec"], validate(test.request)[0], keys)
+                if test.request["protocolSpec"]["protocol"] == "amnezia-openvpn":
+                    from openvpn_material import initialize
+                    receipt = initialize(test.directory / "exit-material",
+                                         test.request["protocolSpec"], validate(test.request)[0])
+                else:
+                    receipt = initialize_wireguard(test.directory / "exit-material",
+                        test.request["protocolSpec"], validate(test.request)[0], keys)
                 return json.dumps(receipt).encode()
 
         self.docker = Docker()
@@ -127,6 +132,21 @@ class ExitMaterialJobTest(unittest.TestCase):
         self.assertNotIn("signingKey", snapshot)
         self.assertNotIn("serverConfig", snapshot)
         self.assertEqual(self.export(), receipt)
+
+    def test_openvpn_export_keeps_ca_and_server_identity_on_exit(self):
+        self.request["protocolSpec"] = {
+            "protocol": "amnezia-openvpn", "endpoint": "192.0.2.100", "port": 1194,
+            "network": "10.200.0.0/24", "mtu": 1280, "transport": "tcp"}
+        receipt = self.export()
+        snapshot = json.loads(Path(receipt["path"]).read_bytes())
+        material = private_json(self.directory / "exit-material/material.json")["material"]
+        self.assertEqual(snapshot["protocol"], "amnezia-openvpn")
+        self.assertIn("proto tcp4-client", snapshot["nativeProfile"])
+        self.assertNotIn(material["caPrivateKey"], json.dumps(snapshot))
+        self.assertNotIn(material["serverConfig"], json.dumps(snapshot))
+        self.assertNotIn("signingKey", snapshot)
+        self.assertEqual(self.export(), receipt)
+        self.assertIn("from openvpn_material import initialize", self.docker.args[-3])
 
     def test_export_recovers_root_owned_partial_but_not_handed_off_snapshot(self):
         receipt = self.export()

@@ -639,7 +639,8 @@ class ExitRuntime:
                 and type(port) is int and 1 <= port <= 65535, "exit_host_removal_binding_changed")
         owner = cls.__new__(cls)
         owner._configure(directory, image, config,
-                         SimpleNamespace(port=port, binding=digest, digest=job["materialDigest"]), docker, clock)
+                          SimpleNamespace(port=port, binding=digest, digest=job["materialDigest"],
+                                          transport=job["request"]["protocolSpec"].get("transport", "udp")), docker, clock)
         return owner
 
     def owned(self):
@@ -696,8 +697,8 @@ class ExitRuntime:
                         and (item.get("Source"), item.get("RW")) == self.mounts[item["Destination"]]
                         for item in mounts), "exit_host_mounts_changed")
         ports = host.get("PortBindings") or {}
-        require(set(ports) == {str(self.spec.port) + "/udp"}
-                and ports[str(self.spec.port) + "/udp"] == [{"HostIp": "", "HostPort": str(self.spec.port)}],
+        require(set(ports) == {str(self.spec.port) + "/" + self.spec.transport}
+                and ports[str(self.spec.port) + "/" + self.spec.transport] == [{"HostIp": "", "HostPort": str(self.spec.port)}],
                 "exit_host_ports_changed")
         return container
 
@@ -777,7 +778,7 @@ class ExitRuntime:
                 "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",
                 "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
                 "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777",
-                "--publish", f"{self.spec.port}:{self.spec.port}/udp", "--entrypoint", "python3",
+                "--publish", f"{self.spec.port}:{self.spec.port}/{self.spec.transport}", "--entrypoint", "python3",
             ]
             for target, (source, writable) in self.mounts.items():
                 arguments += ["--mount", f"type=bind,source={source},target={target}"

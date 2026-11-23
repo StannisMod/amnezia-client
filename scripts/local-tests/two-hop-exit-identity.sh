@@ -10,6 +10,7 @@ docker image save --output "$temporary/images.tar" \
 docker run --rm --privileged --network none --cpus 2 --memory 4g --memory-swap 4g \
     --entrypoint /usr/local/bin/dind -e AMNEZIA_DISPOSABLE_NETWORK_TEST=1 \
     -e PYTHONDONTWRITEBYTECODE=1 \
+    -e "AMNEZIA_TWO_HOP_TEST_EXIT_MATERIAL=${AMNEZIA_TWO_HOP_TEST_EXIT_MATERIAL:-wireguard}" \
     --mount "type=bind,source=$repo,target=/src,readonly" \
     --mount "type=bind,source=$temporary/images.tar,target=/fixture-images.tar,readonly" \
     --mount "type=bind,source=$temporary/context.tar.gz,target=/fixture-context.tar.gz,readonly" \

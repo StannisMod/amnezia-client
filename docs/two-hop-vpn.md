@@ -855,6 +855,13 @@ managed WG/AWG2 scenarios passed on the same image. Worker membership is bound
 consistently across source archive, image validation, bootstrap, SFTP and Qt
 resources; Linux CTest 36/36 and IFW packaging passed. Durable OpenVPN installer
 jobs/export/controller and OpenVPN device ingress remain separate unfinished work.
+The durable exit material job now dispatches validated OpenVPN specs to the same
+private journal. Real Docker acceptance passed OpenVPN TCP generation, bound
+replay, restricted private export excluding CA/server/signing identities, hardened
+exit-host ownership, SIGKILL/recreation preserving keys and foreign-container
+rejection. WG job regression passed unchanged; Python 148/148 and Qt 3/3 passed.
+Exit port publication, ownership checks and removal follow the validated
+transport. Qt installer/controller and entry-side staging integration remain open.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

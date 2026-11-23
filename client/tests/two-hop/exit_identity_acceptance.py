@@ -249,6 +249,10 @@ print(json.dumps({'running':container is not None and container['State']['Runnin
                 "protocol": "amnezia-wireguard", "endpoint": "192.0.2.100", "port": 51820,
                 "network": "10.200.0.0/24", "mtu": 1420, "awg": {},
             }}
+            if os.environ.get("AMNEZIA_TWO_HOP_TEST_EXIT_MATERIAL") == "openvpn":
+                material_request["protocolSpec"] = {
+                    "protocol": "amnezia-openvpn", "endpoint": "192.0.2.100", "port": 1194,
+                    "network": "10.200.0.0/24", "mtu": 1280, "transport": "tcp"}
             material_command = ["python3", "-E", "-s",
                 str(Path(installed["workersDirectory"]) / "exit_material_job.py"),
                 "--state-dir", str(state), "--request-base64",
@@ -266,7 +270,11 @@ print(json.dumps({'running':container is not None and container['State']['Runnin
             assert set(snapshot) == {"version", "pairId", "requestDigest", "materialDigest",
                                      "protocol", "nativeProfile", "adminKey"}
             assert snapshot["adminKey"] == identity["adminKey"]
-            assert "PrivateKey = " in snapshot["nativeProfile"]
+            if material_request["protocolSpec"]["protocol"] == "amnezia-openvpn":
+                assert "proto tcp4-client" in snapshot["nativeProfile"]
+                assert private_json(material_path)["material"]["caPrivateKey"] not in snapshot["nativeProfile"]
+            else:
+                assert "PrivateKey = " in snapshot["nativeProfile"]
             assert b"adminKey" not in export_raw and b"PrivateKey" not in export_raw
             assert identity["signingKey"].encode() not in snapshot_path.read_bytes()
             assert call(*material_command, "--export-uid", "0") == export_raw
@@ -445,7 +453,7 @@ except (OSError,ValueError,TypeError,KeyError,RuntimeError) as error:
             assert call("docker", "container", "ls", "-a", "--filter",
                         "label=org.amnezia.two-hop.pair=" + pair, "--format", "{{.Names}}").strip() == b""
             print("PASS: installed exit identity job, real native key generation, private seed stays on exit,"
-                  " stable public pin, bound installed WG material job, native service-client keys,"
+                  f" stable public pin, bound installed {material_request['protocolSpec']['protocol']} material job, native service-client keys,"
                   " private export without signing/server keys, pending replay"
                   " no completed-key regeneration, installed hardened exit host owner,"
                   " SIGKILL/recreation with unchanged keys and foreign-container rejection", flush=True)
