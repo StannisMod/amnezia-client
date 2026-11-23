@@ -816,6 +816,9 @@ whole-entry-host stop/start recovery with domain/include rules (547.6 seconds,
 signed state revocation/reconnect, selected-flow rejection, DIRECT survival,
 restored TCP/UDP identities and ordered removal passed. The same container-host,
 explicit-reconnect limitations apply.
+AWG2 → WG passed whole-entry-host recovery with domain/exclude rules too
+(632.8 seconds, 3 passed, 0 failed/skipped), completing entry/exit container-host
+recovery in both mixed directions.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
