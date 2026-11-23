@@ -71,13 +71,13 @@ def create(directory, spec, run=command):
                   # Without duplicate-cn, authenticated reconnection replaces
                   # the stale same-identity session. max-clients 1 would reject
                   # it before replacement until the old keepalive expires.
-                  "data-ciphers AES-256-GCM\nkeepalive 10 60\n"
+                  "data-ciphers AES-256-GCM\nkeepalive 2 10\n"
                   f"tun-mtu {spec['mtu']}\nverb 0\n" + identity("server"))
         transport = "udp4" if spec["transport"] == "udp" else "tcp4-client"
         native = (f"client\nproto {transport}\nremote {spec['endpoint']} {spec['port']}\n"
                   "remote-cert-tls server\nverify-x509-name two-hop-server name\n"
                   "tls-version-min 1.2\ndata-ciphers AES-256-GCM\nnobind\n"
-                  "ping 10\nping-restart 60\n" + identity("client"))
+                  "ping 2\nping-restart 10\n" + identity("client"))
         openvpn(native, spec["endpoint"], spec["mtu"])
         return {"serverConfig": server, "nativeProfile": native,
                 "serverAddress": f"{network[1]}/{network.prefixlen}", "mtu": spec["mtu"],

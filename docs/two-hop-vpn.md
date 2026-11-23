@@ -870,6 +870,12 @@ exit-loss rejection without fallback, explicit reconnect and ordered removal
 passed. This closes that controlled exit-role path only; OpenVPN ingress,
 other combinations/transports, Internet and remaining full-scope requirements
 are not established by this run.
+AWG2 → OpenVPN UDP domain/exclude passed after bounding service OpenVPN
+liveness to ping 2 / restart 10 seconds (531.4 seconds, 3 passed,
+0 failed/skipped; Linux CTest 36/36). The former 60-second OpenVPN restart
+could exhaust the unchanged 60-second device startup deadline; the successful
+retry restored signed Connected in about 11 seconds. Admission, authentication,
+client deadlines and no-fallback assertions were not relaxed.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

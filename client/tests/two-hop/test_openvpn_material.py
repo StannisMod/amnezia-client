@@ -27,6 +27,8 @@ class OpenVpnMaterialTest(unittest.TestCase):
                 material = private_record(Path(directory) / "material.json")["material"]
                 self.assertIn("remote-cert-tls server", material["nativeProfile"])
                 self.assertIn("remote-cert-tls client", material["serverConfig"])
+                self.assertIn("keepalive 2 10\n", material["serverConfig"])
+                self.assertIn("ping 2\nping-restart 10\n", material["nativeProfile"])
                 self.assertNotIn("duplicate-cn", material["serverConfig"])
                 self.assertNotIn("max-clients 1", material["serverConfig"])
                 self.assertIn("<tls-crypt>", material["nativeProfile"])
