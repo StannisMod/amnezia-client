@@ -202,34 +202,19 @@ def setup_peer(protocol, directory, ns, spawn):
         spawn("exit", ["xray", "-config", str(server)])
         return json.dumps({"outbounds": [outbound]}), 443
     if protocol == "amnezia-openvpn":
-        def openssl(*arguments):
-            run("openssl", *map(str, arguments))
-        ca, ca_key = directory / "ca.crt", directory / "ca.key"
-        openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
-                "-nodes", "-keyout", ca_key, "-out", ca, "-days", "1", "-subj", "/CN=fixture-ca",
-                "-addext", "basicConstraints=critical,CA:TRUE")
-        for role, usage in (("server", "serverAuth"), ("client", "clientAuth")):
-            key, csr, cert = (directory / (role + suffix) for suffix in (".key", ".csr", ".crt"))
-            extensions = directory / (role + ".extensions")
-            extensions.write_text("basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\n"
-                                  f"extendedKeyUsage={usage}\n")
-            openssl("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
-                    "-nodes", "-keyout", key, "-out", csr, "-subj", "/CN=fixture-" + role)
-            openssl("x509", "-req", "-in", csr, "-CA", ca, "-CAkey", ca_key,
-                    "-CAcreateserial", "-out", cert, "-days", "1", "-extfile", extensions)
-            os.chmod(key, 0o600)
+        from openvpn_material import initialize
+        spec = {"protocol": protocol, "endpoint": "192.0.2.100", "port": 1194,
+                "network": "10.200.0.0/24", "mtu": 1420,
+                "transport": os.environ.get("AMNEZIA_TWO_HOP_TEST_OPENVPN_TRANSPORT", "udp")}
+        binding = hashlib.sha256(canonical({"pairId": PAIR, "spec": spec})).hexdigest()
+        receipt = initialize(directory, spec, binding)
+        assert initialize(directory, spec, binding) == receipt
+        material = private_record(directory / "material.json")["material"]
         server = directory / "server.ovpn"
-        server.write_text(
-            f"local 192.0.2.100\nport 1194\nproto udp4\ndev exitovpn\ndev-type tun\n"
-            f"ca {ca}\ncert {directory / 'server.crt'}\nkey {directory / 'server.key'}\n"
-            "dh none\ntopology subnet\nserver 10.200.0.0 255.255.255.0\n"
-            "data-ciphers AES-256-GCM\ntun-mtu 1420\nkeepalive 1 10\nverb 0\n")
+        server.write_text(material["serverConfig"])
+        os.chmod(server, 0o600)
         spawn("exit", ["openvpn", "--config", str(server)])
-        native = ("client\nproto udp4\nremote 192.0.2.100 1194\nremote-cert-tls server\n"
-                  "data-ciphers AES-256-GCM\nconnect-retry 1 1\nping 1\nping-restart 10\n")
-        for block, file in (("ca", ca), ("cert", directory / "client.crt"), ("key", directory / "client.key")):
-            native += f"<{block}>\n{file.read_text()}</{block}>\n"
-        return native, 1194
+        return material["nativeProfile"], 1194
     tool = "awg" if protocol == "amnezia-awg2" else "wg"
     binary = "amneziawg-go" if protocol == "amnezia-awg2" else "wireguard-go"
     peer_name = "exitawg" if protocol == "amnezia-awg2" else "exitwg"

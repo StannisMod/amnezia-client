@@ -27,6 +27,7 @@ docker run --rm --network none --cpus 2 --memory 4g --memory-swap 4g \
 docker run --rm --privileged --network none --cpus 2 --memory 4g --memory-swap 4g \
     --entrypoint python3 -e AMNEZIA_DISPOSABLE_NETWORK_TEST=1 \
     -e "AMNEZIA_TWO_HOP_TEST_PROTOCOLS=${AMNEZIA_TWO_HOP_TEST_PROTOCOLS:-}" \
+    -e "AMNEZIA_TWO_HOP_TEST_OPENVPN_TRANSPORT=${AMNEZIA_TWO_HOP_TEST_OPENVPN_TRANSPORT:-udp}" \
     -e PYTHONDONTWRITEBYTECODE=1 \
     --mount "type=bind,source=$repo,target=/src,readonly" \
     --mount type=volume,source=amnezia-two-hop-artifacts,target=/artifacts,readonly \

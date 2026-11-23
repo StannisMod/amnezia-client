@@ -838,6 +838,16 @@ no failures/skips; Linux CTest 36/36. This does not establish service/OS crash
 recovery or uninterrupted traffic guarantees during UI replacement.
 AWG2 → WG domain/exclude passed forced UI kill/relaunch too:
 parent 3/3 (543.3 seconds), replacement 3/3 (2.9 seconds), no failures/skips.
+The OpenVPN private-material primitive now uses the shared durable material
+journal, separate EC CA/server/client identities, server-name verification and
+tls-crypt. Real standalone runtime acceptance consumes this generated material
+for both UDP and TCP transports: controlled DNS and transport failure/recovery,
+interface recreation, SIGKILL readiness-lease expiry and supervisor restart passed.
+Python 146/146 and focused Qt 3/3 passed. Reconnection uses the default
+single-CN replacement behavior, without `duplicate-cn` or a stale-session-blocking
+`max-clients 1`. This is synthetic device ingress and a fixture exit peer:
+durable installer, managed exit runtime and real-device OpenVPN integration
+remain unfinished; no Internet acceptance is implied.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
