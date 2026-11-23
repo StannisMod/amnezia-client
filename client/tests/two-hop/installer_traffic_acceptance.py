@@ -205,8 +205,12 @@ def app_acceptance(client, exit_host, health, resolver):
         require_flows("baseline")
     unit = "amnezia-two-hop-" + health["pairId"] + "-exit.service"
     name = "amnezia-two-hop-" + health["pairId"] + "-exit"
-    call(["exec", exit_host, "systemctl", "stop", unit])
-    call(["exec", exit_host, "docker", "kill", name])
+    host_restart = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_HOST_RESTART") == "1"
+    if host_restart:
+        call(["stop", "--time", "20", exit_host])
+    else:
+        call(["exec", exit_host, "systemctl", "stop", unit])
+        call(["exec", exit_host, "docker", "kill", name])
     publish("exit-stopped")
     wait(lambda: flag("app-lost"), "installed_app_retained_connected_after_exit_loss", 45)
     if split:
@@ -225,9 +229,18 @@ def app_acceptance(client, exit_host, health, resolver):
                 raise RuntimeError("split_vpn_flow_survived_exit_loss_or_fell_back_direct")
             if not all(result.result() for result in direct):
                 raise RuntimeError("split_direct_flow_lost_during_exit_loss")
-    call(["exec", exit_host, "systemctl", "start", unit])
+    if host_restart:
+        call(["start", exit_host])
+        # No manual VPN/supervisor start: persistent enabled units own recovery.
+        wait(lambda: call(["exec", exit_host, "systemctl", "is-active", "--quiet", unit],
+                          check=False).returncode == 0, "exit_host_supervisor_recovery_timeout", 120)
+    else:
+        call(["exec", exit_host, "systemctl", "start", unit])
     publish("exit-restored")
     wait(lambda: flag("app-recovered"), "installed_app_reconnect_timeout", 150)
+    if host_restart:
+        print("PASS: whole exit fixture host stop/start, persistent supervisor and signed reconnect"
+              " (container systemd recovery, not physical OS reboot)", flush=True)
     if split:
         require_flows("recovery")
         if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_SCOPE", "none") != "none":

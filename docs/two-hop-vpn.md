@@ -801,6 +801,13 @@ Combined domain/per-app scenarios subsequently passed: WG → AWG2 include
 (554.7 seconds) and AWG2 → WG exclude (585.7 seconds), each 3 passed,
 0 failed/skipped. Together with the standalone scope runs, both include/exclude
 modes are covered for each mixed direction on the controlled Linux fixture.
+`AMNEZIA_TWO_HOP_INSTALL_HOST_RESTART=1` passed WG → AWG2 with domain/include
+rules (586.1 seconds, 3 passed, 0 failed/skipped; helper tests 4/4).
+The entire disposable exit systemd host is stopped and started; its enabled
+supervisor restores service without a manual VPN unit start. Signed Connected
+revocation, selected-flow blocking, DIRECT survival, explicit client reconnect,
+restored TCP/UDP source identities and removal passed. This establishes
+container-host recovery, not physical OS reboot or automatic client reconnect.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
