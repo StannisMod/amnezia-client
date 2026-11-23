@@ -119,7 +119,7 @@ private slots:
                         QJsonObject{{"version", 2}, {"default", "direct"},
                             {"rules", QJsonArray{QJsonObject{{"kind", "cidr"},
                                 {"value", resolver + "/32"}, {"action", "vpn"},
-                                {"network", "udp"}, {"ports", "23000"}}}}});
+                                {"ports", "23000"}}}}});
                 }
             }
             // Opt-in disposable fixture only. Never send private profiles to logs.

@@ -766,6 +766,11 @@ DIRECT flow remains usable; both recover after reconnect. This is limited
 to controlled UDP/CIDR/port routing, not domain/app/TCP/Internet acceptance.
 The reverse AWG2 → WG UDP split-flow scenario also passed (548.0 seconds,
 3 passed, 0 failed/skipped), including exit-loss blocking and DIRECT survival.
+WG → AWG2 subsequently passed the extended TCP + UDP split-flow scenario
+(555.6 seconds, 3 passed, 0 failed/skipped; Linux CTest 36/36).
+Both transports independently verify exit/device source identity before loss,
+selected-flow failure without DIRECT fallback during exit loss, DIRECT survival,
+and routing recovery after reconnect. Domain/app/Internet acceptance remains open.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

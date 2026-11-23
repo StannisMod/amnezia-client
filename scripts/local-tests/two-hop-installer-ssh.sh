@@ -61,8 +61,19 @@ def source_echo(port):
     while True:
         packet,peer=s.recvfrom(128)
         s.sendto(peer[0].encode()+b" "+packet,peer)
+def source_tcp(port):
+    s=socket.socket();s.bind(("0.0.0.0",port));s.listen()
+    while True:
+        c,peer=s.accept()
+        with c:
+            c.settimeout(2)
+            try:
+                packet=exact(c,32)
+                c.sendall(peer[0].encode()+b" "+packet)
+            except (OSError,EOFError):pass
 for port in (23000,23001):
     threading.Thread(target=source_echo,args=(port,),daemon=True).start()
+    threading.Thread(target=source_tcp,args=(port,),daemon=True).start()
 threading.Event().wait()'}
 fi
 resolver_id=$(docker run --detach --network "$network" --cpus 1 --memory 128m --memory-swap 128m \
