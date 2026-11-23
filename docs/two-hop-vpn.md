@@ -797,6 +797,10 @@ AWG2 → WG subsequently passed include-mode per-app TCP/UDP acceptance
 exit-loss blocking, out-of-scope DIRECT survival, signed reconnect and removal.
 Combined domain/per-app coverage and the opposite scope mode for each direction
 remain separate acceptance items.
+Combined domain/per-app scenarios subsequently passed: WG → AWG2 include
+(554.7 seconds) and AWG2 → WG exclude (585.7 seconds), each 3 passed,
+0 failed/skipped. Together with the standalone scope runs, both include/exclude
+modes are covered for each mixed direction on the controlled Linux fixture.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
