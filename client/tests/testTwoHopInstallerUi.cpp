@@ -36,7 +36,8 @@ private slots:
         QVERIFY(core.m_serversRepository->serverJsonById(pair).has_value());
         QCOMPARE(connection.openConnection(pair), ErrorCode::NoError);
         QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
-        QFile marker("/run/two-hop-fixture/reloaded-connected");
+        const auto markerName = qEnvironmentVariable("AMNEZIA_TWO_HOP_RELOAD_MARKER", "reloaded-connected");
+        QFile marker("/run/two-hop-fixture/" + markerName);
         QVERIFY(marker.open(QIODevice::WriteOnly | QIODevice::NewOnly));
         marker.close();
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/traffic-passed"), 120000);
@@ -209,6 +210,17 @@ private slots:
                     child.setProcessChannelMode(QProcess::ForwardedChannels);
                     child.start(QCoreApplication::applicationFilePath(), {"reloadsPairInFreshProcess"});
                     QVERIFY(child.waitForStarted());
+                    if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_PROCESS_CRASH") == 1) {
+                        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/reload-checked"), 150000);
+                        QVERIFY(child.state() != QProcess::NotRunning);
+                        child.kill();
+                        QVERIFY(child.waitForFinished(15000));
+                        QCOMPARE(child.exitStatus(), QProcess::CrashExit);
+                        environment.insert("AMNEZIA_TWO_HOP_RELOAD_MARKER", "restarted-connected");
+                        child.setProcessEnvironment(environment);
+                        child.start(QCoreApplication::applicationFilePath(), {"reloadsPairInFreshProcess"});
+                        QVERIFY(child.waitForStarted());
+                    }
                     QTRY_VERIFY_WITH_TIMEOUT(child.state() == QProcess::NotRunning, 270000);
                     QCOMPARE(child.exitStatus(), QProcess::NormalExit);
                     QCOMPARE(child.exitCode(), 0);

@@ -828,6 +828,14 @@ Linux CTest 36/36 and actual IFW package passed. This is fresh-process reload,
 not parent termination/crash recovery or simultaneous tunnel ownership.
 AWG2 → WG domain/exclude passed fresh-process reload as well:
 parent 3/3 (583.7 seconds), child 3/3 (2.5 seconds), no failures/skips.
+With `AMNEZIA_TWO_HOP_INSTALL_PROCESS_CRASH=1` in addition to PROCESS_RELOAD,
+WG → AWG2 domain/include passed forced UI-process termination while connected:
+after real flow verification the child is killed without disconnect, CrashExit is
+asserted, and a replacement loads the same durable store. Fresh signed Connected
+and TCP/UDP domain/per-app source checks passed again, followed by disconnect
+and ordered removal. Parent 3/3 (540.9 seconds), replacement 3/3 (2.8 seconds),
+no failures/skips; Linux CTest 36/36. This does not establish service/OS crash
+recovery or uninterrupted traffic guarantees during UI replacement.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

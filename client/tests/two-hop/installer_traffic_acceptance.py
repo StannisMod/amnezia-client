@@ -265,6 +265,13 @@ def app_acceptance(client, exit_host, health, resolver, entry_host=None):
         wait(lambda: flag("reloaded-connected"), "fresh_process_signed_connected_timeout", 150)
         if split:
             require_flows("fresh_process")
+        if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_PROCESS_CRASH") == "1":
+            publish("reload-checked")
+            wait(lambda: flag("restarted-connected"), "crashed_process_restart_connected_timeout", 150)
+            if split:
+                require_flows("crash_restart")
+            print("PASS: connected UI process forcibly terminated without disconnect, relaunched"
+                  " from durable store with signed Connected and real flows (not OS crash)", flush=True)
         print("PASS: fresh app process reloads durable pair and policy, signed Connected and TCP/UDP flows"
               " (parent disconnected; not crash recovery)", flush=True)
     publish("traffic-passed")
