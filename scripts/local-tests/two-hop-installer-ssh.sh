@@ -14,6 +14,9 @@ app_device=${AMNEZIA_TWO_HOP_INSTALL_APP:-0}
 split_flow=${AMNEZIA_TWO_HOP_INSTALL_SPLIT:-0}
 domain_flow=${AMNEZIA_TWO_HOP_INSTALL_DOMAIN:-0}
 app_scope=${AMNEZIA_TWO_HOP_INSTALL_SCOPE:-none}
+exit_transport=${AMNEZIA_TWO_HOP_INSTALL_EXIT_TRANSPORT:-udp}
+case "$exit_transport" in udp|tcp) ;; *) exit 2 ;; esac
+if [[ "$exit_transport" == tcp ]]; then test "$exit_protocol" == amnezia-openvpn; fi
 case "$app_scope" in none) ;; include|exclude) test "$split_flow" == 1 ;; *) exit 2 ;; esac
 case "$domain_flow" in 0) ;; 1) test "$split_flow" == 1 ;; *) exit 2 ;; esac
 case "$split_flow" in 0) ;; 1) test "$app_device" == 1 ;; *) exit 2 ;; esac
@@ -202,6 +205,7 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     -e AMNEZIA_TWO_HOP_INSTALL_RESOLVER="$resolver" \
     -e AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL="$entry_protocol" \
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL="$exit_protocol" \
+    -e AMNEZIA_TWO_HOP_INSTALL_EXIT_TRANSPORT="$exit_transport" \
     -e AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE="${AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE:-0}" \
     -e AMNEZIA_TWO_HOP_INSTALL_TRAFFIC="$traffic" \
     -e AMNEZIA_TWO_HOP_INSTALL_APP="$app_device" \

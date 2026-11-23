@@ -878,6 +878,11 @@ retry restored signed Connected in about 11 seconds. Admission, authentication,
 client deadlines and no-fallback assertions were not relaxed.
 WG → OpenVPN UDP passed the shorter-timer regression too (526.0 seconds,
 3 passed, 0 failed/skipped), including domain/include routing and removal.
+WG → OpenVPN TCP also passed installed-app domain/include lifecycle acceptance
+(590.0 seconds, 3 passed, 0 failed/skipped; Linux CTest 36/36 and IFW packaging).
+The following AWG2 → OpenVPN TCP attempt failed during exit image preparation:
+Alpine main APKINDEX fetch returned a temporary error. It provides no TCP
+traffic acceptance for that combination; cold bootstrap reliability remains open.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

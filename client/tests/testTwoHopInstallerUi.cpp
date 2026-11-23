@@ -93,10 +93,12 @@ private slots:
             const QJsonObject topology {{"version", 1}, {"id", pair}, {"entryServerId", pair + "-entry"},
                 {"exitServerId", pair + "-exit"}, {"entryProtocol", entryProtocol},
                 {"exitProtocol", exitProtocol}, {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
-            const auto spec = [](const QString &protocol, const QString &endpoint, int port, const QString &network) {
+            const auto exitTransport = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT_TRANSPORT", "udp");
+            QVERIFY(exitTransport == "udp" || exitTransport == "tcp");
+            const auto spec = [exitTransport](const QString &protocol, const QString &endpoint, int port, const QString &network) {
                 if (protocol == "amnezia-openvpn")
                     return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
-                        {"network", network}, {"mtu", 1280}, {"transport", "udp"}};
+                        {"network", network}, {"mtu", 1280}, {"transport", exitTransport}};
                 const QJsonObject awg = protocol == "amnezia-awg2"
                     ? QJsonObject {{"Jc", "4"}, {"Jmin", "40"}, {"Jmax", "70"}} : QJsonObject {};
                 return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
