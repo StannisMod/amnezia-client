@@ -883,6 +883,11 @@ WG → OpenVPN TCP also passed installed-app domain/include lifecycle acceptance
 The following AWG2 → OpenVPN TCP attempt failed during exit image preparation:
 Alpine main APKINDEX fetch returned a temporary error. It provides no TCP
 traffic acceptance for that combination; cold bootstrap reliability remains open.
+The AWG2 → OpenVPN TCP retry passed installed-app domain/exclude lifecycle
+acceptance (519.3 seconds, 3 passed, 0 failed/skipped), including signed
+Connected, TCP/UDP VPN/DIRECT identities, exit-loss blocking, explicit reconnect
+and removal. This closes controlled TCP coverage for that combination, not
+cold-bootstrap reliability or public Internet acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
