@@ -810,6 +810,12 @@ restored TCP/UDP source identities and removal passed. This establishes
 container-host recovery, not physical OS reboot or automatic client reconnect.
 AWG2 → WG passed the same whole-exit-host recovery with domain/exclude
 rules (567.9 seconds, 3 passed, 0 failed/skipped).
+With `AMNEZIA_TWO_HOP_INSTALL_RESTART_ROLE=entry`, WG → AWG2 passed
+whole-entry-host stop/start recovery with domain/include rules (547.6 seconds,
+3 passed, 0 failed/skipped; helper tests 4/4). Persistent entry service recovery,
+signed state revocation/reconnect, selected-flow rejection, DIRECT survival,
+restored TCP/UDP identities and ordered removal passed. The same container-host,
+explicit-reconnect limitations apply.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

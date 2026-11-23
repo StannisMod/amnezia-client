@@ -258,7 +258,7 @@ run_acceptance() {
     run_client &
     client_pid=$!
     if ! python3 "$repo/client/tests/two-hop/installer_traffic_acceptance.py" \
-        "$client_name" "${hosts[1]}" "$resolver"; then
+        "$client_name" "${hosts[1]}" "$resolver" "${hosts[0]}"; then
         if [[ "$app_device" == 1 ]]; then
             docker exec "$client_name" systemctl show AmneziaVPN \
                 --property=LoadState,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,NRestarts,OOMPolicy || true

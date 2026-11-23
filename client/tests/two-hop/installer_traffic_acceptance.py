@@ -48,7 +48,8 @@ def wait_for_profile(client):
 
 
 def main():
-    client, exit_host, resolver = sys.argv[1:]
+    client, exit_host, resolver = sys.argv[1:4]
+    entry_host = sys.argv[4] if len(sys.argv) == 5 else None
     wait_for_profile(client)
     saved = json.loads(call(["exec", client, "cat", "/run/two-hop-fixture/profile.json"]).stdout)
     container, = saved["containers"]
@@ -58,7 +59,7 @@ def main():
     profile = native["config"]
     health = container["twoHopHealth"]
     if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_APP") == "1":
-        app_acceptance(client, exit_host, health, resolver)
+        app_acceptance(client, exit_host, health, resolver, entry_host)
         return
     core = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_CORE") == "1"
     # Match existing installed-pair fixture: separate device, no shared host
@@ -145,7 +146,7 @@ def main():
         call(["rm", "--force", device], check=False)
 
 
-def app_acceptance(client, exit_host, health, resolver):
+def app_acceptance(client, exit_host, health, resolver, entry_host=None):
     def flag(name):
         return call(["exec", client, "test", "-f", "/run/two-hop-fixture/" + name],
                     check=False).returncode == 0
@@ -206,8 +207,12 @@ def app_acceptance(client, exit_host, health, resolver):
     unit = "amnezia-two-hop-" + health["pairId"] + "-exit.service"
     name = "amnezia-two-hop-" + health["pairId"] + "-exit"
     host_restart = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_HOST_RESTART") == "1"
+    restart_role = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_RESTART_ROLE", "exit")
+    if restart_role not in ("entry", "exit") or (restart_role == "entry" and not entry_host):
+        raise RuntimeError("invalid_fixture_restart_role")
+    restart_host = entry_host if restart_role == "entry" else exit_host
     if host_restart:
-        call(["stop", "--time", "20", exit_host])
+        call(["stop", "--time", "20", restart_host])
     else:
         call(["exec", exit_host, "systemctl", "stop", unit])
         call(["exec", exit_host, "docker", "kill", name])
@@ -230,16 +235,17 @@ def app_acceptance(client, exit_host, health, resolver):
             if not all(result.result() for result in direct):
                 raise RuntimeError("split_direct_flow_lost_during_exit_loss")
     if host_restart:
-        call(["start", exit_host])
+        call(["start", restart_host])
         # No manual VPN/supervisor start: persistent enabled units own recovery.
-        wait(lambda: call(["exec", exit_host, "systemctl", "is-active", "--quiet", unit],
-                          check=False).returncode == 0, "exit_host_supervisor_recovery_timeout", 120)
+        restart_unit = "amnezia-two-hop-" + health["pairId"] + "-" + restart_role + ".service"
+        wait(lambda: call(["exec", restart_host, "systemctl", "is-active", "--quiet", restart_unit],
+                          check=False).returncode == 0, "host_supervisor_recovery_timeout", 120)
     else:
         call(["exec", exit_host, "systemctl", "start", unit])
     publish("exit-restored")
     wait(lambda: flag("app-recovered"), "installed_app_reconnect_timeout", 150)
     if host_restart:
-        print("PASS: whole exit fixture host stop/start, persistent supervisor and signed reconnect"
+        print("PASS: whole " + restart_role + " fixture host stop/start, persistent supervisor and signed reconnect"
               " (container systemd recovery, not physical OS reboot)", flush=True)
     if split:
         require_flows("recovery")
