@@ -15,7 +15,7 @@ FILES = {
     "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py",
     "gateway.pending", "request.pending", "runtime-context.pending", "image_job.py", "exit_identity_job.py",
     "exit_material_job.py",
-    "exit_protocol_data.py", "exit_runtime.py",
+    "exit_protocol_data.py", "openvpn_material.py", "exit_runtime.py",
     "host_service.py",
     "entry_material_job.py",
 }

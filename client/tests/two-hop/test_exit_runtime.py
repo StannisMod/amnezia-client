@@ -55,6 +55,29 @@ class ExitRuntimeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             Spec(config, self.material)
 
+    def test_openvpn_transport_policy_and_bound_material(self):
+        from openvpn_material import initialize
+        from exit_protocol_data import private_record
+        for transport in ("udp", "tcp"):
+            with self.subTest(transport=transport), tempfile.TemporaryDirectory() as directory:
+                protocol = {"protocol": "amnezia-openvpn", "endpoint": "192.0.2.100",
+                            "port": 1194, "network": "10.200.0.0/24", "mtu": 1280,
+                            "transport": transport}
+                receipt = initialize(directory, protocol, "a" * 64)
+                material = private_record(Path(directory) / "material.json")
+                config = {**self.config, "materialDigest": receipt["materialDigest"]}
+                spec = Spec(config, material)
+                self.assertEqual(spec.tunnel, "exitovpn")
+                policy = spec.policy()
+                self.assertIn(f"{transport} dport 1194 accept", policy)
+                other = "tcp" if transport == "udp" else "udp"
+                self.assertNotIn(f"{other} dport 1194 accept", policy)
+                self.assertIn('iifname "exitovpn" oifname "eth0" ip saddr 10.200.0.2 accept', policy)
+                self.assertIn("meta nfproto ipv6 drop", policy)
+                material["material"]["mtu"] = 1420
+                with self.assertRaises(ValueError):
+                    Spec(config, material)
+
     def test_untrusted_network_and_health_options_rejected(self):
         for changes in (
             {"wan": "eth0;command"}, {"wan": "lo"}, {"publicKey": "invalid"},

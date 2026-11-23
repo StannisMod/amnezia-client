@@ -210,6 +210,8 @@ def setup_peer(protocol, directory, ns, spawn):
         receipt = initialize(directory, spec, binding)
         assert initialize(directory, spec, binding) == receipt
         material = private_record(directory / "material.json")["material"]
+        if os.environ.get("AMNEZIA_TWO_HOP_EXIT_RUNTIME") == "1":
+            return material["nativeProfile"], 1194
         server = directory / "server.ovpn"
         server.write_text(material["serverConfig"])
         os.chmod(server, 0o600)
@@ -246,7 +248,7 @@ def setup_peer(protocol, directory, ns, spawn):
 
 def scenario(protocol):
     real_exit = os.environ.get("AMNEZIA_TWO_HOP_EXIT_RUNTIME") == "1"
-    assert not real_exit or protocol in ("amnezia-wireguard", "amnezia-awg2")
+    assert not real_exit or protocol in ("amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn")
     roles = ("entry", "exit", "client", *(("internet", "underlay") if real_exit else ()))
     names = {role: "amz2-rt-" + uuid.uuid4().hex[:8] + "-" + role for role in roles}
     children = []

@@ -36,16 +36,29 @@ class Spec:
                     for raw in (self.binding, self.digest)), "invalid_exit_runtime_digest")
         require(hashlib.sha256(canonical(material)).hexdigest() == self.digest
                 and material.get("binding") == self.binding, "exit_runtime_material_mismatch")
-        self.protocol, _, self.network, _ = validate_wireguard(material["spec"])
-        require(self.protocol in ("amnezia-wireguard", "amnezia-awg2"), "unsupported_exit_runtime_protocol")
-        self.tool = "wg" if self.protocol == "amnezia-wireguard" else "awg"
-        self.binary = "wireguard-go" if self.tool == "wg" else "amneziawg-go"
-        self.tunnel = "exitwg" if self.tool == "wg" else "exitawg"
+        self.protocol = material["spec"]["protocol"]
+        self.openvpn = self.protocol == "amnezia-openvpn"
+        if self.openvpn:
+            from openvpn_material import validate, validate_material
+            self.network = validate(material["spec"])
+            validate_material(material["spec"], material["material"])
+            self.tool, self.binary, self.tunnel = None, "openvpn", "exitovpn"
+            self.transport = material["spec"]["transport"]
+        else:
+            self.protocol, _, self.network, _ = validate_wireguard(material["spec"])
+            require(self.protocol in ("amnezia-wireguard", "amnezia-awg2"), "unsupported_exit_runtime_protocol")
+            self.tool = "wg" if self.protocol == "amnezia-wireguard" else "awg"
+            self.binary = "wireguard-go" if self.tool == "wg" else "amneziawg-go"
+            self.tunnel = "exitwg" if self.tool == "wg" else "exitawg"
+            self.transport = "udp"
         self.wan = interface(value["wan"])
         require(self.wan not in (self.tunnel, "lo"), "invalid_exit_runtime_wan")
         self.port, self.mtu = material["spec"]["port"], material["spec"]["mtu"]
         self.data = material["material"]
-        require(set(self.data) == {"serverConfig", "nativeProfile", "serverAddress", "mtu"}
+        fields = {"serverConfig", "nativeProfile", "serverAddress", "mtu"}
+        if self.openvpn:
+            fields.add("caPrivateKey")
+        require(set(self.data) == fields
                 and self.data["serverAddress"] == f"{self.network[1]}/{self.network.prefixlen}"
                 and self.data["mtu"] == self.mtu and isinstance(self.data["serverConfig"], str),
                 "invalid_exit_runtime_material")
@@ -83,7 +96,7 @@ table inet {TABLE} {{
   iifname "lo" accept
   ct state established,related accept
   meta nfproto ipv6 drop
-  udp dport {self.port} accept
+   {self.transport} dport {self.port} accept
   iifname "{self.tunnel}" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
  }}
  chain forward {{
@@ -162,15 +175,17 @@ def _serve(spec, identity_path, directory):
         # Keys stay in a private file; never in command arguments.
         owned_files.add("server.conf")
         publish_bytes(server_path, spec.data["serverConfig"].encode())
-        children.append(spawn_bound([spec.binary, "-f", spec.tunnel]))
+        children.append(spawn_bound([spec.binary, "--config", str(server_path)] if spec.openvpn
+                                    else [spec.binary, "-f", spec.tunnel]))
         deadline = time.monotonic() + 15
         while run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode:
             require(not stop and children[0].poll() is None and time.monotonic() < deadline,
                     "exit_listener_interface_timeout")
             time.sleep(0.05)
-        run([spec.tool, "setconf", spec.tunnel, str(server_path)])
-        run(["ip", "addr", "add", spec.data["serverAddress"], "dev", spec.tunnel])
-        run(["ip", "link", "set", spec.tunnel, "mtu", str(spec.mtu), "up"])
+        if not spec.openvpn:
+            run([spec.tool, "setconf", spec.tunnel, str(server_path)])
+            run(["ip", "addr", "add", spec.data["serverAddress"], "dev", spec.tunnel])
+            run(["ip", "link", "set", spec.tunnel, "mtu", str(spec.mtu), "up"])
         health_address = True
         run(["ip", "addr", "add", spec.health["address"] + "/32", "dev", "lo"])
         health_path = directory / "health.json"

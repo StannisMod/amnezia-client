@@ -848,6 +848,13 @@ single-CN replacement behavior, without `duplicate-cn` or a stale-session-blocki
 `max-clients 1`. This is synthetic device ingress and a fixture exit peer:
 durable installer, managed exit runtime and real-device OpenVPN integration
 remain unfinished; no Internet acceptance is implied.
+Managed production exit ownership now also passed generated OpenVPN UDP and TCP
+with real WireGuard device ingress, including DNS/transport loss and recovery,
+interface recreation, SIGKILL lease expiry and supervisor restart. Existing
+managed WG/AWG2 scenarios passed on the same image. Worker membership is bound
+consistently across source archive, image validation, bootstrap, SFTP and Qt
+resources; Linux CTest 36/36 and IFW packaging passed. Durable OpenVPN installer
+jobs/export/controller and OpenVPN device ingress remain separate unfinished work.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
