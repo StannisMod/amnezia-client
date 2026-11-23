@@ -14,6 +14,16 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- WG→AWG2 app-installed, repository-saved native profile passed a separate
+  real WireGuard device fixture: pinned fresh exit challenge, controlled UDP/TCP
+  DNS through the tunnel, exit-loss rejection and recovery, followed by normal
+  lifecycle removal (814.1s; 3 passed, zero failed/skipped).
+  Enable `AMNEZIA_TWO_HOP_INSTALL_TRAFFIC=1` with lifecycle mode.
+  The controlled resolver uses a separate internal benchmark network; RFC1918
+  transit protection is not relaxed. Optional
+  `AMNEZIA_TWO_HOP_INSTALL_CACHED_BUILDKIT=1` seeds only the build dependency.
+  This is not production app Connected/split-tunneling or Internet acceptance.
+
 - All four WG/AWG2 combinations passed opt-in lifecycle acceptance: recreate the production UI
   controller at Verify, recover the saved pair, finish profile import, recover
   Complete without a duplicate profile, then remove entry before exit through

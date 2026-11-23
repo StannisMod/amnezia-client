@@ -7,6 +7,11 @@ image=amnezia-two-hop-prerequisite-tests
 entry_protocol=${1:-amnezia-wireguard}
 exit_protocol=${2:-amnezia-wireguard}
 missing_buildx=${AMNEZIA_TWO_HOP_INSTALL_MISSING_BUILDX:-0}
+traffic=${AMNEZIA_TWO_HOP_INSTALL_TRAFFIC:-0}
+cached_buildkit=${AMNEZIA_TWO_HOP_INSTALL_CACHED_BUILDKIT:-0}
+case "$cached_buildkit" in 0|1) ;; *) exit 2 ;; esac
+case "$traffic" in 0|1) ;; *) exit 2 ;; esac
+client_name="amnezia-installer-client-$(python3 -c 'import uuid;print(uuid.uuid4().hex)')"
 case "$missing_buildx" in 0|1) ;; *) exit 2 ;; esac
 test $# -le 2
 for protocol in "$entry_protocol" "$exit_protocol"; do
@@ -16,10 +21,13 @@ bash "$repo/scripts/local-tests/build-two-hop-image.sh" -t "$image" \
     -f "$repo/client/tests/two-hop/Dockerfile.prerequisites" "$repo/client/tests/two-hop"
 hosts=()
 resolver_id=""
+dns_network=""
 network=bridge
 cleanup() {
+    docker rm --force "$client_name" >/dev/null 2>&1 || true
     for host in "${hosts[@]}"; do docker rm --force "$host" >/dev/null 2>&1 || true; done
     if [[ -n "$resolver_id" ]]; then docker rm --force "$resolver_id" >/dev/null 2>&1 || true; fi
+    if [[ -n "$dns_network" ]]; then docker network rm "$dns_network" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 password=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
@@ -34,13 +42,26 @@ print(code.replace("198.18.0.2", "0.0.0.0").replace("(udp,tcp,echo,private_echo)
 PY
 )
 resolver_id=$(docker run --detach --network "$network" --cpus 1 --memory 128m --memory-swap 128m \
+    --cap-add NET_ADMIN \
     --entrypoint python3 "$image" -c "$server_code")
 resolver=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$resolver_id")
+if [[ "$traffic" == 1 ]]; then
+    # Keep registry/SSH on the default bridge. DNS has a separate internal
+    # benchmark underlay: no RFC1918 transit exceptions or host routes.
+    octet=$(python3 -c 'import secrets;print(secrets.randbelow(250)+1)')
+    dns_network=$(docker network create --internal --subnet "198.18.$octet.0/24" \
+        "amnezia-installer-dns-${client_name##*-}")
+    resolver="198.18.$octet.2"
+    docker network connect --ip "$resolver" "$dns_network" "$resolver_id"
+fi
 addresses=()
 for role in entry exit; do
     host=$(docker run --detach --privileged --cgroupns private --network "$network" \
         --cpus 2 --memory 4g --memory-swap 4g --tmpfs /run --tmpfs /run/lock "$image")
     hosts+=("$host")
+    if [[ "$traffic" == 1 ]]; then
+        docker network connect "$dns_network" "$host"
+    fi
     docker exec -i "$host" sh -ec '
         count=0
         until systemctl show --property=Version >/dev/null 2>&1; do
@@ -55,15 +76,58 @@ for role in entry exit; do
         chpasswd
         systemctl restart ssh
     ' <<< "root:$password"
+    if [[ "$traffic" == 1 ]]; then
+        docker exec "$host" python3 -c '
+import socket,sys,time
+packet=b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x01"
+for attempt in range(20):
+    try:
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+            s.settimeout(1);s.sendto(packet,(sys.argv[1],53))
+            assert s.recv(128)[:2]==packet[:2]
+        print("PASS: disposable host reaches controlled benchmark DNS")
+        break
+    except OSError:
+        if attempt==19:raise
+        time.sleep(0.2)
+' "$resolver"
+    fi
+    if [[ "$cached_buildkit" == 1 ]]; then
+        docker exec "$host" sh -ec '
+            count=0
+            until /usr/bin/docker info >/dev/null 2>&1; do
+                count=$((count+1)); test "$count" -lt 150; sleep 0.2
+            done
+        '
+        docker save moby/buildkit:buildx-stable-1 | docker exec -i "$host" /usr/bin/docker load
+    fi
+    # Disposable fixture only: preserve public build-command errors that the
+    # production worker intentionally does not send through its receipt.
+    docker exec -i "$host" sh -s <<'SH'
+set -eu
+test -x /usr/bin/docker
+mkdir -p /run/two-hop-build-diagnostics
+chmod 700 /run/two-hop-build-diagnostics
+cat > /usr/local/bin/docker <<'WRAPPER'
+#!/bin/sh
+if [ "${1:-}" = buildx ]; then
+    exec /usr/bin/docker "$@" 2>>/run/two-hop-build-diagnostics/buildx.stderr
+fi
+exec /usr/bin/docker "$@"
+WRAPPER
+chmod 755 /usr/local/bin/docker
+SH
     if [[ "$missing_buildx" == 1 ]]; then
         docker exec "$host" sh -ec '
             apt-get remove -y docker-buildx
             if docker buildx version >/dev/null 2>&1; then exit 1; fi
         '
     fi
-    addresses+=("$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$host")")
+    addresses+=("$(docker inspect --format '{{(index .NetworkSettings.Networks "bridge").IPAddress}}' "$host")")
 done
-if ! docker run --rm --network "$network" --cpus 2 --memory 4g --memory-swap 4g \
+run_client() {
+docker run --rm --name "$client_name" --network "$network" --cpus 2 --memory 4g --memory-swap 4g \
+    --tmpfs /run/two-hop-fixture:mode=0700 \
     -e QT_QPA_PLATFORM=offscreen -e LANG=C.UTF-8 -e QTEST_FUNCTION_TIMEOUT=2100000 \
     -e AMNEZIA_TWO_HOP_INSTALL_ENTRY="${addresses[0]}" \
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT="${addresses[1]}" \
@@ -72,9 +136,24 @@ if ! docker run --rm --network "$network" --cpus 2 --memory 4g --memory-swap 4g 
     -e AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL="$entry_protocol" \
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL="$exit_protocol" \
     -e AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE="${AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE:-0}" \
+    -e AMNEZIA_TWO_HOP_INSTALL_TRAFFIC="$traffic" \
     --mount "type=volume,source=$volume,target=/work" \
     amnezia-local-full-build \
-    /work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh; then
+    /work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh
+}
+run_acceptance() {
+    if [[ "$traffic" == 0 ]]; then run_client; return; fi
+    run_client &
+    client_pid=$!
+    if ! python3 "$repo/client/tests/two-hop/installer_traffic_acceptance.py" \
+        "$client_name" "${hosts[1]}" "$resolver"; then
+        docker rm --force "$client_name" >/dev/null 2>&1 || true
+        wait "$client_pid" || true
+        return 1
+    fi
+    wait "$client_pid"
+}
+if ! run_acceptance; then
     for host in "${hosts[@]}"; do
         docker exec "$host" systemctl --failed --no-pager
         docker exec "$host" journalctl --no-pager -u 'amnezia-two-hop-prereq-*' -n 120 || true
@@ -91,6 +170,10 @@ if ! docker run --rm --network "$network" --cpus 2 --memory 4g --memory-swap 4g 
             fi
             docker ps --format "{{.Names}} {{.Status}}"
             docker buildx ls || true
+            if test -f /run/two-hop-build-diagnostics/buildx.stderr; then
+                tail -c 16384 /run/two-hop-build-diagnostics/buildx.stderr
+            fi
+            docker logs --tail 80 buildx_buildkit_amnezia-two-hop-runtime-v10 2>&1 || true
             docker info --format "{{.ServerVersion}} {{.Driver}}"
             for container in $(docker ps --filter label=org.amnezia.two-hop.pair --format "{{.ID}}"); do
                 docker exec "$container" wg show all latest-handshakes || true

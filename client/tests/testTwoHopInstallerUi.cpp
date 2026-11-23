@@ -5,6 +5,8 @@
 #include <QUuid>
 #include <QElapsedTimer>
 #include <QJsonArray>
+#include <QFile>
+#include <QJsonDocument>
 #include <memory>
 #include "utils/testCoreController.h"
 #include "ui/utils/pageEnum.h"
@@ -90,6 +92,19 @@ private slots:
         QCOMPARE(controller->phase(), QString("complete"));
         QVERIFY(core.m_serversModel->rowCount() > 0);
         QVERIFY(settings.sync());
+        if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_TRAFFIC") == 1) {
+            // Opt-in disposable fixture only. Never send private profiles to logs.
+            const auto profile = core.m_serversRepository->serverJsonById(controller->pairId());
+            QVERIFY(profile.has_value());
+            QFile output("/run/two-hop-fixture/profile.json");
+            QVERIFY(output.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+            QVERIFY(output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+            const auto bytes = QJsonDocument(*profile).toJson(QJsonDocument::Compact);
+            QCOMPARE(output.write(bytes), qint64(bytes.size()));
+            output.close();
+            QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/traffic-passed"), 240000);
+            QVERIFY(output.remove());
+        }
         if (lifecycle) {
             QVERIFY(recovered);
             const auto pair = controller->pairId();

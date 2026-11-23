@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Native transport from an app-saved profile; not app Connected/Internet evidence."""
+import json
+import subprocess
+import sys
+import time
+
+from runtime_acceptance import CLIENT_HEALTH
+
+
+def call(args, data=None, check=True):
+    result = subprocess.run(["docker", *args], input=data, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, timeout=20)
+    if check and result.returncode:
+        # Commands/output may include private profiles. Report neither.
+        raise RuntimeError("installer_traffic_docker_" + args[0] + "_failed")
+    return result
+
+
+def wait(predicate, category, seconds=90):
+    deadline = time.monotonic() + seconds
+    while not predicate():
+        if time.monotonic() >= deadline:
+            raise RuntimeError(category)
+        time.sleep(0.3)
+
+
+def main():
+    client, exit_host, resolver = sys.argv[1:]
+    seen_client = False
+    def profile_ready():
+        nonlocal seen_client
+        if call(["exec", client, "test", "-f", "/run/two-hop-fixture/profile.json"],
+                check=False).returncode == 0:
+            return True
+        state = call(["inspect", "--format", "{{.State.Running}}", client], check=False)
+        # The shell starts docker run concurrently, so allow its initial creation.
+        if (state.returncode == 0 and state.stdout.strip() == b"false") or (seen_client and state.returncode != 0):
+            raise RuntimeError("installer_client_stopped_before_profile")
+        seen_client = seen_client or state.returncode == 0
+        return False
+    wait(profile_ready, "installer_profile_timeout", 1800)
+    saved = json.loads(call(["exec", client, "cat", "/run/two-hop-fixture/profile.json"]).stdout)
+    container, = saved["containers"]
+    protocol = container["container"]
+    assert protocol in ("amnezia-wireguard", "amnezia-awg2")
+    native = json.loads(container["wireguard" if protocol == "amnezia-wireguard" else "awg"]["last_config"])
+    profile = native["config"]
+    health = container["twoHopHealth"]
+    # Match existing installed-pair fixture: separate device, no shared host
+    # network/socket and no synthetic first-leg ingress.
+    device = call(["run", "--detach", "--network", "bridge", "--cpus", "0.25",
+                   "--memory", "256m", "--memory-swap", "256m", "--cap-drop", "ALL",
+                   "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
+                   "--entrypoint", "sleep", "amnezia-two-hop-server-runtime", "infinity"]).stdout.decode().strip()
+    try:
+        clean = "\n".join(line for line in profile.splitlines()
+                          if not line.startswith(("Address =", "MTU =", "DNS ="))) + "\n"
+        call(["exec", "-i", device, "python3", "-c",
+              "import os,sys;os.makedirs('/run/device',mode=0o700);"
+              "fd=os.open('/run/device/native.conf',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600);"
+              "os.write(fd,sys.stdin.buffer.read());os.close(fd)"], clean.encode())
+        tool = "wg" if protocol == "amnezia-wireguard" else "awg"
+        binary = "wireguard-go" if tool == "wg" else "amneziawg-go"
+        call(["exec", "--detach", device, binary, "-f", "device"])
+        wait(lambda: call(["exec", device, "ip", "link", "show", "device"],
+                          check=False).returncode == 0, "installer_device_start_timeout")
+        call(["exec", device, tool, "setconf", "device", "/run/device/native.conf"])
+        call(["exec", device, "ip", "addr", "add", native["client_ip"], "dev", "device"])
+        call(["exec", device, "ip", "link", "set", "device", "mtu", "1280", "up"])
+        for destination in (resolver, health["address"]):
+            call(["exec", device, "ip", "route", "replace", destination + "/32", "dev", "device"])
+        # Reuse independent public-pin verifier, binding the actual installed pair.
+        verifier = CLIENT_HEALTH.replace("11223344-5566-7788-9900-aabbccddeeff", health["pairId"])
+        verifier = verifier.replace('("172.30.255.1",62001)', repr((health["address"], health["port"])))
+        probe = ["exec", device, "python3", "-c", verifier, "1", health["publicKey"]]
+        wait(lambda: call(probe, check=False).returncode == 0, "installer_signed_device_path_timeout")
+        dns = ["exec", device, "python3", "-I", "-c",
+               "import sys;sys.path.insert(0,'/opt/amnezia/two_hop');"
+               "from health import egress_ready;assert egress_ready(sys.argv[1])", resolver]
+        wait(lambda: call(dns, check=False).returncode == 0, "installer_device_dns_timeout")
+        unit = "amnezia-two-hop-" + health["pairId"] + "-exit.service"
+        name = "amnezia-two-hop-" + health["pairId"] + "-exit"
+        call(["exec", exit_host, "systemctl", "stop", unit])
+        call(["exec", exit_host, "docker", "kill", name])
+        time.sleep(6)
+        assert call(probe, check=False).returncode != 0, "exit_loss_still_ready"
+        assert call(dns, check=False).returncode != 0, "exit_loss_dns_direct_fallback"
+        call(["exec", exit_host, "systemctl", "start", unit])
+        wait(lambda: call(probe, check=False).returncode == 0, "installer_device_path_recovery_timeout")
+        wait(lambda: call(dns, check=False).returncode == 0, "installer_device_dns_recovery_timeout")
+        call(["exec", client, "touch", "/run/two-hop-fixture/traffic-passed"])
+        print("PASS: app-saved native profile, real first leg, pinned exit challenge,"
+              " controlled UDP/TCP DNS, exit-loss rejection and recovery"
+              " (not app Connected/Internet acceptance)", flush=True)
+    finally:
+        call(["rm", "--force", device], check=False)
+
+
+if __name__ == "__main__":
+    main()
