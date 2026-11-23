@@ -451,19 +451,23 @@ std::optional<TwoHopExitMaterialPlan> TwoHopExitMaterialPlan::create(
 bool TwoHopSshWorker::validPublicProtocolSpec(const QJsonObject &spec, const QString &expectedProtocol)
 {
     const auto protocol = spec.value("protocol").toString();
+    const bool openVpn = protocol == "amnezia-openvpn";
     static const QRegularExpression ipv4(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\z"));
     static const QRegularExpression subnet(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}\\z"));
     if (spec.size() != 6 || protocol != expectedProtocol
-        || (protocol != "amnezia-wireguard" && protocol != "amnezia-awg2")
+        || (protocol != "amnezia-wireguard" && protocol != "amnezia-awg2" && !openVpn)
         || !ipv4.match(spec.value("endpoint").toString()).hasMatch()
         || !subnet.match(spec.value("network").toString()).hasMatch()
         || !spec.value("port").isDouble() || spec.value("port").toDouble() != spec.value("port").toInt()
         || spec.value("port").toInt() < 1 || spec.value("port").toInt() > 65535
         || !spec.value("mtu").isDouble() || spec.value("mtu").toDouble() != spec.value("mtu").toInt()
         || spec.value("mtu").toInt() < 576 || spec.value("mtu").toInt() > 1420
-        || !spec.value("awg").isObject()
+        || (!openVpn && !spec.value("awg").isObject())
         || QJsonDocument(spec).toJson(QJsonDocument::Compact).size() > 16384)
         return false;
+    if (openVpn)
+        return spec.value("transport").isString()
+            && (spec.value("transport").toString() == "udp" || spec.value("transport").toString() == "tcp");
     const auto awg = spec.value("awg").toObject();
     if (protocol == "amnezia-wireguard" && !awg.isEmpty())
         return false;
@@ -532,6 +536,7 @@ std::optional<TwoHopEntryMaterialPlan> TwoHopEntryMaterialPlan::resume(
     const auto image = TwoHopImagePlan::resume(operation, imageRequest);
     static const QRegularExpression imageId(QStringLiteral("\\Asha256:[0-9a-f]{64}\\z"));
     if (request.size() != 10 || !image || image->role() != "entry"
+        || request.value("protocolSpec").toObject().value("protocol").toString() == "amnezia-openvpn"
         || !imageId.match(request.value("imageId").toString()).hasMatch()
         || !request.value("protocolSpec").isObject()
         || !TwoHopSshWorker::validPublicProtocolSpec(request.value("protocolSpec").toObject(),

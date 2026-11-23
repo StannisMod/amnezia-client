@@ -211,6 +211,21 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void validatesPublicOpenVpnExitSpecWithoutPrivateOptions()
+    {
+        QJsonObject spec {{"protocol", "amnezia-openvpn"}, {"endpoint", "192.0.2.100"},
+            {"port", 1194}, {"network", "10.200.0.0/24"}, {"mtu", 1280}, {"transport", "tcp"}};
+        QVERIFY(TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-openvpn"));
+        spec.insert("transport", "udp");
+        QVERIFY(TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-openvpn"));
+        spec.insert("transport", "tcp\nplugin bad");
+        QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-openvpn"));
+        spec.insert("transport", "tcp");
+        QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-wireguard"));
+        spec.insert("caPrivateKey", "SYNTHETIC-SECRET");
+        QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-openvpn"));
+    }
+
     void prerequisiteJobThroughReviewedSsh()
     {
         const auto portText = qEnvironmentVariable("AMNEZIA_TWO_HOP_PREREQUISITE_SSH_PORT");
