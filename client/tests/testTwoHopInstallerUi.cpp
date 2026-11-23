@@ -113,6 +113,17 @@ private slots:
                 core.m_appSettingsRepository->setUseAmneziaDns(false);
                 core.m_appSettingsRepository->setPrimaryDns(resolver);
                 core.m_appSettingsRepository->setSecondaryDns(resolver);
+                const auto scope = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_SCOPE", "none");
+                if (scope != "none") {
+                    QVERIFY(scope == "include" || scope == "exclude");
+                    const auto mode = scope == "include"
+                        ? amnezia::AppsRouteMode::VpnOnlyForwardApps : amnezia::AppsRouteMode::VpnAllExceptApps;
+                    const auto path = scope == "include" ? QString("/usr/bin/python3.12")
+                        : QString("/opt/two-hop-fixture/direct-python");
+                    core.m_appSettingsRepository->setVpnApps(mode, {{QString("fixture-probe"), QString(), path}});
+                    core.m_appSettingsRepository->setAppsRouteMode(mode);
+                    core.m_appSettingsRepository->setAppsSplitTunnelingEnabled(true);
+                }
                 if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_SPLIT") == 1) {
                     core.m_appSettingsRepository->setSitesSplitTunnelingEnabled(true);
                     core.m_appSettingsRepository->setDomainRoutingConfig(

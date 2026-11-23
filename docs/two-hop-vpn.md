@@ -782,6 +782,16 @@ also passed. Native DNS is configured on the fixture interface that actually
 reaches the DNS server. This is controlled DNS, not per-app or Internet evidence.
 AWG2 → WG passed the reverse domain scenario as well (527.6 seconds,
 3 passed, 0 failed/skipped).
+With `AMNEZIA_TWO_HOP_INSTALL_SCOPE=exclude` (requires SPLIT/APP),
+WG → AWG2 passed installed per-app TCP/UDP acceptance (518.5 seconds,
+3 passed, 0 failed/skipped; Linux CTest 36/36). Identical selected-port
+requests from the normal executable exit through VPN; a separately copied
+executable excluded by production app settings uses DIRECT. Exit-loss blocking,
+excluded-process DIRECT survival, signed reconnect and removal passed.
+Fixture executables live under `/opt/two-hop-fixture`, not the noexec `/run`;
+private profiles remain in the restricted runtime directory. Preparation errors
+stop the fixture before the UI test. This is controlled Linux evidence,
+not include-mode, other-platform or Internet acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

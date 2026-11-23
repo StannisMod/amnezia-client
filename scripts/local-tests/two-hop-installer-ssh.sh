@@ -13,6 +13,8 @@ core=${AMNEZIA_TWO_HOP_INSTALL_CORE:-0}
 app_device=${AMNEZIA_TWO_HOP_INSTALL_APP:-0}
 split_flow=${AMNEZIA_TWO_HOP_INSTALL_SPLIT:-0}
 domain_flow=${AMNEZIA_TWO_HOP_INSTALL_DOMAIN:-0}
+app_scope=${AMNEZIA_TWO_HOP_INSTALL_SCOPE:-none}
+case "$app_scope" in none) ;; include|exclude) test "$split_flow" == 1 ;; *) exit 2 ;; esac
 case "$domain_flow" in 0) ;; 1) test "$split_flow" == 1 ;; *) exit 2 ;; esac
 case "$split_flow" in 0) ;; 1) test "$app_device" == 1 ;; *) exit 2 ;; esac
 case "$app_device" in
@@ -206,6 +208,7 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     -e AMNEZIA_TWO_HOP_INSTALL_APP="$app_device" \
     -e AMNEZIA_TWO_HOP_INSTALL_SPLIT="$split_flow" \
     -e AMNEZIA_TWO_HOP_INSTALL_DOMAIN="$domain_flow" \
+    -e AMNEZIA_TWO_HOP_INSTALL_SCOPE="$app_scope" \
     --mount "type=volume,source=$volume,target=/work" \
     "$client_image" "${command[@]}"
 if [[ "$app_device" == 1 ]]; then
@@ -216,6 +219,13 @@ if [[ "$app_device" == 1 ]]; then
             count=$((count+1)); test "$count" -lt 150; sleep 0.2
         done
         systemctl start dbus systemd-resolved
+        if test "${AMNEZIA_TWO_HOP_INSTALL_SCOPE:-none}" != none; then
+            install -d -m 700 /opt/two-hop-fixture
+            cp "$(readlink -f "$(command -v python3)")" /opt/two-hop-fixture/direct-python
+            chmod 700 /opt/two-hop-fixture/direct-python
+            /opt/two-hop-fixture/direct-python -c \
+                "import os,socket; assert os.readlink(\"/proc/self/exe\") == \"/opt/two-hop-fixture/direct-python\""
+        fi
         if test "${AMNEZIA_TWO_HOP_INSTALL_SPLIT:-0}" = 1; then
             dns_link=$(ip -4 route get "$AMNEZIA_TWO_HOP_INSTALL_RESOLVER" |
                 awk "{for(i=1;i<=NF;i++) if(\$i==\"dev\") {print \$(i+1); exit}}")
@@ -234,7 +244,7 @@ if [[ "$app_device" == 1 ]]; then
         until test -S /var/run/amneziavpn/daemon.socket; do
             count=$((count+1)); test "$count" -lt 150; sleep 0.2
         done
-    '
+    ' || return 1
     if ! docker exec "$client_name" /work/build/client/tests/test_two_hop_installer_ui installsPairThroughReviewedSsh; then
         docker exec "$client_name" bash -c \
             'journalctl --no-pager -u AmneziaVPN | grep -F "Tunnel health failure:" | tail -20' || true
@@ -250,6 +260,8 @@ run_acceptance() {
     if ! python3 "$repo/client/tests/two-hop/installer_traffic_acceptance.py" \
         "$client_name" "${hosts[1]}" "$resolver"; then
         if [[ "$app_device" == 1 ]]; then
+            docker exec "$client_name" systemctl show AmneziaVPN \
+                --property=LoadState,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,NRestarts,OOMPolicy || true
             docker exec "$client_name" bash -c \
                 'journalctl --no-pager -u AmneziaVPN | grep -F "Tunnel health failure:" | tail -20' || true
         fi

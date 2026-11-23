@@ -159,8 +159,9 @@ def app_acceptance(client, exit_host, health, resolver):
     if split:
         device_address = fixture_address(client)
         exit_address = fixture_address(exit_host)
-    def flow(port, source, transport, target=resolver):
-        result = call(["exec", client, "python3", "-c",
+    reported = set()
+    def flow(port, source, transport, target=resolver, executable="python3"):
+        result = call(["exec", client, executable, "-c",
             "import os,socket,sys;"
             "s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM if sys.argv[4]=='udp' else socket.SOCK_STREAM);"
             "s.settimeout(2);nonce=os.urandom(16).hex().encode();"
@@ -172,6 +173,16 @@ def app_acceptance(client, exit_host, health, resolver):
             " reply+=chunk\n"
             "assert reply==expected",
             target, str(port), source, transport], check=False)
+        if result.returncode and executable != "python3":
+            # Fixed categories only: never print packet bodies or arbitrary errors.
+            error = result.stderr or b""
+            category = ("source_mismatch" if b"AssertionError" in error else
+                        "socket_timeout" if b"TimeoutError" in error else
+                        "execution_or_socket_error")
+            key = (transport, category)
+            if key not in reported:
+                reported.add(key)
+                print("per-app probe: " + transport + " " + category, flush=True)
         return result.returncode == 0
     targets = [(23000, resolver)]
     direct_targets = [(23001, resolver)]
@@ -186,6 +197,9 @@ def app_acceptance(client, exit_host, health, resolver):
             for port, target in direct_targets:
                 wait(lambda: flow(port, device_address, transport, target),
                      "split_" + transport + "_direct_" + ("domain" if target != resolver else "literal") + "_" + stage)
+            if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_SCOPE", "none") != "none":
+                wait(lambda: flow(23000, device_address, transport, resolver, "/opt/two-hop-fixture/direct-python"),
+                     "split_" + transport + "_excluded_executable_" + stage)
     wait(lambda: flag("app-connected"), "installed_app_connected_timeout", 120)
     if split:
         require_flows("baseline")
@@ -204,6 +218,9 @@ def app_acceptance(client, exit_host, health, resolver):
                        for source in (exit_address, device_address)]
             direct = [pool.submit(flow, port, device_address, transport, target)
                       for transport in ("udp", "tcp") for port, target in direct_targets]
+            if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_SCOPE", "none") != "none":
+                direct += [pool.submit(flow, 23000, device_address, transport, resolver,
+                                       "/opt/two-hop-fixture/direct-python") for transport in ("udp", "tcp")]
             if any(result.result() for result in blocked):
                 raise RuntimeError("split_vpn_flow_survived_exit_loss_or_fell_back_direct")
             if not all(result.result() for result in direct):
@@ -213,6 +230,10 @@ def app_acceptance(client, exit_host, health, resolver):
     wait(lambda: flag("app-recovered"), "installed_app_reconnect_timeout", 150)
     if split:
         require_flows("recovery")
+        if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_SCOPE", "none") != "none":
+            print("PASS: production Qt per-app " + os.environ["AMNEZIA_TWO_HOP_INSTALL_SCOPE"]
+                  + " scope preserves normal executable VPN selection and alternate executable DIRECT"
+                  " for TCP/UDP baseline, exit loss and recovery (not Internet evidence)", flush=True)
         if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_DOMAIN") == "1":
             print("PASS: system-resolved domain TCP/UDP selected VPN and default DIRECT,"
                   " exit-loss rejection/DIRECT survival and reconnect"
