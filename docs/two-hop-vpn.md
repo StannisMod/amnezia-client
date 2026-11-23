@@ -14,6 +14,11 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Reverse Qt-prepared AWG2→WG desktop/core/native/lifecycle passed (762.3s;
+  3 passed, zero failed/skipped), including signed ready/lost/recovered checks
+  with zero DIRECT calls. Both mixed Qt-prepared transport paths are verified;
+  live service IPC/Connected and production split-policy remain unverified.
+
 - WG→AWG2 passed the Qt-prepared transport path: installed repository profile →
   production `ConnectionController::prepareConnection` →
   `desktop.ProfileSession`/`SessionConfig.Compile` → routed core signed
@@ -717,6 +722,14 @@ domain `amnezia-two-hop-client-health-v1`, NUL, canonical pair UUID, NUL, challe
 and readiness byte. The exit signing identity must survive protocol changes.
 
 ## Local verification
+
+Linux IFW fallback tooling was built from official IFW 4.11.0
+(`aac2cf9c93b80a0f5959ab6c8a00bc378c54fdec`) and static Qt 6.9.1.
+`scripts/local-tests/build-two-hop-ifw-source.sh` uses the extracted,
+commit-named source directories configured by `AMNEZIA_STATIC_QT_SOURCE` and
+`AMNEZIA_IFW_SOURCE`, builds sequentially in the dedicated
+`amnezia-two-hop-ifw-build` volume, and rejects shared-Qt linkage in
+`installerbase`. Tooling build passed; this alone does not verify the app package.
 
 ```sh
 bash scripts/local-tests/two-hop.sh all
