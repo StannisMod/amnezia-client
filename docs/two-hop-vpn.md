@@ -862,6 +862,14 @@ exit-host ownership, SIGKILL/recreation preserving keys and foreign-container
 rejection. WG job regression passed unchanged; Python 148/148 and Qt 3/3 passed.
 Exit port publication, ownership checks and removal follow the validated
 transport. Qt installer/controller and entry-side staging integration remain open.
+The reviewed-SSH production controller subsequently passed full controlled
+WG → OpenVPN (UDP exit transport) installation and lifecycle acceptance:
+3 passed, 0 failed/skipped, 587.2 seconds. Actual installed service IPC, signed
+Connected, domain/include per-app TCP/UDP VPN/DIRECT source identities,
+exit-loss rejection without fallback, explicit reconnect and ordered removal
+passed. This closes that controlled exit-role path only; OpenVPN ingress,
+other combinations/transports, Internet and remaining full-scope requirements
+are not established by this run.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

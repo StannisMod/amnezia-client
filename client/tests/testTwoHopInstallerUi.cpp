@@ -81,8 +81,9 @@ private slots:
         const auto resolver = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_RESOLVER");
         const auto entryProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL", "amnezia-wireguard");
         const auto exitProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL", "amnezia-wireguard");
-        for (const auto &protocol : {entryProtocol, exitProtocol})
-            QVERIFY(protocol == "amnezia-wireguard" || protocol == "amnezia-awg2");
+        QVERIFY(entryProtocol == "amnezia-wireguard" || entryProtocol == "amnezia-awg2");
+        QVERIFY(exitProtocol == "amnezia-wireguard" || exitProtocol == "amnezia-awg2"
+                || exitProtocol == "amnezia-openvpn");
         if (resolver.isEmpty()) {
             QVERIFY(controller->approveNative(entryProtocol, exitProtocol, 51820, 51821, "eth0"));
         } else {
@@ -93,6 +94,9 @@ private slots:
                 {"exitServerId", pair + "-exit"}, {"entryProtocol", entryProtocol},
                 {"exitProtocol", exitProtocol}, {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
             const auto spec = [](const QString &protocol, const QString &endpoint, int port, const QString &network) {
+                if (protocol == "amnezia-openvpn")
+                    return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
+                        {"network", network}, {"mtu", 1280}, {"transport", "udp"}};
                 const QJsonObject awg = protocol == "amnezia-awg2"
                     ? QJsonObject {{"Jc", "4"}, {"Jmin", "40"}, {"Jmax", "70"}} : QJsonObject {};
                 return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},

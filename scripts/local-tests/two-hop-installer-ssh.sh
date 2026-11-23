@@ -29,9 +29,8 @@ case "$traffic" in 0|1) ;; *) exit 2 ;; esac
 client_name="amnezia-installer-client-$(python3 -c 'import uuid;print(uuid.uuid4().hex)')"
 case "$missing_buildx" in 0|1) ;; *) exit 2 ;; esac
 test $# -le 2
-for protocol in "$entry_protocol" "$exit_protocol"; do
-    case "$protocol" in amnezia-wireguard|amnezia-awg2) ;; *) exit 2 ;; esac
-done
+case "$entry_protocol" in amnezia-wireguard|amnezia-awg2) ;; *) exit 2 ;; esac
+case "$exit_protocol" in amnezia-wireguard|amnezia-awg2|amnezia-openvpn) ;; *) exit 2 ;; esac
 bash "$repo/scripts/local-tests/build-two-hop-image.sh" -t "$image" \
     -f "$repo/client/tests/two-hop/Dockerfile.prerequisites" "$repo/client/tests/two-hop"
 hosts=()
