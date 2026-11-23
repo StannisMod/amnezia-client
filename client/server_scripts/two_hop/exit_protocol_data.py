@@ -132,13 +132,27 @@ def publish_record(path, value):
 
 
 def initialize_wireguard(directory, spec, binding, run=command):
+    validate_wireguard(spec)
+    return _initialize_material(directory, spec, binding,
+                                lambda: create_wireguard(spec, run), _validate_wireguard_material)
+
+
+def _validate_wireguard_material(spec, material):
+    require(set(material) == {"serverConfig", "nativeProfile", "serverAddress", "mtu"}
+            and material["mtu"] == spec["mtu"]
+            and all(isinstance(material[field], str)
+                    for field in ("serverConfig", "nativeProfile", "serverAddress")),
+            "invalid_exit_wireguard_material")
+    wireguard(spec["protocol"], material["nativeProfile"], spec["endpoint"], spec["mtu"])
+
+
+def _initialize_material(directory, spec, binding, create, validate_material):
     """Persist private material, returning only its public digest acknowledgement.
 
     The host job must supply a digest binding image/source/bundle/topology and
     operation, and must validate that binding independently. This is not an
     authorization boundary, listener startup, health or profile-issuance API.
     """
-    validate_wireguard(spec)
     require(isinstance(binding, str) and re.fullmatch(r"[0-9a-f]{64}", binding),
             "invalid_exit_material_binding")
     directory = Path(directory)
@@ -173,7 +187,7 @@ def initialize_wireguard(directory, spec, binding, run=command):
         except FileNotFoundError:
             require(not journal["complete"], "completed_exit_material_missing")
             record = {"version": 1, "binding": binding, "spec": spec,
-                      "material": create_wireguard(spec, run)}
+                       "material": create()}
             record["materialDigest"] = hashlib.sha256(canonical(record["material"])).hexdigest()
             publish_record(material_path, record)
         require(set(record) == {"version", "binding", "spec", "material", "materialDigest"}
@@ -183,12 +197,7 @@ def initialize_wireguard(directory, spec, binding, run=command):
         material = record["material"]
         require(record["materialDigest"] == hashlib.sha256(canonical(material)).hexdigest(),
                 "exit_material_payload_changed")
-        require(set(material) == {"serverConfig", "nativeProfile", "serverAddress", "mtu"}
-                and material["mtu"] == spec["mtu"]
-                and all(isinstance(material[field], str)
-                        for field in ("serverConfig", "nativeProfile", "serverAddress")),
-                "invalid_exit_wireguard_material")
-        wireguard(spec["protocol"], material["nativeProfile"], spec["endpoint"], spec["mtu"])
+        validate_material(spec, material)
         digest = hashlib.sha256(canonical(record)).hexdigest()
         if journal["complete"]:
             require(journal["materialDigest"] == digest, "completed_exit_material_changed")
