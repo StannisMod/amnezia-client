@@ -876,6 +876,8 @@ liveness to ping 2 / restart 10 seconds (531.4 seconds, 3 passed,
 could exhaust the unchanged 60-second device startup deadline; the successful
 retry restored signed Connected in about 11 seconds. Admission, authentication,
 client deadlines and no-fallback assertions were not relaxed.
+WG → OpenVPN UDP passed the shorter-timer regression too (526.0 seconds,
+3 passed, 0 failed/skipped), including domain/include routing and removal.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
