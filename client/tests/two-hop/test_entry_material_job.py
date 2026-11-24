@@ -25,7 +25,8 @@ class EntryMaterialJobTest(unittest.TestCase):
             "version": 1, "pairId": "11223344-5566-7788-9900-aabbccddeeff",
             "operationId": "a1223344-5566-7788-9900-aabbccddeeff", "revision": "3",
             "role": "entry", "topologyDigest": "0" * 64, "workerBundle": "c" * 64,
-            "sourceDigest": "a" * 64, "imageId": "sha256:" + "b" * 64, "protocolSpec": spec(),
+            "sourceDigest": "a" * 64, "imageId": "sha256:" + "b" * 64,
+            "protocolSpec": getattr(self, "protocol_spec", None) or spec(),
         }
         image = {field: self.request[field] for field in REQUEST_FIELDS}
         image.update(complete=True, failed=False, imageId=self.request["imageId"])

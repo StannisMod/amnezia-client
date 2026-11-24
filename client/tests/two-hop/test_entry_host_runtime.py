@@ -15,22 +15,30 @@ from test_gateway_runtime import config
 
 @unittest.skipUnless(os.geteuid() == 0, "private root host fixture")
 class EntryHostRuntimeTest(unittest.TestCase):
+    entry_protocol = "amnezia-wireguard"
+    transport = "udp"
+
     def setUp(self):
         self.material = material_fixture.EntryMaterialJobTest()
+        if self.entry_protocol == "amnezia-openvpn":
+            self.material.protocol_spec = {
+                "protocol": self.entry_protocol, "endpoint": "192.0.2.100", "port": 1194,
+                "network": "10.201.0.0/24", "mtu": 1280, "transport": self.transport,
+            }
         self.material.setUp()
         self.addCleanup(self.material.doCleanups)
         self.material.job.run_once(self.material.request)
         self.directory = self.material.directory
         gateway = config("amnezia-wireguard")
-        gateway["entryProtocol"] = "amnezia-wireguard"
+        gateway["entryProtocol"] = self.entry_protocol
         save_private(self.directory / "gateway.json", gateway)
         material = self.material.request
         self.request = {field: material[field] for field in (
             "version", "pairId", "operationId", "revision", "workerBundle", "topologyDigest")}
         self.request.update(step="prepare-entry", gatewayDigest=hashlib.sha256(canonical(gateway)).hexdigest(),
             runtime={"gatewayImage": material["imageId"], "entryImage": material["imageId"],
-                     "entryProtocol": "amnezia-wireguard", "entryPort": material["protocolSpec"]["port"],
-                     "entryTransport": "udp"})
+                     "entryProtocol": self.entry_protocol, "entryPort": material["protocolSpec"]["port"],
+                     "entryTransport": self.transport})
         self.owner = MaterialEntryRuntime(self.request, self.directory, self.material.docker, clock=lambda: 100)
 
     def test_constructor_has_no_publication_and_no_prestaged_volume(self):
@@ -66,6 +74,8 @@ class EntryHostRuntimeTest(unittest.TestCase):
         command = commands[0]
         self.assertIn("--read-only", command)
         self.assertIn("AMNEZIA_TWO_HOP_GATEWAY_INSTANCE", " ".join(command))
+        self.assertEqual(command[command.index("--publish") + 1],
+                         f"{self.owner.port}:{self.owner.port}/{self.transport}")
         self.assertEqual(len(self.owner.gateway_mounts), 2)
         self.assertEqual(self.owner.gateway_mounts["/etc/amnezia-gateway.json"],
                          (str(self.directory / "gateway.json"), False))
@@ -89,7 +99,8 @@ class EntryHostRuntimeTest(unittest.TestCase):
                 "Memory": 512 * 1024**2, "MemorySwap": 512 * 1024**2, "NanoCpus": 2000000000,
                 "PidsLimit": 128, "NetworkMode": "bridge",
                 "Sysctls": {"net.ipv4.ip_forward": "1", "net.ipv4.conf.all.rp_filter": "0"},
-                "PortBindings": {str(self.owner.port) + "/udp": [{"HostIp": "", "HostPort": str(self.owner.port)}]},
+                 "PortBindings": {str(self.owner.port) + "/" + self.transport:
+                                  [{"HostIp": "", "HostPort": str(self.owner.port)}]},
                 "Devices": [{"PathOnHost": "/dev/net/tun", "PathInContainer": "/dev/net/tun",
                              "CgroupPermissions": "rwm"}],
                 "Tmpfs": {"/run": "rw,nosuid,nodev,noexec,size=16m,mode=755",
@@ -158,6 +169,21 @@ class EntryHostRuntimeTest(unittest.TestCase):
                         {"binding": "f" * 64}, {"ready": True}):
             publish_record(self.owner.listener_work / "status.json", {**status, **changes})
             self.assertFalse(self.owner.listener_running(container))
+
+
+class OpenVpnUdpEntryHostRuntimeTest(EntryHostRuntimeTest):
+    entry_protocol = "amnezia-openvpn"
+
+    def test_transport_mismatch_refused_before_runtime_effects(self):
+        request = copy.deepcopy(self.request)
+        request["runtime"]["entryTransport"] = "tcp" if self.transport == "udp" else "udp"
+        for constructor in (MaterialEntryRuntime, MaterialEntryRuntime.for_removal):
+            with self.assertRaises(ValueError):
+                constructor(request, self.directory, self.material.docker)
+
+
+class OpenVpnTcpEntryHostRuntimeTest(OpenVpnUdpEntryHostRuntimeTest):
+    transport = "tcp"
 
 
 if __name__ == "__main__":

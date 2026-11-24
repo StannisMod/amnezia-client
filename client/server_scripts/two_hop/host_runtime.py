@@ -261,7 +261,7 @@ class MaterialEntryRuntime(EntryRuntime):
     def __init__(self, request, directory, docker=None, clock=time.monotonic):
         from entry_material_job import EntryMaterialJob, validate
         from exit_protocol_data import canonical, private_record, validate_wireguard
-        from gateway_runtime import Spec, private_bytes
+        from gateway_runtime import ENTRY_INTERFACES, Spec, private_bytes
         from import_staged import check_directory
         settings = request["runtime"]
         super().__init__(request["pairId"], directory, settings["gatewayImage"], settings["entryImage"],
@@ -280,16 +280,23 @@ class MaterialEntryRuntime(EntryRuntime):
         material_directory = self.directory / "entry-material"
         check_directory(material_directory, os.geteuid())
         material = private_record(material_directory / "material.json")
-        protocol, _, network, _ = validate_wireguard(material_request["protocolSpec"])
+        public_spec = material_request["protocolSpec"]
+        if public_spec["protocol"] == "amnezia-openvpn":
+            from openvpn_material import validate as validate_openvpn
+            network = validate_openvpn(public_spec)
+            protocol, transport = public_spec["protocol"], public_spec["transport"]
+        else:
+            protocol, _, network, _ = validate_wireguard(public_spec)
+            transport = "udp"
         require(material.get("binding") == binding and material.get("spec") == material_request["protocolSpec"]
                 and hashlib.sha256(canonical(material)).hexdigest() == journal["materialDigest"]
-                and protocol == self.protocol and material_request["protocolSpec"]["port"] == self.port,
+                and protocol == self.protocol and public_spec["port"] == self.port
+                and transport == self.transport,
                 "entry_runtime_material_changed")
         gateway = Spec(private_json(self.directory / "gateway.json"))
         # Health and inter-server endpoint must not overlap the device network.
         import ipaddress
-        require(gateway.pair_id == self.pair_id and gateway.entry == (
-            "wg0" if self.protocol == "amnezia-wireguard" else "awg0")
+        require(gateway.pair_id == self.pair_id and gateway.entry == ENTRY_INTERFACES[self.protocol]
                 and ipaddress.ip_address(gateway.health_address) not in network
                 and ipaddress.ip_address(private_json(self.directory / "gateway.json")["endpoint"]) not in network,
                 "entry_runtime_network_conflict")
@@ -347,6 +354,7 @@ class MaterialEntryRuntime(EntryRuntime):
                 and material_request["imageId"] == owner.entry_image == owner.gateway_image
                 and material_request["protocolSpec"]["protocol"] == owner.protocol
                 and material_request["protocolSpec"]["port"] == owner.port
+                and material_request["protocolSpec"].get("transport", "udp") == owner.transport
                 and isinstance(material_digest, str) and re.fullmatch(r"[0-9a-f]{64}", material_digest),
                 "entry_removal_public_binding_changed")
         owner._configure_public(request, binding, material_digest, removal_only=True)
@@ -397,7 +405,7 @@ class MaterialEntryRuntime(EntryRuntime):
         require(host.get("Sysctls") == {"net.ipv4.ip_forward": "1", "net.ipv4.conf.all.rp_filter": "0"}
                 if is_gateway else not host.get("Sysctls"), "entry_gateway_sysctls_changed")
         require(host.get("PortBindings") == {
-            str(self.port) + "/udp": [{"HostIp": "", "HostPort": str(self.port)}]}
+            str(self.port) + "/" + self.transport: [{"HostIp": "", "HostPort": str(self.port)}]}
                 if is_gateway else not host.get("PortBindings"), "entry_gateway_publication_changed")
         devices = host.get("Devices") or []
         require(len(devices) == 1 and devices[0].get("PathOnHost") == "/dev/net/tun"
@@ -452,7 +460,7 @@ class MaterialEntryRuntime(EntryRuntime):
             "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",
             "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
             "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777",
-            "--publish", f"{self.port}:{self.port}/udp", "--entrypoint", "python3",
+            "--publish", f"{self.port}:{self.port}/{self.transport}", "--entrypoint", "python3",
         ]
         for target, (source, writable) in self.gateway_mounts.items():
             arguments += ["--mount", f"type=bind,source={source},target={target}" + ("" if writable else ",readonly")]

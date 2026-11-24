@@ -352,7 +352,10 @@ def scenario(protocol):
                 conf = directory / "client-first-leg.conf"
                 if entry_protocol == "amnezia-openvpn":
                     conf.write_text(entry_record["material"]["nativeProfile"]
-                                    + "\ndev deviceovpn\ndev-type tun\ntun-mtu 1380\nverb 0\n")
+                                    + "\ndev deviceovpn\ndev-type tun\ntun-mtu 1380\nverb 0\n"
+                                    # Native client owns/reinstalls this fixture
+                                    # route after soft reconnect recreates tun.
+                                    "route 0.0.0.0 0.0.0.0 10.201.0.1\n")
                     conf.chmod(0o600)
                     daemon = spawn("client", ["openvpn", "--config", str(conf)])
                     wait_for(lambda: daemon.poll() is None and b"10.201.0.2/24" in ns(
@@ -370,7 +373,8 @@ def scenario(protocol):
                     ns("client", "wg", "setconf", "devicewg", str(conf))
                     ns("client", "ip", "addr", "add", "10.201.0.2/24", "dev", "devicewg")
                     ns("client", "ip", "link", "set", "devicewg", "mtu", "1380", "up")
-            ns("client", "ip", "route", "add", "default", "via", "10.201.0.1")
+            if entry_protocol != "amnezia-openvpn":
+                ns("client", "ip", "route", "add", "default", "via", "10.201.0.1")
             native, transport_port = setup_peer(protocol, directory, ns, spawn)
             spawn("internet" if real_exit else "exit", ["python3", "-c",
                 SERVER.replace("(udp,tcp,echo,private_echo)", "(udp,tcp,echo)") if real_exit else SERVER])
@@ -432,6 +436,11 @@ def scenario(protocol):
                     return private_json(state / "status.json")
                 except FileNotFoundError:
                     return {}
+            def wait_device_ready():
+                if real_entry and entry_protocol == "amnezia-openvpn":
+                    wait_for(lambda: ns("client", "python3", "-c", CLIENT_HEALTH,
+                                        "1", public_identity["publicKey"], check=False).returncode == 0,
+                             "OpenVPN device did not recover fresh signed exit health")
             try:
                 wait_for(lambda: status().get("hopHealthy") is True, "real hop health never became ready")
             except AssertionError:
@@ -503,6 +512,7 @@ def scenario(protocol):
                     for role in ("entry", "client"):
                         print(role, "TCP:", ns(role, "ss", "-tn").stdout.decode(), flush=True)
                         print(role, "addresses:", ns(role, "ip", "-4", "addr").stdout.decode(), flush=True)
+                        print(role, "routes:", ns(role, "ip", "-4", "route").stdout.decode(), flush=True)
                     raise
             if real_exit:
                 ns("exit", "nft", "insert", "rule", "inet", "amnezia_two_hop_exit", "forward", "counter")
@@ -552,7 +562,8 @@ add rule ip amnezia_runtime_dns egress ip daddr 198.18.0.2 tcp dport 53 drop
             assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
             ns("exit", "nft", "delete", "table", "ip", "amnezia_runtime_dns")
             wait_for(lambda: status().get("admitted") is True,
-                     "exit readiness recovery did not restore admission")
+                      "exit readiness recovery did not restore admission")
+            wait_device_ready()
             # Keep hop0 alive but cut its encrypted transport: admission must
             # follow end-to-end health rather than interface existence.
             ns("entry", "nft", "-f", "-", data=b"""
@@ -565,12 +576,14 @@ add rule ip amnezia_runtime_fixture egress oifname "eth0" tcp dport TRANSPORT_PO
             assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
             ns("entry", "nft", "delete", "table", "ip", "amnezia_runtime_fixture")
             wait_for(lambda: status().get("admitted") is True, "transport recovery never reopened admission")
+            wait_device_ready()
             ns("client", "python3", "-c", PROBE)
             generation = status()["adapterGeneration"]
             ns("entry", "ip", "link", "del", "hop0")
             wait_for(lambda: status().get("admitted") is True
                      and status().get("adapterGeneration", 0) > generation,
-                     "adapter restart did not restore readiness")
+                      "adapter restart did not restore readiness")
+            wait_device_ready()
             ns("client", "python3", "-c", PROBE)
             # SIGKILL cannot run finally or rewrite status.json. Its independent
             # kernel readiness lease must still close forwarding.
@@ -583,7 +596,8 @@ add rule ip amnezia_runtime_fixture egress oifname "eth0" tcp dport TRANSPORT_PO
                 "--config", str(source), "--state-dir", str(state)], environment)
             wait_for(lambda: status().get("admitted") is True
                      and status().get("instanceId") != previous_instance,
-                     "supervisor restart did not reconcile its owned leftover interface")
+                      "supervisor restart did not reconcile its owned leftover interface")
+            wait_device_ready()
             ns("client", "python3", "-c", PROBE)
             gateway.terminate()
             gateway.wait(timeout=15)

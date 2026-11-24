@@ -903,6 +903,16 @@ lease expiry and supervisor restart in isolated namespaces. Python 151/151 and
 focused Qt 3/3 passed. TCP ingress established an outer connection but failed
 the bounded fresh signed-health readiness check: TCP ingress remains unverified.
 These are runtime tests, not host activation/export or installed-app acceptance.
+Further real runtime runs passed OpenVPN UDP ingress → AWG2/OpenVPN exits
+and the WG ingress regression. TCP ingress failure was traced to fixture-owned
+default-route loss when OpenVPN soft reconnect recreated its tun interface.
+The native fixture client now owns/reinstalls that route; bounded fresh signed
+device health is required after admission recovery. OpenVPN TCP ingress → WG
+then passed the full runtime failure/recovery suite without deadline changes.
+Material-backed host runtime now validates OpenVPN network/interface/transport
+bindings and publishes/inspects/removes the selected UDP or TCP port, rather
+than hardcoded UDP. Python 165/165 and focused Qt 3/3 passed; host tests use
+mocked Docker. Real host activation/export and installed-app ingress remain open.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
