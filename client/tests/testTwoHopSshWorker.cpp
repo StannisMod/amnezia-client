@@ -393,6 +393,23 @@ private slots:
         QVERIFY(!awg.isEmpty());
         QCOMPARE(awg.value("defaultContainer").toString(), QString("amnezia-awg2"));
         QCOMPARE(awg.value("containers").toArray().first().toObject().value("container").toString(), QString("amnezia-awg2"));
+        topology.entryProtocol = DockerContainer::OpenVpn;
+        snapshot.insert("protocol", "amnezia-openvpn");
+        snapshot.insert("nativeProfile", "client\nproto tcp4-client\nremote 192.0.2.2 1194\n"
+                        "remote-cert-tls server\n<key>\nSYNTHETIC-CLIENT-PRIVATE-KEY\n</key>\n");
+        const auto openvpn = compose();
+        QVERIFY(!openvpn.isEmpty());
+        QCOMPARE(openvpn.value("defaultContainer").toString(), QString("amnezia-openvpn"));
+        const auto openvpnContainer = openvpn.value("containers").toArray().first().toObject();
+        QCOMPARE(openvpnContainer.value("twoHopHealth").toObject(), health.toJson());
+        const auto last = QJsonDocument::fromJson(
+            openvpnContainer.value("openvpn").toObject().value("last_config").toString().toUtf8()).object();
+        QCOMPARE(last.value("config"), snapshot.value("nativeProfile"));
+        snapshot.insert("nativeProfile", "client\n");
+        QVERIFY(compose().isEmpty());
+        snapshot.insert("nativeProfile", native);
+        snapshot.insert("protocol", "amnezia-wireguard");
+        QVERIFY(compose().isEmpty());
         health.pairId = "other";
         QVERIFY(compose().isEmpty());
     }

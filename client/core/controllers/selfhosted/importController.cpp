@@ -584,14 +584,23 @@ QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, co
         || !digest.match(value.value("requestDigest").toString()).hasMatch()
         || !value.value("nativeProfile").isString())
         return {};
-    if (topology.entryProtocol != DockerContainer::WireGuard && topology.entryProtocol != DockerContainer::Awg
-        && topology.entryProtocol != DockerContainer::Awg2)
-        return {}; // Other native adapters must be implemented, not silently substituted.
-    auto type = ConfigTypes::Invalid;
-    auto config = extractWireGuardConfig(value.value("nativeProfile").toString(), type);
-    const auto expectedType = topology.entryProtocol == DockerContainer::WireGuard ? ConfigTypes::WireGuard : ConfigTypes::Awg;
+    QJsonObject config;
+    if (topology.entryProtocol == DockerContainer::OpenVpn) {
+        config = extractOpenVpnConfig(value.value("nativeProfile").toString());
+        if (config.value(configKey::hostName).toString().isEmpty())
+            return {};
+    } else {
+        if (topology.entryProtocol != DockerContainer::WireGuard && topology.entryProtocol != DockerContainer::Awg
+            && topology.entryProtocol != DockerContainer::Awg2)
+            return {}; // Never silently substitute a different native adapter.
+        auto type = ConfigTypes::Invalid;
+        config = extractWireGuardConfig(value.value("nativeProfile").toString(), type);
+        const auto expectedType = topology.entryProtocol == DockerContainer::WireGuard ? ConfigTypes::WireGuard : ConfigTypes::Awg;
+        if (type != expectedType)
+            return {};
+    }
     auto containers = config.value(configKey::containers).toArray();
-    if (config.isEmpty() || type != expectedType || containers.size() != 1)
+    if (config.isEmpty() || containers.size() != 1)
         return {};
     auto container = containers.first().toObject();
     container.insert(configKey::container, protocol);

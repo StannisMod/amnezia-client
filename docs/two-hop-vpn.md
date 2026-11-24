@@ -920,6 +920,14 @@ unhealthy-path export, exact activation/plan binding, private permissions, stabl
 replay, no CA/server material in the snapshot, and hash-bound cleanup.
 Python 167/167 and focused Qt 3/3 passed; export service runtime remains mocked.
 These results do not establish installed-app ingress or real host export.
+Native OpenVPN device snapshot composition now reuses the existing OpenVPN
+import representation and attaches the pinned pair health metadata to its
+container. Snapshot protocol/pair/digest checks remain mandatory; missing remote
+and mismatched protocol are rejected. Linux app/service build, CTest 36/36 and
+IFW packaging passed (package SHA256
+`ea2e444eee1bc29465c3733668e092b70bccbb58c34b72fb21986ea225afd105`).
+This verifies composition only; the installer entry guard remains closed until
+OpenVPN device signed-probe and connection lifecycle integration is complete.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
