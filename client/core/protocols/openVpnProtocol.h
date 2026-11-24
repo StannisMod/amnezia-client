@@ -59,6 +59,7 @@ private:
     void updateVpnGateway(const QString &line);
 
     QSharedPointer<IpcProcessInterfaceReplica> m_openVpnProcess;
+    bool m_routingRequested = false;
 };
 
 #endif // OPENVPNPROTOCOL_H

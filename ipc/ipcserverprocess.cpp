@@ -7,6 +7,8 @@
 #include <QSocketNotifier>
 #include <QTimer>
 #include <QRegularExpression>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include "../client/core/models/selfhosted/twoHopConnectionCheck.h"
 
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
@@ -39,6 +41,7 @@ IpcServerProcess::IpcServerProcess(QObject *parent) :
 
 IpcServerProcess::~IpcServerProcess()
 {
+    stopOpenVpnRouting();
     qDebug() << "IpcServerProcess::~IpcServerProcess";
 }
 
@@ -49,6 +52,17 @@ void IpcServerProcess::start()
     }
 
     Utils::killProcessByName(m_process->program());
+    m_nativeOuterProtected = false;
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (!m_routingProfile.isEmpty() && m_program == amnezia::PermittedProcess::OpenVPN) {
+        // Inject only service-owned options, after argument sanitization. Never
+        // accept a caller-selected mark/PID or native route/DNS side effects.
+        auto arguments = amnezia::sanitizeArguments(m_program, m_process->arguments());
+        arguments << "--mark" << "1073741824" << "--route-noexec" << "--route-nopull";
+        m_process->setArguments(arguments);
+        m_nativeOuterProtected = true;
+    }
+#endif
     m_process->start();
     qDebug() << "IpcServerProcess started, " << m_process->program() << m_process->arguments();
 
@@ -56,16 +70,68 @@ void IpcServerProcess::start()
 }
 
 void IpcServerProcess::terminate() {
+    stopOpenVpnRouting();
     m_process->terminate();
 }
 
 void IpcServerProcess::kill() {
+    stopOpenVpnRouting();
     m_process->kill();
 }
 
 void IpcServerProcess::close()
 {
+    stopOpenVpnRouting();
     m_process->close();
+}
+
+void IpcServerProcess::setNativeRoutingHandlers(
+    std::function<bool(QProcess *, const QJsonObject &)> start,
+    std::function<bool(QProcess *)> stop)
+{
+    m_startRouting = std::move(start);
+    m_stopRouting = std::move(stop);
+}
+
+bool IpcServerProcess::ownsNativeRoutingProcess(QProcess *process) const
+{
+    return process == m_process.data() && !m_routingProfile.isEmpty() && m_nativeOuterProtected;
+}
+
+bool IpcServerProcess::configureOpenVpnRouting(const QByteArray &bytes)
+{
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (m_program != amnezia::PermittedProcess::OpenVPN || m_process->state() != QProcess::NotRunning
+        || bytes.isEmpty() || bytes.size() > 4 * 1024 * 1024 || !m_startRouting || !m_stopRouting)
+        return false;
+    const auto document = QJsonDocument::fromJson(bytes);
+    if (!document.isObject()) return false;
+    const auto profile = document.object();
+    const QStringList allowed = {"protocol", "dns1", "sing_box_routing", "sing_box_dns_path",
+                                 "sing_box_dns", "appSplitTunnelType", "splitTunnelApps"};
+    for (auto it = profile.begin(); it != profile.end(); ++it)
+        if (!allowed.contains(it.key())) return false;
+    if (profile.value("protocol").toString() != "openvpn"
+        || !profile.value("sing_box_routing").isObject()) return false;
+    m_routingProfile = profile;
+    return true;
+#else
+    Q_UNUSED(bytes);
+    return false;
+#endif
+}
+
+bool IpcServerProcess::startOpenVpnRouting()
+{
+    return m_program == amnezia::PermittedProcess::OpenVPN && m_nativeOuterProtected
+        && !m_routingProfile.isEmpty() && m_process->state() == QProcess::Running
+        && m_startRouting && m_startRouting(m_process.data(), m_routingProfile);
+}
+
+bool IpcServerProcess::stopOpenVpnRouting()
+{
+    if (m_routingProfile.isEmpty()) return true;
+    return m_stopRouting && m_stopRouting(m_process.data());
 }
 
 void IpcServerProcess::setArguments(const QStringList &arguments)

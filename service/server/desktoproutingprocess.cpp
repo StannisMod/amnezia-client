@@ -51,6 +51,39 @@ QJsonObject DesktopRoutingProcess::status() const { return m_status; }
 bool DesktopRoutingProcess::start(const QJsonObject &profile, bool strictKillSwitch)
 {
     Q_UNUSED(strictKillSwitch); // persistent strict state is owned by KillSwitch
+    return startOwned(profile, nullptr);
+}
+
+bool DesktopRoutingProcess::hasNativeOwner(QProcess *owner) const
+{
+    return owner && m_nativeOwner == owner;
+}
+
+bool DesktopRoutingProcess::stopNative(QProcess *owner)
+{
+    if (!hasNativeOwner(owner)) return true;
+    stop(false);
+    return !isActive() && !hasNativeOwner(owner);
+}
+
+bool DesktopRoutingProcess::startNative(const QJsonObject &profile, QProcess *owner)
+{
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (!owner || owner->state() != QProcess::Running || owner->processId() <= 0
+        || profile.value("protocol").toString() != "openvpn")
+        return false;
+    // Never replace another transport owner's capture from an IPC request.
+    if (isActive() && !hasNativeOwner(owner)) return false;
+    return startOwned(profile, owner);
+#else
+    Q_UNUSED(profile);
+    Q_UNUSED(owner);
+    return false;
+#endif
+}
+
+bool DesktopRoutingProcess::startOwned(const QJsonObject &profile, QProcess *nativeOwner)
+{
     stop(false);
     if (isActive()) return false;
     m_status = {{"connected", false}, {"deviceIpv4Address", "172.19.0.1"},
@@ -59,7 +92,10 @@ bool DesktopRoutingProcess::start(const QJsonObject &profile, bool strictKillSwi
     m_buffer.clear();
     if (!KillSwitch::instance()->beginRoutedSession(executablePath())) return false;
     m_owned = true; // includes service firewall exceptions before spawn
-    m_process.start(executablePath(), {});
+    m_nativeOwner = nativeOwner;
+    QStringList arguments;
+    if (nativeOwner) arguments << "--native-owner-pid" << QString::number(nativeOwner->processId());
+    m_process.start(executablePath(), arguments);
     if (!m_process.waitForStarted(5000)) { stop(false); return false; }
     const auto bytes = QJsonDocument(profile).toJson(QJsonDocument::Compact) + '\n';
     if (m_process.write(bytes) != bytes.size()) { stop(false); return false; }
@@ -96,6 +132,7 @@ void DesktopRoutingProcess::stop(bool notify)
                 && recovery.exitStatus() == QProcess::NormalExit && recovery.exitCode() == 0) m_owned = false;
     }
     m_status.insert("connected", false);
+    m_nativeOwner.clear();
     m_stopping = false;
     if (notify) emit disconnected();
 }

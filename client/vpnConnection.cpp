@@ -356,9 +356,14 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
 #if defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
     // These desktop app modes require the flow engine. Never silently start a
     // legacy backend that cannot enforce the saved application scope.
-    const bool routedSession = (m_appSettingsRepository->isSingBoxRoutingEnabled()
+    bool nativeTwoHopRouting = false;
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    nativeTwoHopRouting = !vpnConfiguration.value(TwoHopHealthEndpoint::metadataKey).isUndefined()
+        && ProtocolUtils::protoFromString(vpnConfiguration.value(configKey::vpnProto).toString()) == Proto::OpenVpn;
+#endif
+    const bool routedSession = nativeTwoHopRouting || ((m_appSettingsRepository->isSingBoxRoutingEnabled()
         || !vpnConfiguration.value(TwoHopHealthEndpoint::metadataKey).isUndefined())
-        && ProtocolUtils::supportsDomainRouting(ProtocolUtils::protoFromString(vpnConfiguration.value(configKey::vpnProto).toString()));
+        && ProtocolUtils::supportsDomainRouting(ProtocolUtils::protoFromString(vpnConfiguration.value(configKey::vpnProto).toString())));
     if (m_appSettingsRepository->isAppsSplitTunnelingEnabled() && !routedSession
         && !m_appSettingsRepository->vpnApps(m_appSettingsRepository->appsRouteMode()).isEmpty()
         && (m_appSettingsRepository->appsRouteMode() == AppsRouteMode::VpnOnlyForwardApps
@@ -575,8 +580,12 @@ void VpnConnection::appendSplitTunnelingConfig()
 #if defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
     requireRoutedHealth = m_twoHopRequired;
 #endif
-    if ((m_appSettingsRepository->isSingBoxRoutingEnabled() || requireRoutedHealth)
-            && ProtocolUtils::supportsDomainRouting(ProtocolUtils::protoFromString(protocolName))) {
+    bool nativeTwoHopRouting = false;
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    nativeTwoHopRouting = m_twoHopRequired && ProtocolUtils::protoFromString(protocolName) == Proto::OpenVpn;
+#endif
+    if (nativeTwoHopRouting || ((m_appSettingsRepository->isSingBoxRoutingEnabled() || requireRoutedHealth)
+            && ProtocolUtils::supportsDomainRouting(ProtocolUtils::protoFromString(protocolName)))) {
         m_vpnConfiguration.insert("sing_box_routing", m_appSettingsRepository->isSitesSplitTunnelingEnabled()
             ? m_appSettingsRepository->domainRoutingConfig()
             : QJsonObject{{"version", 1}, {"default", "vpn"}, {"rules", QJsonArray()}});

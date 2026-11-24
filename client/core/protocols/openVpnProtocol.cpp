@@ -5,6 +5,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QNetworkInterface>
+#include <QJsonDocument>
 
 #include "core/utils/networkUtilities.h"
 #include "ipc.h"
@@ -41,6 +42,12 @@ QString OpenVpnProtocol::defaultConfigPath()
 
 void OpenVpnProtocol::cleanupResources()
 {
+    if (m_openVpnProcess && m_configData.contains("sing_box_routing")) {
+        auto stopped = m_openVpnProcess->stopOpenVpnRouting();
+        if (!stopped.waitForFinished(15000) || !stopped.returnValue())
+            qWarning() << "OpenVPN routing cleanup did not acknowledge completion";
+        m_routingRequested = false;
+    }
     if (m_openVpnProcess || openVpnProcessIsRunning()) {
         if (!sendTermSignal()) {
             killOpenVpnProcess();
@@ -138,8 +145,23 @@ void OpenVpnProtocol::readOpenVpnConfiguration(const QJsonObject &configuration)
         m_configData = configuration;
         QJsonObject jConfig = configuration.value(ProtocolUtils::key_proto_config_data(Proto::OpenVpn)).toObject();
 
-        m_configFile.open();
-        m_configFile.write(jConfig.value(configKey::config).toString().toUtf8());
+        QString nativeConfig = jConfig.value(configKey::config).toString();
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+        if (configuration.contains("sing_box_routing")) {
+            // Only our generated resolver hooks are removed. The routing
+            // helper owns resolved for this session; OpenVPN must not race it.
+            const auto hook = qApp->applicationDirPath() + "/update-resolv-conf.sh";
+            QStringList lines = nativeConfig.split('\n');
+            lines.removeAll("up " + hook);
+            lines.removeAll("down " + hook);
+            nativeConfig = lines.join('\n');
+        }
+#endif
+        if (!m_configFile.open()
+            || m_configFile.write(nativeConfig.toUtf8()) != nativeConfig.toUtf8().size()) {
+            m_configFile.close();
+            return;
+        }
         m_configFile.close();
         m_configFileName = m_configFile.fileName();
         qDebug().noquote() << QString("Set config data") << m_configFileName;
@@ -285,6 +307,34 @@ ErrorCode OpenVpnProtocol::start()
             "--management-client" /*, "--log", vpnLogFileNamePath */
     });
     m_openVpnProcess->setArguments(arguments);
+    if (m_configData.contains("sing_box_routing")) {
+        QJsonObject policy;
+        for (const auto &key : {"dns1", "sing_box_routing", "sing_box_dns_path", "sing_box_dns",
+                               "appSplitTunnelType", "splitTunnelApps"})
+            if (m_configData.contains(key)) policy.insert(key, m_configData.value(key));
+        policy.insert("protocol", "openvpn");
+        auto admitted = m_openVpnProcess->configureOpenVpnRouting(
+            QJsonDocument(policy).toJson(QJsonDocument::Compact));
+        if (!admitted.waitForFinished(3000) || !admitted.returnValue()) {
+            m_managementServer.stop();
+            setLastError(ErrorCode::AmneziaServiceConnectionFailed);
+            return lastError();
+        }
+        connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::openVpnRoutingReady, this, [this] {
+            if (!m_routingRequested || (m_connectionState != Vpn::ConnectionState::Connecting
+                                       && m_connectionState != Vpn::ConnectionState::Reconnecting))
+                return;
+            stopTimeoutTimer();
+            setConnectionState(Vpn::ConnectionState::Connected);
+        });
+        connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::openVpnRoutingFailed, this, [this] {
+            if (!m_routingRequested) return;
+            m_routingRequested = false;
+            setLastError(ErrorCode::InternalError);
+            emit protocolError(ErrorCode::InternalError);
+            stop();
+        });
+    }
 
     qDebug() << arguments.join(" ");
     connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::errorOccurred,
@@ -335,6 +385,18 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
         } else if (line.startsWith(">STATE")) {
             if (line.contains("CONNECTED,SUCCESS")) {
                 sendByteCount();
+                if (m_configData.contains("sing_box_routing")) {
+                    if (!m_routingRequested) {
+                        m_routingRequested = true;
+                        auto started = m_openVpnProcess->startOpenVpnRouting();
+                        if (!started.waitForFinished(5000) || !started.returnValue()) {
+                            m_routingRequested = false;
+                            emit protocolError(ErrorCode::InternalError);
+                            stop();
+                        }
+                    }
+                    continue;
+                }
                 stopTimeoutTimer();
                 setConnectionState(Vpn::ConnectionState::Connected);
                 continue;

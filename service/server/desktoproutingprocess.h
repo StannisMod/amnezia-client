@@ -15,6 +15,10 @@ class DesktopRoutingProcess final : public QObject {
 public:
     static DesktopRoutingProcess *instance();
     bool start(const QJsonObject &profile, bool strictKillSwitch);
+    bool startNative(const QJsonObject &profile, QProcess *owner);
+    bool stopNative(QProcess *owner);
+    bool hasNativeOwner(QProcess *owner) const;
+    QProcess *nativeOwner() const { return m_nativeOwner.data(); }
     void stop(bool notify = true);
     bool isActive() const;
     QJsonObject status() const;
@@ -26,6 +30,7 @@ signals:
     void failed();
 private:
     explicit DesktopRoutingProcess(QObject *parent);
+    bool startOwned(const QJsonObject &profile, QProcess *nativeOwner);
     void readOutput();
     void finishHealth(const QString &id, const QByteArray &response);
     struct PendingHealth {
@@ -39,4 +44,5 @@ private:
     QString m_peerPublicKey;
     bool m_stopping = false;
     bool m_owned = false;
+    QPointer<QProcess> m_nativeOwner;
 };

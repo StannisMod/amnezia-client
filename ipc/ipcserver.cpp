@@ -17,6 +17,9 @@
 #include "router.h"
 #include "killswitch.h"
 #include "xray.h"
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include "desktoproutingprocess.h"
+#endif
 
 #ifdef Q_OS_WIN
     #include "tapcontroller_win.h"
@@ -37,6 +40,27 @@ int IpcServer::createPrivilegedProcess()
     m_localpid++;
 
     ProcessDescriptor pd(this);
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    auto routing = DesktopRoutingProcess::instance();
+    pd.ipcProcess->setNativeRoutingHandlers(
+        [routing](QProcess *owner, const QJsonObject &profile) { return routing->startNative(profile, owner); },
+        [routing](QProcess *owner) { return routing->stopNative(owner); });
+    const QPointer<IpcServerProcess> process = pd.ipcProcess.data();
+    connect(routing, &DesktopRoutingProcess::connected, pd.ipcProcess.data(), [routing, process] {
+        // Binding is tested against the actual service-created QProcess, not
+        // any client-supplied PID or process descriptor.
+        if (process && process->ownsNativeRoutingProcess(routing->nativeOwner()))
+            emit process->openVpnRoutingReady();
+    });
+    connect(routing, &DesktopRoutingProcess::failed, pd.ipcProcess.data(), [routing, process] {
+        if (process && process->ownsNativeRoutingProcess(routing->nativeOwner()))
+            emit process->openVpnRoutingFailed();
+    });
+    connect(routing, &DesktopRoutingProcess::disconnected, pd.ipcProcess.data(), [routing, process] {
+        if (process && process->ownsNativeRoutingProcess(routing->nativeOwner()))
+            emit process->openVpnRoutingFailed();
+    });
+#endif
 
     pd.localServer->setSocketOptions(QLocalServer::WorldAccessOption);
 

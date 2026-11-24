@@ -16,6 +16,30 @@ class OpenVpnTunnelProbeTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void nativeRoutingAdmission()
+    {
+        const QByteArray profile = R"({"protocol":"openvpn","dns1":"10.202.0.1","sing_box_routing":{"version":2,"default":"direct","rules":[]}})";
+        IpcServerProcess process;
+        QVERIFY(!process.configureOpenVpnRouting(profile));
+        process.setProgram(amnezia::PermittedProcess::OpenVPN);
+        QVERIFY(!process.configureOpenVpnRouting(profile)); // no service handlers
+        int starts = 0;
+        process.setNativeRoutingHandlers([&](QProcess *, const QJsonObject &) {
+            ++starts;
+            return true;
+        }, [](QProcess *) { return true; });
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+        QVERIFY(process.configureOpenVpnRouting(profile));
+        QVERIFY(!process.configureOpenVpnRouting(R"({"protocol":"openvpn","native_owner_pid":123,"sing_box_routing":{}})"));
+        QVERIFY(!process.configureOpenVpnRouting(R"({"protocol":"wireguard","sing_box_routing":{}})"));
+        QVERIFY(!process.configureOpenVpnRouting(R"({"protocol":"openvpn","openvpn_config_data":{},"sing_box_routing":{}})"));
+#else
+        QVERIFY(!process.configureOpenVpnRouting(profile));
+#endif
+        QVERIFY(!process.startOpenVpnRouting()); // not a running protected owner
+        QCOMPARE(starts, 0);
+    }
+
     void realOwnedTunnelAndNoDirectFallback()
     {
         const auto config = qEnvironmentVariable("AMNEZIA_OPENVPN_PROBE_TEST_CONFIG");

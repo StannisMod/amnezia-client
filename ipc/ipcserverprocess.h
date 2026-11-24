@@ -4,6 +4,8 @@
 #include "ipc.h"
 #include <QObject>
 #include <QPointer>
+#include <QJsonObject>
+#include <functional>
 
 
 #ifndef Q_OS_IOS
@@ -38,6 +40,13 @@ public:
     bool waitForFinished(int msecs) override;
     void probeOpenVpnHealth(quint64 generation, quint64 requestId, const QString &address,
                             quint16 port, const QByteArray &request) override;
+    bool configureOpenVpnRouting(const QByteArray &profile) override;
+    bool startOpenVpnRouting() override;
+    bool stopOpenVpnRouting() override;
+    void setNativeRoutingHandlers(
+        std::function<bool(QProcess *, const QJsonObject &)> start,
+        std::function<bool(QProcess *)> stop);
+    bool ownsNativeRoutingProcess(QProcess *process) const;
 
 signals:
 
@@ -45,6 +54,10 @@ private:
     amnezia::PermittedProcess m_program = amnezia::PermittedProcess::Invalid;
     QSharedPointer<QProcess> m_process;
     QPointer<QObject> m_healthProbe;
+    QJsonObject m_routingProfile;
+    bool m_nativeOuterProtected = false;
+    std::function<bool(QProcess *, const QJsonObject &)> m_startRouting;
+    std::function<bool(QProcess *)> m_stopRouting;
 };
 
 #else

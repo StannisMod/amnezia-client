@@ -1011,6 +1011,30 @@ it is NOT evidence of installed service/D-Bus DNS lifecycle acceptance.
 Go engine/desktop/mobile/helper tests and Windows helper cross-build passed.
 Qt service IPC launch/binding and client selection are still not integrated,
 so the previously failing installed-app split acceptance remains outstanding.
+The subsequent Qt IPC/client increment stages a policy-only profile on the
+service-owned OpenVPN process, injects a fixed outer capture-exemption mark and
+disables native route execution/pulled routing. Helper readiness gates native
+transport readiness; public two-hop Connected still requires the pinned signed
+probe. Exact generated resolver hooks are removed so helper DNS has one owner.
+The first installed UDP OpenVPN→WG split run with this wiring passed baseline
+CIDR/port TCP+UDP VPN/DIRECT source checks, exit-loss rejection and DIRECT
+survival, but failed `installed_app_reconnect_timeout`. Therefore it is NOT
+full split/lifecycle acceptance. The reconnect log showed native ping-restart
+before successful TLS/TUN initialization; helper-ready was incorrectly ignored
+in client `Reconnecting` state. The guard now admits Connecting/Reconnecting,
+without increasing deadlines; the identical full acceptance rerun is pending.
+The prior build passed Linux CTest37/37/IFW (package SHA256
+`5dbdaf0ee0db4fa0a2cb73cbee0248ea50710e0e601772379450c0dd4899275f`).
+The identical rerun with the reconnect guard fix passed installed UDP
+OpenVPN→WG split/lifecycle: 3 passed, 0 failed/skipped, 728718ms
+(`sh_20d945e820015lJm6DhDYpvoGM`). This establishes controlled installed-app
+CIDR/port selected TCP+UDP exit identity, default-DIRECT underlay identity,
+exit-loss blocking/DIRECT survival, signed explicit reconnect and ordered
+removal for that combination. Linux CTest37/37 and IFW packaging passed;
+package SHA256
+`a74b995d45d4fce1c1a248a2f8f7d2c9fa80111c5d82b1854732d1e47ec16118`.
+Domain/per-app, other OpenVPN ingress combinations/transports, ownership-crash
+recovery, other platforms, cold bootstrap and Internet acceptance remain open.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
