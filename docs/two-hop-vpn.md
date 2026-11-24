@@ -913,6 +913,13 @@ Material-backed host runtime now validates OpenVPN network/interface/transport
 bindings and publishes/inspects/removes the selected UDP or TCP port, rather
 than hardcoded UDP. Python 165/165 and focused Qt 3/3 passed; host tests use
 mocked Docker. Real host activation/export and installed-app ingress remain open.
+OpenVPN TCP ingress → AWG2/OpenVPN managed exit runtime suites and the updated
+UDP ingress → WG regression subsequently passed. Activation-bound private export
+tests with real OpenSSL-generated UDP/TCP material passed: no pre-activation or
+unhealthy-path export, exact activation/plan binding, private permissions, stable
+replay, no CA/server material in the snapshot, and hash-bound cleanup.
+Python 167/167 and focused Qt 3/3 passed; export service runtime remains mocked.
+These results do not establish installed-app ingress or real host export.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

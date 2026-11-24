@@ -10,11 +10,56 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two
 from exit_protocol_data import canonical, private_record, publish_record
 from gateway_runtime import save_private
 from host_service import EntryServiceJob
+from openvpn_material import initialize
 from test_host_job import request
 
 
 @unittest.skipUnless(os.geteuid() == 0, "private root service fixture")
 class EntryServiceTest(unittest.TestCase):
+    def check_openvpn_activation_export(self, transport):
+        self.request["runtime"].update(entryProtocol="amnezia-openvpn", entryTransport=transport)
+        self.job.install(self.request)
+        self.job.tick(self.request)
+        root = self.directory / "device-exports"
+        material_directory = self.directory / "entry-material"
+        material_directory.mkdir(mode=0o700)
+        receipt = initialize(material_directory, {
+            "protocol": "amnezia-openvpn", "endpoint": "192.0.2.100", "port": 1194,
+            "network": "10.201.0.0/24", "mtu": 1280, "transport": transport,
+        }, "a" * 64)
+        material = private_record(material_directory / "material.json")
+        self.runtime.listener_config = {"materialDigest": receipt["materialDigest"]}
+        with self.assertRaisesRegex(ValueError, "not_activated"):
+            self.job.export_device(self.request, 0, root)
+        action = {key: self.request[key] for key in (
+            "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
+        action.update(step="activate", revision="5", planDigest=self.job.validate_request(self.request))
+        self.job.activate(self.request, action)
+        self.job.tick(self.request)
+        exported = self.job.export_device(self.request, 0, root)
+        payload = private_record(Path(exported["path"]))
+        self.assertEqual(payload["protocol"], "amnezia-openvpn")
+        self.assertEqual(payload["nativeProfile"], material["material"]["nativeProfile"])
+        self.assertEqual(payload["requestDigest"], hashlib.sha256(canonical(action)).hexdigest())
+        self.assertEqual(payload["planDigest"], self.job.validate_request(self.request))
+        for name in ("serverConfig", "caPrivateKey"):
+            self.assertNotIn(material["material"][name], canonical(payload).decode())
+        self.assertEqual(Path(exported["path"]).stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("nativeProfile", exported)
+        self.assertEqual(self.job.export_device(self.request, 0, root), exported)
+        self.runtime.healthy = False
+        with self.assertRaisesRegex(ValueError, "not_currently_verified"):
+            self.job.export_device(self.request, 0, root)
+        with self.assertRaises(ValueError):
+            self.job.clean_device_export(self.request, 0, "f" * 64, root)
+        self.assertTrue(self.job.clean_device_export(self.request, 0, exported["sha256"], root)["cleaned"])
+
+    def test_openvpn_udp_activation_bound_private_export(self):
+        self.check_openvpn_activation_export("udp")
+
+    def test_openvpn_tcp_activation_bound_private_export(self):
+        self.check_openvpn_activation_export("tcp")
+
     def test_busy_verification_and_activation_remain_pending_without_effects(self):
         self.job.install(self.request)
         action = {key: self.request[key] for key in (
