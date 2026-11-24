@@ -977,6 +977,23 @@ along with `go test -tags with_gvisor ./engine ./desktop ./mobile`.
 This is engine plumbing only: Linux owned-TUN socket authorization, desktop
 capture/DNS/lifecycle wiring and the failing installed OpenVPN split test remain
 unfinished. It is not native-tunnel routing acceptance.
+The subsequent Linux increment adds `SnapshotOwnedTUN` (PID/start-time,
+same-network-namespace, actual `/dev/net/tun` fdinfo ownership and stable UP
+interface index), protected/bound numeric-destination sockets, explicit TUN
+source addresses and ownership checks on socket allocation and subsequent I/O.
+`StartNativeTunnel` shares desktop capture/DNS/rollback through mobile hooks.
+`bash scripts/local-tests/two-hop-native-tun.sh` passed with real OpenVPN UDP
+and TCP: signed TCP, UDP, selected CIDR/port TCP+UDP TUN source identities,
+same-destination DIRECT underlay source identities, TUN-down blocking including
+an already allocated UDP socket, DIRECT survival, TUN-up recovery and capture
+removal. The fixture's UDP echo explicitly binds its destination IP so replies
+retain the requested source (wildcard UDP echo is not valid capture evidence).
+Existing Qt owned-probe regression also passed 3/3 per transport.
+This remains controlled native-host acceptance, NOT installed-app/two-hop/
+Internet acceptance. No installed OpenVPN split failure is marked resolved.
+Service-owned OpenVPN-to-routing-helper IPC, native transport statistics/owner
+loss notification, GUI routing selection and full DNS/application lifecycle
+integration remain necessary before enabling the application path.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

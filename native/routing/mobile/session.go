@@ -44,7 +44,11 @@ func Start(ctx context.Context, p *Platform, raw []byte) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx = engine.Context(ctx, p.Underlay())
+	if p.hooks.NativeTunnel != nil {
+		ctx = engine.ContextWithNativeTunnel(ctx, p.Underlay(), *p.hooks.NativeTunnel)
+	} else {
+		ctx = engine.Context(ctx, p.Underlay())
+	}
 	ctx = service.ContextWith[adapter.PlatformInterface](ctx, p)
 	instance, err := engine.StartRuntime(ctx, compiled, cachePath)
 	if err != nil {

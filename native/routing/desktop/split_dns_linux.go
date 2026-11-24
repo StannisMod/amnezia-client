@@ -214,7 +214,14 @@ func linuxUnderlay(iface string) (engine.Underlay, error) {
 			return engine.Underlay{}, errors.New("DNS network interface is unavailable")
 		}
 	}
-	control := func(_, _ string, raw syscall.RawConn) error {
+	control := linuxSocketControl(iface)
+	dial := &net.Dialer{Control: control}
+	listen := &net.ListenConfig{Control: control}
+	return engine.Underlay{DialContext: dial.DialContext, ListenPacket: listen.ListenPacket, OnInterface: linuxUnderlay}, nil
+}
+
+func linuxSocketControl(iface string) func(string, string, syscall.RawConn) error {
+	return func(_, _ string, raw syscall.RawConn) error {
 		var inner error
 		err := raw.Control(func(fd uintptr) {
 			inner = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, int(socketMark))
@@ -227,7 +234,4 @@ func linuxUnderlay(iface string) (engine.Underlay, error) {
 		}
 		return inner
 	}
-	dial := &net.Dialer{Control: control}
-	listen := &net.ListenConfig{Control: control}
-	return engine.Underlay{DialContext: dial.DialContext, ListenPacket: listen.ListenPacket, OnInterface: linuxUnderlay}, nil
 }

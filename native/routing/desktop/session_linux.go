@@ -163,6 +163,32 @@ func Recover() error {
 }
 
 func Start(ctx context.Context, raw []byte, manageDNS bool) (*Session, error) {
+	return start(ctx, raw, manageDNS, nil)
+}
+
+// StartNativeTunnel shares capture, DNS and rollback with in-process transports.
+// The launcher must exempt the native child's outer sockets from capture before
+// calling this entry point. The selected tunnel remains owned by that child.
+func StartNativeTunnel(ctx context.Context, raw []byte, manageDNS bool, owner *OwnedTUN) (*Session, error) {
+	var config engine.SessionConfig
+	if err := json.Unmarshal(raw, &config); err != nil {
+		return nil, errors.New("invalid native tunnel session")
+	}
+	transport, err := config.Transport()
+	if err != nil || transport.Type != "native-tunnel" {
+		return nil, errors.New("native tunnel session requires explicit transport")
+	}
+	if _, err := transport.Capabilities(); err != nil {
+		return nil, err
+	}
+	sockets, err := owner.Sockets()
+	if err != nil {
+		return nil, err
+	}
+	return start(ctx, raw, manageDNS, &sockets)
+}
+
+func start(ctx context.Context, raw []byte, manageDNS bool, nativeTunnel *engine.Underlay) (*Session, error) {
 	if err := preflight(); err != nil {
 		return nil, err
 	}
@@ -178,6 +204,7 @@ func Start(ctx context.Context, raw []byte, manageDNS bool) (*Session, error) {
 	}
 	hooks := mobile.Hooks{
 		Underlay:             &underlay,
+		NativeTunnel:         nativeTunnel,
 		InitializeInterfaces: true,
 		Protect:              func(fd int) error { return unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_MARK, int(socketMark)) },
 		Interfaces: func() ([]adapter.NetworkInterface, error) {

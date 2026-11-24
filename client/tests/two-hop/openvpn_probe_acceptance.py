@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 
 SCRIPTS = Path("/src/client/server_scripts/two_hop")
 sys.path.insert(0, str(SCRIPTS))
@@ -22,6 +23,38 @@ def run(*argv):
 
 
 def signer(key):
+    def udp_echo():
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp.bind(("10.202.0.1", 18082))
+        while True:
+            data, peer = udp.recvfrom(1024)
+            udp.sendto(data + (b"|" + peer[0].encode() if data.startswith(b"AMZF") else b""), peer)
+    def direct_udp():
+        udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        udp.bind(("10.202.0.1", 18083))
+        while True:
+            data, peer = udp.recvfrom(1024)
+            udp.sendto(data + b"|" + peer[0].encode(), peer)
+    def tcp_echo(port):
+        tcp = socket.socket()
+        tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        tcp.bind(("0.0.0.0", port))
+        tcp.listen()
+        while True:
+            connection, peer = tcp.accept()
+            with connection:
+                connection.settimeout(2)
+                data = b""
+                while len(data) < 36:
+                    chunk = connection.recv(36 - len(data))
+                    if not chunk:
+                        break
+                    data += chunk
+                connection.sendall(data + b"|" + peer[0].encode())
+    threading.Thread(target=udp_echo, daemon=True).start()
+    threading.Thread(target=direct_udp, daemon=True).start()
+    for port in (18084, 18085):
+        threading.Thread(target=tcp_echo, args=(port,), daemon=True).start()
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(("0.0.0.0", 18081))
@@ -105,6 +138,25 @@ def main():
                     (root / "openvpn").symlink_to("/work/build/service/server/openvpn")
                 environment = {**os.environ, "AMNEZIA_OPENVPN_PROBE_TEST_CONFIG": str(client_config),
                                "AMNEZIA_OPENVPN_PROBE_TEST_PIN": base64.b64encode(public).decode()}
+                native_test = os.environ.get("AMNEZIA_NATIVE_TUN_TEST_BINARY")
+                if native_test:
+                    with client_config.open("a") as stream:
+                        stream.write("mark 1073741824\n")
+                    client = subprocess.Popen(["ip", "netns", "exec", "client",
+                        "/work/build/service/server/openvpn", "--config", str(client_config)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    processes.append(client)
+                    subprocess.run(["ip", "netns", "exec", "client", native_test,
+                        "-test.run=^TestRealOwnedTUNSocketProvider$", "-test.v"],
+                        env={**environment, "AMNEZIA_NATIVE_TUN_TEST_PID": str(client.pid)},
+                        check=True, timeout=30)
+                    client.wait(timeout=5)
+                    run("ip", "-n", "client", "route", "del", "10.202.0.1/32")
+                    for child in (server, health):
+                        child.terminate()
+                        child.wait(timeout=5)
+                    print("PASS: real", transport, "Linux owner-bound TCP/UDP socket provider", flush=True)
+                    continue
                 # pkill in the production process launcher cannot see the
                 # independently owned server. No helper replaces the real client.
                 subprocess.run(["ip", "netns", "exec", "client", "unshare", "--mount", "--pid",

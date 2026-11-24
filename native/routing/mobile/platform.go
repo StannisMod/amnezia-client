@@ -33,6 +33,9 @@ type Hooks struct {
 	// per-destination OS route before connect/first datagram. Mobile hosts keep
 	// their existing FD protection callback and leave this unset.
 	Underlay *engine.Underlay
+	// NativeTunnel is supplied only by a native transport owner. It is never
+	// decoded from routing/profile JSON or substituted with DIRECT sockets.
+	NativeTunnel *engine.Underlay
 	// Desktop hosts provide a static native inventory and no Go interface
 	// monitor. Seed the manager so it recognizes locally owned source sockets.
 	InitializeInterfaces bool
