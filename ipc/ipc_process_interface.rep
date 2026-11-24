@@ -23,6 +23,8 @@ class IpcProcessInterface
     SLOT( bool waitForFinished(int msecs) );
     SLOT( bool waitForStarted() );
     SLOT( bool waitForStarted(int msecs) );
+    SLOT( void probeOpenVpnHealth(quint64 generation, quint64 requestId, const QString &address, quint16 port, const QByteArray &request) );
+    SIGNAL( openVpnHealthFinished(quint64 generation, quint64 requestId, const QByteArray &packet) );
 
 
     SIGNAL( errorOccurred(QProcess::ProcessError error) );

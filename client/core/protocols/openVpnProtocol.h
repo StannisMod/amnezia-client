@@ -22,6 +22,10 @@ public:
     void stop() override;
 
     ErrorCode prepare() override;
+    bool supportsTunnelHealthProbe() const override;
+    void requestTunnelHealthProbe(quint64 generation, quint64 requestId,
+                                  const QHostAddress &address, quint16 port,
+                                  const QByteArray &request) override;
     static QString defaultConfigFileName();
     static QString defaultConfigPath();
 

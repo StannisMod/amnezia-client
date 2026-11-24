@@ -3,6 +3,8 @@
 
 #include "ipc.h"
 #include <QObject>
+#include <QPointer>
+
 
 #ifndef Q_OS_IOS
 #include "rep_ipc_process_interface_source.h"
@@ -34,12 +36,15 @@ public:
     bool waitForStarted(int msecs) override;
     bool waitForFinished() override;
     bool waitForFinished(int msecs) override;
+    void probeOpenVpnHealth(quint64 generation, quint64 requestId, const QString &address,
+                            quint16 port, const QByteArray &request) override;
 
 signals:
 
 private:
     amnezia::PermittedProcess m_program = amnezia::PermittedProcess::Invalid;
     QSharedPointer<QProcess> m_process;
+    QPointer<QObject> m_healthProbe;
 };
 
 #else

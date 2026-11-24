@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Real owned OpenVPN probe and a deliberately reachable DIRECT decoy.
+
+Runs only in a disposable privileged network/PID fixture, not on the host.
+This tests the production IPC source, not the complete installed app lifecycle.
+"""
+import base64
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+SCRIPTS = Path("/src/client/server_scripts/two_hop")
+sys.path.insert(0, str(SCRIPTS))
+
+
+def run(*argv):
+    return subprocess.run(argv, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
+def signer(key):
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("0.0.0.0", 18081))
+    listener.listen()
+    while True:
+        connection, _ = listener.accept()
+        with connection:
+            connection.settimeout(2)
+            packet = b""
+            while len(packet) < 36:
+                chunk = connection.recv(36 - len(packet))
+                if not chunk:
+                    break
+                packet += chunk
+            if len(packet) != 36 or packet[:4] != b"AMZC":
+                continue
+            message = (b"amnezia-two-hop-client-health-v1\0"
+                       b"11223344-5566-7788-9900-aabbccddeeff\0" + packet[4:] + b"\1")
+            with tempfile.TemporaryDirectory(dir=Path(key).parent) as scratch:
+                source = Path(scratch) / "message"
+                source.write_bytes(message)
+                signature = run("openssl", "pkeyutl", "-sign", "-inkey", key,
+                                "-rawin", "-in", str(source)).stdout
+                connection.sendall(packet + b"\1" + signature)
+
+
+def main():
+    assert os.environ.get("AMNEZIA_DISPOSABLE_NETWORK_TEST") == "1"
+    assert os.geteuid() == 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--signer":
+        signer(sys.argv[2])
+        return
+    from openvpn_material import initialize
+    from exit_protocol_data import private_record
+    processes = []
+    with tempfile.TemporaryDirectory(prefix="probe-", dir="/opt") as temporary:
+        root = Path(temporary)
+        try:
+            for role in ("client", "server"):
+                run("ip", "netns", "add", role)
+                run("ip", "-n", role, "link", "set", "lo", "up")
+            run("ip", "link", "add", "probe-client", "type", "veth", "peer", "name", "probe-server")
+            for role, suffix in (("client", "2"), ("server", "100")):
+                run("ip", "link", "set", "probe-" + role, "netns", role)
+                run("ip", "-n", role, "link", "set", "probe-" + role, "name", "eth0")
+                run("ip", "-n", role, "addr", "add", "192.0.2." + suffix + "/24", "dev", "eth0")
+                run("ip", "-n", role, "link", "set", "eth0", "up")
+            run("ip", "-n", "server", "addr", "add", "10.202.0.1/32", "dev", "lo")
+            key = root / "signing.key"
+            run("openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key))
+            public = run("openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER").stdout[-32:]
+            for transport in ("udp", "tcp"):
+                material_dir = root / transport
+                material_dir.mkdir(mode=0o700)
+                initialize(material_dir, {
+                    "protocol": "amnezia-openvpn", "endpoint": "192.0.2.100", "port": 1194,
+                    "network": "10.201.0.0/24", "mtu": 1280, "transport": transport,
+                }, "a" * 64)
+                material = private_record(material_dir / "material.json")["material"]
+                server_config = material_dir / "server.conf"
+                server_config.write_text(material["serverConfig"])
+                server_config.chmod(0o600)
+                client_config = material_dir / "client.conf"
+                client_config.write_text(material["nativeProfile"]
+                                         + "\ndev probe0\ndev-type tun\ndisable-dco\nverb 0\n"
+                                         "route 10.202.0.1 255.255.255.255 10.201.0.1\n")
+                client_config.chmod(0o600)
+                server = subprocess.Popen(["ip", "netns", "exec", "server",
+                    "/work/build/service/server/openvpn", "--config", str(server_config)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                health = subprocess.Popen(["ip", "netns", "exec", "server",
+                    sys.executable, __file__, "--signer", str(key)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                processes.extend((server, health))
+                time.sleep(0.3)
+                assert server.poll() is None and health.poll() is None
+                driver = root / "test_openvpn_tunnel_probe"
+                if not driver.exists():
+                    import shutil
+                    shutil.copy2("/work/build/client/tests/test_openvpn_tunnel_probe", driver)
+                    (root / "openvpn").symlink_to("/work/build/service/server/openvpn")
+                environment = {**os.environ, "AMNEZIA_OPENVPN_PROBE_TEST_CONFIG": str(client_config),
+                               "AMNEZIA_OPENVPN_PROBE_TEST_PIN": base64.b64encode(public).decode()}
+                # pkill in the production process launcher cannot see the
+                # independently owned server. No helper replaces the real client.
+                subprocess.run(["ip", "netns", "exec", "client", "unshare", "--mount", "--pid",
+                    "--fork", "--mount-proc", str(driver), "realOwnedTunnelAndNoDirectFallback"],
+                    env=environment, check=True, timeout=40)
+                run("ip", "-n", "client", "route", "del", "10.202.0.1/32")
+                for child in (server, health):
+                    child.terminate()
+                    child.wait(timeout=5)
+                print("PASS: real", transport, "owned OpenVPN signed probe and DIRECT-decoy rejection", flush=True)
+        finally:
+            for child in processes:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
+            for role in ("client", "server"):
+                subprocess.run(["ip", "netns", "del", role], check=False,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    main()

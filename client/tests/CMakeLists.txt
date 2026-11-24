@@ -63,6 +63,10 @@ target_include_directories(test_common PUBLIC
 )
 
 if(NOT ANDROID)
+    add_executable(test_openvpn_tunnel_probe testOpenVpnTunnelProbe.cpp ../../ipc/ipcserverprocess.cpp)
+    qt_add_repc_sources(test_openvpn_tunnel_probe ../../ipc/ipc_process_interface.rep)
+    target_link_libraries(test_openvpn_tunnel_probe PRIVATE Qt6::Test test_common)
+    add_test(NAME OpenVpnTunnelProbeTest COMMAND test_openvpn_tunnel_probe)
     add_executable(test_two_hop_installer_ui testTwoHopInstallerUi.cpp ../ui/qml/qml.qrc)
     target_link_libraries(test_two_hop_installer_ui PRIVATE Qt6::Test test_common)
     add_test(NAME TwoHopInstallerUiTest COMMAND test_two_hop_installer_ui)

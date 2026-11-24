@@ -928,6 +928,18 @@ IFW packaging passed (package SHA256
 `ea2e444eee1bc29465c3733668e092b70bccbb58c34b72fb21986ea225afd105`).
 This verifies composition only; the installer entry guard remains closed until
 OpenVPN device signed-probe and connection lifecycle integration is complete.
+Linux native OpenVPN probing now uses the owned service process's TUN descriptor
+to select an interface, then one nonblocking kernel socket bound with
+SO_BINDTODEVICE for the entire fixed AMZC exchange. It rejects absent/stopped
+processes, missing interfaces and changed PID/interface index; the unchanged
+client gate verifies the Ed25519 response. Unsupported platforms reject probes.
+Real userspace OpenVPN UDP and TCP source-driver tests each passed 3/3 without
+skips: signed positive, reachable DIRECT decoy with the owned TUN explicitly
+down, and stopped-process rejection. Linux CTest 37/37 and IFW passed (SHA256
+`2950efb164e830676fac6a4dc022ffb88d006f015fa9a39d755bd10117485ecf`).
+The fixture uses disable-dco and an independent controlled signer. This is
+production IPC-source evidence, not IPC-replica/installed-app/full-chain evidence;
+device userspace selection, installer guard and full ingress lifecycle remain open.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

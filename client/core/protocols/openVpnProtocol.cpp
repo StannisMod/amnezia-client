@@ -105,6 +105,26 @@ ErrorCode OpenVpnProtocol::prepare()
     });
 }
 
+bool OpenVpnProtocol::supportsTunnelHealthProbe() const
+{
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    return true;
+#else
+    return false;
+#endif
+}
+
+void OpenVpnProtocol::requestTunnelHealthProbe(quint64 generation, quint64 requestId,
+    const QHostAddress &address, quint16 port, const QByteArray &request)
+{
+    if (!supportsTunnelHealthProbe() || !m_openVpnProcess
+        || m_connectionState != Vpn::ConnectionState::Connected) {
+        emit tunnelHealthProbeFinished(generation, requestId, {});
+        return;
+    }
+    m_openVpnProcess->probeOpenVpnHealth(generation, requestId, address.toString(), port, request);
+}
+
 void OpenVpnProtocol::killOpenVpnProcess()
 {
     if (m_openVpnProcess) {
@@ -258,6 +278,8 @@ ErrorCode OpenVpnProtocol::start()
     }
 
     m_openVpnProcess->setProgram(PermittedProcess::OpenVPN);
+    connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::openVpnHealthFinished,
+            this, &OpenVpnProtocol::tunnelHealthProbeFinished);
     QStringList arguments({
             "--config", configPath(), "--management", m_managementHost, QString::number(mgmtPort),
             "--management-client" /*, "--log", vpnLogFileNamePath */
