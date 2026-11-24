@@ -961,6 +961,13 @@ lifecycle (784.2 seconds, 3 passed, 0 failed/skipped): activation/export/import,
 signed public Connected through the installed service, exit-loss revocation,
 explicit reconnect and ordered removal. This baseline did not enable split
 traffic checks and does not establish CIDR/port/domain/per-app or Internet egress.
+The coordinator now requires entry transport to match its OpenVPN material
+specification exactly (WG/AWG remain UDP-only). Installed OpenVPN TCP ingress
+→ WG baseline lifecycle passed too (856.5 seconds, 3 passed, 0 failed/skipped;
+Linux CTest 37/37). The subsequent real UDP ingress split test failed selected
+UDP exit source identity (`split_udp_vpn_literal_baseline`). Native OpenVPN
+currently bypasses the common flow engine; CIDR/port/domain/per-app two-hop
+traffic acceptance is NOT established for OpenVPN ingress.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

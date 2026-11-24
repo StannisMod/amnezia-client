@@ -757,6 +757,21 @@ private slots:
             QJsonObject spec {{"protocol", "amnezia-openvpn"}, {"endpoint", "192.0.2.2"},
                 {"port", 1194}, {"network", "10.201.0.0/24"}, {"mtu", 1280},
                 {"transport", protocolTransport}};
+            TwoHopDeploymentCoordinator::Inputs inputs;
+            inputs.entryProtocolSpec = spec;
+            inputs.exitProtocolSpec = spec;
+            inputs.exitProtocolSpec.insert("endpoint", "192.0.2.100");
+            inputs.exitProtocolSpec.insert("network", "10.200.0.0/24");
+            inputs.exitProtocolSpec.insert("port", 1195);
+            inputs.exitHealth = {{"address", "10.202.0.1"}, {"adminPort", 18080},
+                {"clientPort", 18081}, {"resolvers", QJsonArray {"1.1.1.1"}}};
+            inputs.entryNetwork = {{"wan", "eth0"}, {"bridgeAddress", "172.31.255.1/30"},
+                {"healthAddress", "10.202.0.1"}, {"healthPort", 18080}};
+            inputs.entryRuntime = {{"entryProtocol", "amnezia-openvpn"}, {"entryPort", 1194},
+                {"entryTransport", protocolTransport}};
+            QVERIFY(TwoHopDeploymentCoordinator::Inputs::fromJson(inputs.toJson(), op.topology));
+            inputs.entryRuntime.insert("entryTransport", protocolTransport == "tcp" ? "udp" : "tcp");
+            QVERIFY(!TwoHopDeploymentCoordinator::Inputs::fromJson(inputs.toJson(), op.topology));
             const auto plan = TwoHopEntryMaterialPlan::create(op, built.receipt, spec);
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
             QVERIFY(plan);
