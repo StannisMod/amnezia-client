@@ -26,6 +26,8 @@ class OpenVpnMaterialTest(unittest.TestCase):
                                             lambda *_: self.fail("replay generated identity")), receipt)
                 material = private_record(Path(directory) / "material.json")["material"]
                 self.assertIn("remote-cert-tls server", material["nativeProfile"])
+                self.assertIn("dev tun\ndev-type tun\ntun-mtu 1280\ndisable-dco\n",
+                              material["nativeProfile"])
                 self.assertIn("remote-cert-tls client", material["serverConfig"])
                 self.assertIn("keepalive 2 10\n", material["serverConfig"])
                 self.assertIn("ping 2\nping-restart 10\n", material["nativeProfile"])

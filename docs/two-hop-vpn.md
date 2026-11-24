@@ -940,6 +940,13 @@ down, and stopped-process rejection. Linux CTest 37/37 and IFW passed (SHA256
 The fixture uses disable-dco and an independent controlled signer. This is
 production IPC-source evidence, not IPC-replica/installed-app/full-chain evidence;
 device userspace selection, installer guard and full ingress lifecycle remain open.
+Generated two-hop OpenVPN native profiles now explicitly select a userspace TUN
+(dev/dev-type/tun-mtu/disable-dco); the service renderer accepts that selection.
+With the fixture-only disable-dco override removed, real UDP/TCP owned-probe
+tests each passed 3/3 again. Python 167/167 and focused Qt 3/3 passed.
+The OpenVPN ingress → managed OpenVPN exit runtime regression also passed
+with the updated generated material, including DNS/link failure, interface
+recreation, SIGKILL lease expiry and recovery. Installed-app ingress is still open.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

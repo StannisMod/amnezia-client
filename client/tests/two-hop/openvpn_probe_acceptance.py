@@ -86,7 +86,7 @@ def main():
                 server_config.chmod(0o600)
                 client_config = material_dir / "client.conf"
                 client_config.write_text(material["nativeProfile"]
-                                         + "\ndev probe0\ndev-type tun\ndisable-dco\nverb 0\n"
+                                         + "\ndev probe0\ndev-type tun\nverb 0\n"
                                          "route 10.202.0.1 255.255.255.255 10.201.0.1\n")
                 client_config.chmod(0o600)
                 server = subprocess.Popen(["ip", "netns", "exec", "server",

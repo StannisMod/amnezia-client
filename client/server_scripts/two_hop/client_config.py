@@ -112,7 +112,7 @@ def openvpn(native, endpoint_ip, mtu):
     # OpenVPN configuration. External files, plugins and executable hooks are
     # never admitted to this generated service profile.
     safe = {
-        "client", "proto", "resolv-retry", "nobind", "persist-key", "persist-tun",
+        "client", "proto", "resolv-retry", "nobind", "persist-key", "persist-tun", "disable-dco",
         "ncp-disable", "cipher", "data-ciphers", "data-ciphers-fallback", "auth",
         "verb", "mute", "tls-client", "tls-version-min", "tls-version-max",
         "tls-cipher", "tls-ciphersuites", "key-direction", "remote-cert-tls",

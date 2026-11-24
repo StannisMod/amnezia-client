@@ -75,6 +75,9 @@ def create(directory, spec, run=command):
                   f"tun-mtu {spec['mtu']}\nverb 0\n" + identity("server"))
         transport = "udp4" if spec["transport"] == "udp" else "tcp4-client"
         native = (f"client\nproto {transport}\nremote {spec['endpoint']} {spec['port']}\n"
+                  # Device health probes authorize the actual owned TUN fd,
+                  # not a guessed interface or a kernel DCO transport.
+                  f"dev tun\ndev-type tun\ntun-mtu {spec['mtu']}\ndisable-dco\n"
                   "remote-cert-tls server\nverify-x509-name two-hop-server name\n"
                   "tls-version-min 1.2\ndata-ciphers AES-256-GCM\nnobind\n"
                   "ping 2\nping-restart 10\n" + identity("client"))
