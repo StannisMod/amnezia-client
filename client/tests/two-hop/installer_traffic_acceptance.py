@@ -54,13 +54,14 @@ def main():
     saved = json.loads(call(["exec", client, "cat", "/run/two-hop-fixture/profile.json"]).stdout)
     container, = saved["containers"]
     protocol = container["container"]
+    health = container["twoHopHealth"]
+    if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_APP") == "1":
+        assert protocol in ("amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn")
+        app_acceptance(client, exit_host, health, resolver, entry_host)
+        return
     assert protocol in ("amnezia-wireguard", "amnezia-awg2")
     native = json.loads(container["wireguard" if protocol == "amnezia-wireguard" else "awg"]["last_config"])
     profile = native["config"]
-    health = container["twoHopHealth"]
-    if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_APP") == "1":
-        app_acceptance(client, exit_host, health, resolver, entry_host)
-        return
     core = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_CORE") == "1"
     # Match existing installed-pair fixture: separate device, no shared host
     # network/socket and no synthetic first-leg ingress.
