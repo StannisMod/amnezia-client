@@ -1043,6 +1043,14 @@ OpenVPN→WG CIDR/port split/lifecycle (713667ms). Selected and DIRECT TCP/UDP
 source identities, exit-loss blocking/DIRECT survival, signed reconnect and
 ordered removal were exercised. These close the listed domain/app checks for
 UDP OpenVPN→WG, not all transports/combinations or public Internet acceptance.
+Installed CIDR/port split/lifecycle batch `sh_20dca1a11001XQw4qgZtp0cnIT`
+also passed all four scenarios, each 3/3 with no skips: OpenVPN UDP→AWG2
+(746872ms), OpenVPN TCP→AWG2 (743054ms), OpenVPN UDP→OpenVPN UDP
+(719792ms), OpenVPN TCP→OpenVPN TCP (719822ms). Each exercised actual
+selected/DIRECT TCP+UDP source identities, exit-loss no-fallback/DIRECT
+survival, signed explicit reconnect and ordered removal. These are controlled
+installed-app results, not domain/per-app checks for every combination,
+mixed OpenVPN transports, host/OS crash recovery or Internet acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
