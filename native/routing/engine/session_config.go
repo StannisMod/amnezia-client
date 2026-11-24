@@ -15,21 +15,23 @@ import (
 
 // TransportConfig accepts supported adapters, never raw sing-box outbounds.
 type TransportConfig struct {
-	Type      string            `json:"type"`
-	AWG       *awg.Config       `json:"awg,omitempty"`
-	WireGuard *wireguard.Config `json:"wireguard,omitempty"`
+	Type         string            `json:"type"`
+	AWG          *awg.Config       `json:"awg,omitempty"`
+	WireGuard    *wireguard.Config `json:"wireguard,omitempty"`
+	NativeTunnel bool              `json:"native_tunnel,omitempty"`
 }
 
 func (c TransportConfig) Capabilities() (tunnel.Capabilities, error) {
 	switch {
-	case c.Type == "awg" && c.AWG != nil && c.WireGuard == nil:
+	case c.Type == "awg" && c.AWG != nil && c.WireGuard == nil && !c.NativeTunnel:
 		if err := c.AWG.Validate(); err != nil {
 			return tunnel.Capabilities{}, err
 		}
-	case c.Type == "wireguard" && c.WireGuard != nil && c.AWG == nil:
+	case c.Type == "wireguard" && c.WireGuard != nil && c.AWG == nil && !c.NativeTunnel:
 		if err := c.WireGuard.Validate(); err != nil {
 			return tunnel.Capabilities{}, err
 		}
+	case c.Type == "native-tunnel" && c.NativeTunnel && c.AWG == nil && c.WireGuard == nil:
 	default:
 		return tunnel.Capabilities{}, errors.New("unsupported or ambiguous VPN transport")
 	}
@@ -38,6 +40,9 @@ func (c TransportConfig) Capabilities() (tunnel.Capabilities, error) {
 func (c TransportConfig) outbound() (map[string]any, error) {
 	if _, err := c.Capabilities(); err != nil {
 		return nil, err
+	}
+	if c.Type == "native-tunnel" {
+		return map[string]any{"type": nativeTunnelType, "tag": "vpn"}, nil
 	}
 	var value any = c.AWG
 	kind := awg.Type

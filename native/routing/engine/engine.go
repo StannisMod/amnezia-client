@@ -29,6 +29,18 @@ import (
 )
 
 func Context(ctx context.Context, host Underlay) context.Context {
+	return contextWithNativeTunnel(ctx, host, nil)
+}
+
+// ContextWithNativeTunnel supplies sockets from a separately owned native VPN.
+// The privileged host must bind/protect them to the selected owned tunnel and
+// reject stale ownership. DIRECT remains an entirely separate socket provider.
+// Neither interface names nor socket protection can be supplied by routing JSON.
+func ContextWithNativeTunnel(ctx context.Context, host Underlay, vpn Underlay) context.Context {
+	return contextWithNativeTunnel(ctx, host, &vpn)
+}
+
+func contextWithNativeTunnel(ctx context.Context, host Underlay, vpn *Underlay) context.Context {
 	ctx = service.ContextWithDefaultRegistry(ctx)
 	in := inbound.NewRegistry()
 	tun.RegisterInbound(in)
@@ -36,6 +48,7 @@ func Context(ctx context.Context, host Underlay) context.Context {
 	mixed.RegisterInbound(in)
 	out := outbound.NewRegistry()
 	registerDirect(out, host)
+	registerNativeTunnel(out, vpn)
 	awg.Register(out, host.ListenPacket)
 	wireguard.Register(out, host.ListenPacket)
 	d := dns.NewTransportRegistry()

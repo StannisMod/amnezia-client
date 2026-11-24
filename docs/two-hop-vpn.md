@@ -968,6 +968,15 @@ Linux CTest 37/37). The subsequent real UDP ingress split test failed selected
 UDP exit source identity (`split_udp_vpn_literal_baseline`). Native OpenVPN
 currently bypasses the common flow engine; CIDR/port/domain/per-app two-hop
 traffic acceptance is NOT established for OpenVPN ingress.
+The shared flow engine now has an explicit `native-tunnel` transport contract.
+Its VPN socket callbacks are injected only by the native host, never selected
+from interface/backend fields in routing JSON; they are separate from DIRECT.
+Missing ownership providers and ambiguous transport selection fail closed.
+Loopback TCP/UDP adapter tests and VPN-error/no-DIRECT-callback tests passed,
+along with `go test -tags with_gvisor ./engine ./desktop ./mobile`.
+This is engine plumbing only: Linux owned-TUN socket authorization, desktop
+capture/DNS/lifecycle wiring and the failing installed OpenVPN split test remain
+unfinished. It is not native-tunnel routing acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
