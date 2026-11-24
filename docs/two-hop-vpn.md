@@ -947,6 +947,12 @@ tests each passed 3/3 again. Python 167/167 and focused Qt 3/3 passed.
 The OpenVPN ingress → managed OpenVPN exit runtime regression also passed
 with the updated generated material, including DNS/link failure, interface
 recreation, SIGKILL lease expiry and recovery. Installed-app ingress is still open.
+The real userspace UDP/TCP probe fixture subsequently passed through an actual
+Qt Remote Objects replica (each 3/3, no skips), including generation/request ID
+roundtrip, client signature verification, TUN-down/DIRECT-decoy rejection and
+stopped-child rejection. Linux CTest 37/37 and IFW passed (package SHA256
+`132cc9986d6aaf7317984cc837ff9511baa6f5ef2f9f5c18b7b96881b6f5cd32`).
+This local replica fixture is not the installed service or full installer lifecycle.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

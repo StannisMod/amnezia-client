@@ -4,6 +4,9 @@
 #include <QNetworkInterface>
 #include <QNetworkProxy>
 #include <QTcpSocket>
+#include <QRemoteObjectHost>
+#include <QRemoteObjectNode>
+#include <QTemporaryDir>
 #include "core/models/selfhosted/twoHopConnectionCheck.h"
 
 #include "../../ipc/ipcserverprocess.h"
@@ -37,7 +40,17 @@ private slots:
             return false;
         };
         QTRY_VERIFY_WITH_TIMEOUT(ready(), 15000);
-        QSignalSpy result(&process, &IpcServerProcess::openVpnHealthFinished);
+        QTemporaryDir ipcDirectory;
+        QVERIFY(ipcDirectory.isValid());
+        const QUrl ipcUrl("local:" + ipcDirectory.path() + "/probe");
+        QRemoteObjectHost host(ipcUrl);
+        QVERIFY(host.enableRemoting(&process, "OpenVpnProbeTest"));
+        QRemoteObjectNode node;
+        QVERIFY(node.connectToNode(ipcUrl));
+        QScopedPointer<IpcProcessInterfaceReplica> replica(
+            node.acquire<IpcProcessInterfaceReplica>("OpenVpnProbeTest"));
+        QVERIFY(replica->waitForSource(2000));
+        QSignalSpy result(replica.data(), &IpcProcessInterfaceReplica::openVpnHealthFinished);
         amnezia::TwoHopConnectionCheck gate;
         QElapsedTimer clock;
         clock.start();
@@ -45,7 +58,7 @@ private slots:
         gate.transportReady(clock.elapsed());
         const auto probe = gate.poll(clock.elapsed());
         QVERIFY(probe);
-        process.probeOpenVpnHealth(probe->generation, probe->id, endpoint.address, endpoint.port, probe->packet);
+        replica->probeOpenVpnHealth(probe->generation, probe->id, endpoint.address, endpoint.port, probe->packet);
         QTRY_COMPARE_WITH_TIMEOUT(result.size(), 1, 2000);
         const auto response = result.takeFirst();
         QVERIFY(gate.receive(response[0].toULongLong(), response[1].toULongLong(),
@@ -68,13 +81,13 @@ private slots:
             directPacket += direct.readAll();
         QCOMPARE(directPacket.size(), 101);
         QCOMPARE(QProcess::execute("ip", {"link", "set", "probe0", "down"}), 0);
-        process.probeOpenVpnHealth(17, 19, endpoint.address, endpoint.port, probe->packet);
+        replica->probeOpenVpnHealth(17, 19, endpoint.address, endpoint.port, probe->packet);
         QTRY_COMPARE_WITH_TIMEOUT(result.size(), 1, 2000);
         QVERIFY(result.takeFirst()[2].toByteArray().isEmpty());
         process.terminate();
         QVERIFY(process.waitForFinished(5000));
-        process.probeOpenVpnHealth(23, 29, endpoint.address, endpoint.port, probe->packet);
-        QCOMPARE(result.size(), 1);
+        replica->probeOpenVpnHealth(23, 29, endpoint.address, endpoint.port, probe->packet);
+        QTRY_COMPARE_WITH_TIMEOUT(result.size(), 1, 2000);
         QVERIFY(result.takeFirst()[2].toByteArray().isEmpty());
     }
 
