@@ -404,7 +404,8 @@ private slots:
         QCOMPARE(openvpnContainer.value("twoHopHealth").toObject(), health.toJson());
         const auto last = QJsonDocument::fromJson(
             openvpnContainer.value("openvpn").toObject().value("last_config").toString().toUtf8()).object();
-        QCOMPARE(last.value("config"), snapshot.value("nativeProfile"));
+        QCOMPARE(last.value("config").toString(), snapshot.value("nativeProfile").toString()
+                 + QStringLiteral("\nroute %1 255.255.255.255 vpn_gateway\n").arg(health.address));
         snapshot.insert("nativeProfile", "client\n");
         QVERIFY(compose().isEmpty());
         snapshot.insert("nativeProfile", native);
@@ -740,6 +741,32 @@ private slots:
         QCOMPARE(removalJournal->operation().step, TwoHopOperation::Step::RemoveExit);
         QVERIFY(!removalJournal->operation().pending);
         QVERIFY(unusedExit.commands.isEmpty());
+    }
+
+    void validatesOpenVpnEntryMaterialPlans()
+    {
+        auto op = operation();
+        op.topology.entryProtocol = DockerContainer::OpenVpn;
+        const auto image = TwoHopImagePlan::create(op);
+        QVERIFY(image);
+        Transport transport(*image);
+        transport.complete = true;
+        const auto built = TwoHopSshWorker::pollImage(*image, transport);
+        QCOMPARE(built.error, ErrorCode::NoError);
+        for (const auto &protocolTransport : {QString("udp"), QString("tcp")}) {
+            QJsonObject spec {{"protocol", "amnezia-openvpn"}, {"endpoint", "192.0.2.2"},
+                {"port", 1194}, {"network", "10.201.0.0/24"}, {"mtu", 1280},
+                {"transport", protocolTransport}};
+            const auto plan = TwoHopEntryMaterialPlan::create(op, built.receipt, spec);
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+            QVERIFY(plan);
+            QVERIFY(TwoHopEntryMaterialPlan::resume(op, plan->request()));
+#else
+            QVERIFY(!plan);
+#endif
+            spec.insert("caPrivateKey", "must-not-enter-public-plan");
+            QVERIFY(!TwoHopEntryMaterialPlan::create(op, built.receipt, spec));
+        }
     }
 
     void persistsExitMaterialBeforeEffectsAndRestoresBoundRequest()

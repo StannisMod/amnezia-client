@@ -81,7 +81,8 @@ private slots:
         const auto resolver = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_RESOLVER");
         const auto entryProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL", "amnezia-wireguard");
         const auto exitProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL", "amnezia-wireguard");
-        QVERIFY(entryProtocol == "amnezia-wireguard" || entryProtocol == "amnezia-awg2");
+        QVERIFY(entryProtocol == "amnezia-wireguard" || entryProtocol == "amnezia-awg2"
+                || entryProtocol == "amnezia-openvpn");
         QVERIFY(exitProtocol == "amnezia-wireguard" || exitProtocol == "amnezia-awg2"
                 || exitProtocol == "amnezia-openvpn");
         if (resolver.isEmpty()) {
@@ -94,25 +95,28 @@ private slots:
                 {"exitServerId", pair + "-exit"}, {"entryProtocol", entryProtocol},
                 {"exitProtocol", exitProtocol}, {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
             const auto exitTransport = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT_TRANSPORT", "udp");
+            const auto entryTransport = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY_TRANSPORT", "udp");
             QVERIFY(exitTransport == "udp" || exitTransport == "tcp");
-            const auto spec = [exitTransport](const QString &protocol, const QString &endpoint, int port, const QString &network) {
+            QVERIFY(entryTransport == "udp" || entryTransport == "tcp");
+            const auto spec = [](const QString &protocol, const QString &endpoint, int port,
+                                 const QString &network, const QString &transport) {
                 if (protocol == "amnezia-openvpn")
                     return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
-                        {"network", network}, {"mtu", 1280}, {"transport", exitTransport}};
+                        {"network", network}, {"mtu", 1280}, {"transport", transport}};
                 const QJsonObject awg = protocol == "amnezia-awg2"
                     ? QJsonObject {{"Jc", "4"}, {"Jmin", "40"}, {"Jmax", "70"}} : QJsonObject {};
                 return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
                     {"network", network}, {"mtu", 1280}, {"awg", awg}};
             };
             const QJsonObject inputs {
-                {"entryProtocolSpec", spec(entryProtocol, entry, 51820, "10.201.0.0/24")},
-                {"exitProtocolSpec", spec(exitProtocol, exit, 51821, "10.200.0.0/24")},
+                {"entryProtocolSpec", spec(entryProtocol, entry, 51820, "10.201.0.0/24", entryTransport)},
+                {"exitProtocolSpec", spec(exitProtocol, exit, 51821, "10.200.0.0/24", exitTransport)},
                 {"exitHealth", QJsonObject {{"address", "10.202.0.1"}, {"adminPort", 18080},
                     {"clientPort", 18081}, {"resolvers", QJsonArray {resolver}}}},
                 {"entryNetwork", QJsonObject {{"wan", "eth0"}, {"bridgeAddress", "172.31.255.1/30"},
                     {"healthAddress", "10.202.0.1"}, {"healthPort", 18080}}},
                 {"entryRuntime", QJsonObject {{"entryProtocol", entryProtocol},
-                    {"entryPort", 51820}, {"entryTransport", "udp"}}}
+                    {"entryPort", 51820}, {"entryTransport", entryTransport}}}
             };
             QVERIFY(controller->approve(topology, inputs));
         }

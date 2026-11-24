@@ -953,6 +953,14 @@ roundtrip, client signature verification, TUN-down/DIRECT-decoy rejection and
 stopped-child rejection. Linux CTest 37/37 and IFW passed (package SHA256
 `132cc9986d6aaf7317984cc837ff9511baa6f5ef2f9f5c18b7b96881b6f5cd32`).
 This local replica fixture is not the installed service or full installer lifecycle.
+Linux OpenVPN entry installation now accepts bound UDP/TCP material plans and
+composes a pinned health /32 route via vpn_gateway. Other platforms still reject
+these material plans until their owned-tunnel probes are implemented.
+Actual reviewed-SSH OpenVPN UDP ingress → WG exit passed the installed IFW app
+lifecycle (784.2 seconds, 3 passed, 0 failed/skipped): activation/export/import,
+signed public Connected through the installed service, exit-loss revocation,
+explicit reconnect and ordered removal. This baseline did not enable split
+traffic checks and does not establish CIDR/port/domain/per-app or Internet egress.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

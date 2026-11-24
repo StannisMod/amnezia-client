@@ -15,6 +15,9 @@ split_flow=${AMNEZIA_TWO_HOP_INSTALL_SPLIT:-0}
 domain_flow=${AMNEZIA_TWO_HOP_INSTALL_DOMAIN:-0}
 app_scope=${AMNEZIA_TWO_HOP_INSTALL_SCOPE:-none}
 exit_transport=${AMNEZIA_TWO_HOP_INSTALL_EXIT_TRANSPORT:-udp}
+entry_transport=${AMNEZIA_TWO_HOP_INSTALL_ENTRY_TRANSPORT:-udp}
+case "$entry_transport" in udp|tcp) ;; *) exit 2 ;; esac
+if [[ "$entry_transport" == tcp ]]; then test "$entry_protocol" == amnezia-openvpn; fi
 case "$exit_transport" in udp|tcp) ;; *) exit 2 ;; esac
 if [[ "$exit_transport" == tcp ]]; then test "$exit_protocol" == amnezia-openvpn; fi
 case "$app_scope" in none) ;; include|exclude) test "$split_flow" == 1 ;; *) exit 2 ;; esac
@@ -32,7 +35,7 @@ case "$traffic" in 0|1) ;; *) exit 2 ;; esac
 client_name="amnezia-installer-client-$(python3 -c 'import uuid;print(uuid.uuid4().hex)')"
 case "$missing_buildx" in 0|1) ;; *) exit 2 ;; esac
 test $# -le 2
-case "$entry_protocol" in amnezia-wireguard|amnezia-awg2) ;; *) exit 2 ;; esac
+case "$entry_protocol" in amnezia-wireguard|amnezia-awg2|amnezia-openvpn) ;; *) exit 2 ;; esac
 case "$exit_protocol" in amnezia-wireguard|amnezia-awg2|amnezia-openvpn) ;; *) exit 2 ;; esac
 bash "$repo/scripts/local-tests/build-two-hop-image.sh" -t "$image" \
     -f "$repo/client/tests/two-hop/Dockerfile.prerequisites" "$repo/client/tests/two-hop"
@@ -206,6 +209,7 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     -e AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL="$entry_protocol" \
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL="$exit_protocol" \
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT_TRANSPORT="$exit_transport" \
+    -e AMNEZIA_TWO_HOP_INSTALL_ENTRY_TRANSPORT="$entry_transport" \
     -e AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE="${AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE:-0}" \
     -e AMNEZIA_TWO_HOP_INSTALL_TRAFFIC="$traffic" \
     -e AMNEZIA_TWO_HOP_INSTALL_APP="$app_device" \

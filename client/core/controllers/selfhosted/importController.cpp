@@ -586,7 +586,9 @@ QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, co
         return {};
     QJsonObject config;
     if (topology.entryProtocol == DockerContainer::OpenVpn) {
-        config = extractOpenVpnConfig(value.value("nativeProfile").toString());
+        const auto native = value.value("nativeProfile").toString()
+            + QStringLiteral("\nroute %1 255.255.255.255 vpn_gateway\n").arg(exitHealth.address);
+        config = extractOpenVpnConfig(native);
         if (config.value(configKey::hostName).toString().isEmpty())
             return {};
     } else {

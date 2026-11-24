@@ -536,12 +536,15 @@ std::optional<TwoHopEntryMaterialPlan> TwoHopEntryMaterialPlan::resume(
     const auto image = TwoHopImagePlan::resume(operation, imageRequest);
     static const QRegularExpression imageId(QStringLiteral("\\Asha256:[0-9a-f]{64}\\z"));
     if (request.size() != 10 || !image || image->role() != "entry"
-        || request.value("protocolSpec").toObject().value("protocol").toString() == "amnezia-openvpn"
         || !imageId.match(request.value("imageId").toString()).hasMatch()
         || !request.value("protocolSpec").isObject()
         || !TwoHopSshWorker::validPublicProtocolSpec(request.value("protocolSpec").toObject(),
             operation.topology.toJson().value("entryProtocol").toString()))
         return std::nullopt;
+#if !defined(Q_OS_LINUX) || defined(Q_OS_ANDROID)
+    if (request.value("protocolSpec").toObject().value("protocol").toString() == "amnezia-openvpn")
+        return std::nullopt; // Native owned-TUN probe is not implemented on these platforms.
+#endif
     TwoHopEntryMaterialPlan plan;
     plan.m_request = request;
     return plan;
