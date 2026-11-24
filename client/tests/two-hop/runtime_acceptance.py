@@ -2,7 +2,7 @@
 """Real second-hop runtime acceptance, not a complete entry/exit VPN matrix.
 
 Uses real exit peers. First-leg ingress is synthetic by default; the optional
-AMNEZIA_TWO_HOP_REAL_ENTRY=1 mode uses a real WireGuard device-to-entry tunnel.
+AMNEZIA_TWO_HOP_REAL_ENTRY=1 uses a real selected device-to-entry tunnel.
 All keys, namespaces and traffic are disposable. This is not an installer test.
 """
 import base64
@@ -296,6 +296,9 @@ def scenario(protocol):
             ns("exit", "ip", "route", "add", "default", "via", "198.18.0.2")
             ns("exit", "sysctl", "-qw", "net.ipv4.ip_forward=1")
         real_entry = os.environ.get("AMNEZIA_TWO_HOP_REAL_ENTRY") == "1"
+        entry_protocol = os.environ.get("AMNEZIA_TWO_HOP_TEST_ENTRY_PROTOCOL", "amnezia-wireguard")
+        assert entry_protocol in ("amnezia-wireguard", "amnezia-openvpn")
+        assert real_entry or entry_protocol == "amnezia-wireguard"
         if real_entry:
             # The exit fixture also acts as the public underlay router. Device
             # traffic still enters entry only through its authenticated WG peer.
@@ -319,10 +322,17 @@ def scenario(protocol):
             if real_entry:
                 entry_material = directory / "entry-material"
                 entry_material.mkdir(mode=0o700)
-                initialized_entry = initialize_wireguard(entry_material, {
-                    "protocol": "amnezia-wireguard", "endpoint": "192.0.2.2", "port": 51821,
-                    "network": "10.201.0.0/24", "mtu": 1380, "awg": {},
-                }, "e" * 64)
+                entry_spec = {
+                    "protocol": entry_protocol, "endpoint": "192.0.2.2", "port": 51821,
+                    "network": "10.201.0.0/24", "mtu": 1380,
+                }
+                if entry_protocol == "amnezia-openvpn":
+                    from openvpn_material import initialize as initialize_entry
+                    entry_spec["transport"] = os.environ.get("AMNEZIA_TWO_HOP_TEST_ENTRY_TRANSPORT", "udp")
+                else:
+                    initialize_entry = initialize_wireguard
+                    entry_spec["awg"] = {}
+                initialized_entry = initialize_entry(entry_material, entry_spec, "e" * 64)
                 entry_record = private_record(entry_material / "material.json")
                 entry_config = directory / "entry-listener.json"
                 save_private(entry_config, {
@@ -339,18 +349,27 @@ def scenario(protocol):
                     })
                 wait_for(lambda: entry_owner.poll() is None and (entry_state / "status.json").exists(),
                          "production entry listener unavailable")
-                daemon = spawn("client", ["wireguard-go", "-f", "devicewg"])
-                wait_for(lambda: daemon.poll() is None and ns(
-                    "client", "ip", "link", "show", "dev", "devicewg", check=False).returncode == 0,
-                    "real device interface unavailable")
                 conf = directory / "client-first-leg.conf"
-                conf.write_text("\n".join(line for line in entry_record["material"]["nativeProfile"].splitlines()
-                    if not line.startswith(("Address =", "MTU ="))).replace(
-                        "PersistentKeepalive = 15", "PersistentKeepalive = 1") + "\n")
-                conf.chmod(0o600)
-                ns("client", "wg", "setconf", "devicewg", str(conf))
-                ns("client", "ip", "addr", "add", "10.201.0.2/24", "dev", "devicewg")
-                ns("client", "ip", "link", "set", "devicewg", "mtu", "1380", "up")
+                if entry_protocol == "amnezia-openvpn":
+                    conf.write_text(entry_record["material"]["nativeProfile"]
+                                    + "\ndev deviceovpn\ndev-type tun\ntun-mtu 1380\nverb 0\n")
+                    conf.chmod(0o600)
+                    daemon = spawn("client", ["openvpn", "--config", str(conf)])
+                    wait_for(lambda: daemon.poll() is None and b"10.201.0.2/24" in ns(
+                        "client", "ip", "-4", "addr", "show", "dev", "deviceovpn",
+                        check=False).stdout, "real OpenVPN device address unavailable")
+                else:
+                    daemon = spawn("client", ["wireguard-go", "-f", "devicewg"])
+                    wait_for(lambda: daemon.poll() is None and ns(
+                        "client", "ip", "link", "show", "dev", "devicewg", check=False).returncode == 0,
+                        "real device interface unavailable")
+                    conf.write_text("\n".join(line for line in entry_record["material"]["nativeProfile"].splitlines()
+                        if not line.startswith(("Address =", "MTU ="))).replace(
+                            "PersistentKeepalive = 15", "PersistentKeepalive = 1") + "\n")
+                    conf.chmod(0o600)
+                    ns("client", "wg", "setconf", "devicewg", str(conf))
+                    ns("client", "ip", "addr", "add", "10.201.0.2/24", "dev", "devicewg")
+                    ns("client", "ip", "link", "set", "devicewg", "mtu", "1380", "up")
             ns("client", "ip", "route", "add", "default", "via", "10.201.0.1")
             native, transport_port = setup_peer(protocol, directory, ns, spawn)
             spawn("internet" if real_exit else "exit", ["python3", "-c",
@@ -393,7 +412,7 @@ def scenario(protocol):
                 })
                 spawn("exit", [str(HELPERS / "amnezia-two-hop-health"), "--config", str(health_config)])
             spec = {
-                "version": 1, "pairId": PAIR, "entryProtocol": "amnezia-wireguard",
+                "version": 1, "pairId": PAIR, "entryProtocol": entry_protocol,
                 "exitProtocol": protocol, "wan": "eth0", "nativeProfile": native,
                 "endpoint": "192.0.2.100", "mtu": 1420, "bridgeAddress": "172.31.255.1/30",
                 "health": {"address": "172.30.255.1", "port": 62000,
@@ -461,7 +480,7 @@ def scenario(protocol):
             assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
             save_private(state / "control.json", {"version": 1, "pairId": PAIR, "admit": True})
             wait_for(lambda: status().get("admitted") is True, "activation never admitted users")
-            if real_entry:
+            if real_entry and entry_protocol == "amnezia-wireguard":
                 # The first handshake may have hit intentionally closed entry
                 # admission. Wait for its bounded native retransmission rather
                 # than racing a one-second data probe against that backoff.
@@ -472,6 +491,19 @@ def scenario(protocol):
                             return False
                     return True
                 wait_for(first_leg_authenticated, "real first-leg peers never authenticated after admission")
+            elif real_entry:
+                # Closed admission can leave the outer TCP connection in
+                # retransmission backoff. Require a fresh signed end-to-end
+                # response within the same bounded readiness window.
+                try:
+                    wait_for(lambda: ns("client", "python3", "-c", CLIENT_HEALTH,
+                                        "1", public_identity["publicKey"], check=False).returncode == 0,
+                             "OpenVPN first leg never delivered authenticated exit health")
+                except AssertionError:
+                    for role in ("entry", "client"):
+                        print(role, "TCP:", ns(role, "ss", "-tn").stdout.decode(), flush=True)
+                        print(role, "addresses:", ns(role, "ip", "-4", "addr").stdout.decode(), flush=True)
+                    raise
             if real_exit:
                 ns("exit", "nft", "insert", "rule", "inet", "amnezia_two_hop_exit", "forward", "counter")
                 ns("exit", "nft", "insert", "rule", "inet", "amnezia_two_hop_exit", "input", "counter")
@@ -481,6 +513,9 @@ def scenario(protocol):
                     print("public gateway status:", status(), flush=True)
                     for role, device in (("client", "devicewg"), ("entry", "wg0"),
                                          ("exit", "exitawg" if protocol == "amnezia-awg2" else "exitwg")):
+                        if (role in ("client", "entry") and entry_protocol == "amnezia-openvpn"
+                                or role == "exit" and protocol == "amnezia-openvpn"):
+                            continue
                         raw = ns(role, "wg" if device != "exitawg" else "awg",
                                  "show", device, "latest-handshakes").stdout.splitlines()
                         print(role, "handshakes:", [int(line.split()[1]) for line in raw], flush=True)
@@ -496,7 +531,7 @@ def scenario(protocol):
                 assert ns("entry", "python3", "-c", CLIENT_HEALTH.replace("0xa203", "0xa200"),
                           "1", public_identity["publicKey"], check=False).returncode != 0, (
                     "private signed health was reachable through the public underlay")
-            if real_entry:
+            if real_entry and entry_protocol == "amnezia-wireguard":
                 for role, interface in (("entry", "wg0"), ("client", "devicewg")):
                     handshakes = ns(role, "wg", "show", interface, "latest-handshakes").stdout.splitlines()
                     assert len(handshakes) == 1 and int(handshakes[0].split()[1]) > 0, (
@@ -564,7 +599,7 @@ add rule ip amnezia_runtime_fixture egress oifname "eth0" tcp dport TRANSPORT_PO
                           "exitwg" if protocol == "amnezia-wireguard" else "exitawg",
                           check=False).returncode != 0
             print("PASS: real", protocol,
-                  "(WireGuard device ingress)" if real_entry else "(synthetic device ingress)",
+                  f"({entry_protocol} device ingress)" if real_entry else "(synthetic device ingress)",
                   "(production exit owner)" if real_exit else "(fixture exit peer)",
                   "compiled exit health, DNS failure/recovery, closed staging, encrypted-link failure,"
                   " interface recovery, SIGKILL lease expiry and supervisor restart")

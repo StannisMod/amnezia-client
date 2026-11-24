@@ -36,14 +36,25 @@ class Spec:
                 and hashlib.sha256(canonical(material)).hexdigest() == self.digest
                 and hashlib.sha256(canonical(material["material"])).hexdigest() == material["materialDigest"],
                 "entry_listener_material_binding_changed")
-        self.protocol, _, self.network, _ = validate_wireguard(material["spec"])
-        require(self.protocol in ("amnezia-wireguard", "amnezia-awg2"), "unsupported_entry_listener")
-        self.tool = "wg" if self.protocol == "amnezia-wireguard" else "awg"
-        self.binary = "wireguard-go" if self.tool == "wg" else "amneziawg-go"
+        self.protocol = material["spec"]["protocol"]
+        self.openvpn = self.protocol == "amnezia-openvpn"
+        if self.openvpn:
+            from openvpn_material import validate, validate_material
+            self.network = validate(material["spec"])
+            validate_material(material["spec"], material["material"])
+            self.tool, self.binary = None, "openvpn"
+        else:
+            self.protocol, _, self.network, _ = validate_wireguard(material["spec"])
+            require(self.protocol in ("amnezia-wireguard", "amnezia-awg2"), "unsupported_entry_listener")
+            self.tool = "wg" if self.protocol == "amnezia-wireguard" else "awg"
+            self.binary = "wireguard-go" if self.tool == "wg" else "amneziawg-go"
         self.tunnel = ENTRY_INTERFACES[self.protocol]
         self.mtu = material["spec"]["mtu"]
         self.data = material["material"]
-        require(set(self.data) == {"serverConfig", "nativeProfile", "serverAddress", "mtu"}
+        fields = {"serverConfig", "nativeProfile", "serverAddress", "mtu"}
+        if self.openvpn:
+            fields.add("caPrivateKey")
+        require(set(self.data) == fields
                 and self.data["serverAddress"] == f"{self.network[1]}/{self.network.prefixlen}"
                 and self.data["mtu"] == self.mtu and isinstance(self.data["serverConfig"], str)
                 and len(self.data["serverConfig"]) <= 32768, "invalid_entry_listener_material")
@@ -71,18 +82,27 @@ def serve(spec, directory):
         require(not any(directory.iterdir()), "entry_listener_state_not_empty")
         signal.signal(signal.SIGTERM, halt)
         signal.signal(signal.SIGINT, halt)
-        publish_bytes(directory / "server.conf", spec.data["serverConfig"].encode())
+        config = spec.data["serverConfig"]
+        if spec.openvpn:
+            require(config.count("\ndev exitovpn\n") == 1, "invalid_entry_openvpn_interface")
+            config = config.replace("\ndev exitovpn\n", f"\ndev {spec.tunnel}\n")
+        publish_bytes(directory / "server.conf", config.encode())
         started = True
-        child = spawn_bound([spec.binary, "-f", spec.tunnel])
+        # OpenVPN --mark marks encrypted outer packets only. Gateway retains
+        # exclusive ownership of inner routing and expiring admission leases.
+        child = spawn_bound(
+            [spec.binary, "--config", str(directory / "server.conf"), "--mark", "0xa201"]
+            if spec.openvpn else [spec.binary, "-f", spec.tunnel])
         deadline = time.monotonic() + 15
         while run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode:
             require(not stop and child.poll() is None and time.monotonic() < deadline,
                     "entry_listener_interface_timeout")
             time.sleep(0.05)
-        run([spec.tool, "setconf", spec.tunnel, str(directory / "server.conf")])
-        # Outer first-leg responses must use the public underlay, never hop0.
-        run([spec.tool, "set", spec.tunnel, "fwmark", "0xa201"])
-        run(["ip", "addr", "add", spec.data["serverAddress"], "dev", spec.tunnel])
+        if not spec.openvpn:
+            run([spec.tool, "setconf", spec.tunnel, str(directory / "server.conf")])
+            # Outer first-leg responses must use the public underlay, never hop0.
+            run([spec.tool, "set", spec.tunnel, "fwmark", "0xa201"])
+            run(["ip", "addr", "add", spec.data["serverAddress"], "dev", spec.tunnel])
         run(["ip", "link", "set", spec.tunnel, "mtu", str(spec.mtu), "up"])
         while not stop:
             require(child.poll() is None and run(

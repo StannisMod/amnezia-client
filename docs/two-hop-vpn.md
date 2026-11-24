@@ -895,6 +895,14 @@ recover/replay without regenerating keys, reject completed-material loss and
 invalid public input, and retain activation-required export rejection.
 Python 150/150 and focused Qt CTest 3/3 passed. The Docker call is a test double
 in this increment; real entry provisioning/runtime/device lifecycle remain open.
+The first-leg listener now supports OpenVPN `tun0`, with encrypted outer replies
+marked for underlay routing; gateway still exclusively owns admission/firewall.
+Source-mounted real OpenVPN UDP ingress → managed WG exit passed signed health,
+closed staging, DNS/transport failure/recovery, interface recreation, SIGKILL
+lease expiry and supervisor restart in isolated namespaces. Python 151/151 and
+focused Qt 3/3 passed. TCP ingress established an outer connection but failed
+the bounded fresh signed-health readiness check: TCP ingress remains unverified.
+These are runtime tests, not host activation/export or installed-app acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
