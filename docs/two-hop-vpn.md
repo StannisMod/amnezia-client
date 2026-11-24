@@ -1035,6 +1035,14 @@ package SHA256
 `a74b995d45d4fce1c1a248a2f8f7d2c9fa80111c5d82b1854732d1e47ec16118`.
 Domain/per-app, other OpenVPN ingress combinations/transports, ownership-crash
 recovery, other platforms, cold bootstrap and Internet acceptance remain open.
+The following installed-app batch (`sh_20da3bbff0013BKs3oX3GcBt33`)
+passed all three scenarios, each 3 passed / 0 failed / 0 skipped:
+UDP OpenVPN→WG with controlled system-resolved domain routing and per-app
+include (777803ms), the same with per-app exclude (791194ms), and TCP
+OpenVPN→WG CIDR/port split/lifecycle (713667ms). Selected and DIRECT TCP/UDP
+source identities, exit-loss blocking/DIRECT survival, signed reconnect and
+ordered removal were exercised. These close the listed domain/app checks for
+UDP OpenVPN→WG, not all transports/combinations or public Internet acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
