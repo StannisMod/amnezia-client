@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two
 from entry_material_job import EntryMaterialJob, validate
 from exit_protocol_data import initialize_wireguard, private_record
 from image_job import REQUEST_FIELDS, SOURCE_LABEL
+from openvpn_material import initialize as initialize_openvpn
 from test_exit_protocol_data import spec
 
 
@@ -37,6 +38,7 @@ class EntryMaterialJobTest(unittest.TestCase):
             fail = False
             source = "a" * 64
             runs = 0
+            lose_reply = False
 
             def call(self, arguments):
                 if arguments[:2] == ["image", "inspect"]:
@@ -51,8 +53,16 @@ class EntryMaterialJobTest(unittest.TestCase):
                 def key(*_args):
                     count.append(1)
                     return base64.b64encode(bytes([len(count)]) * 32) + b"\n"
-                result = initialize_wireguard(test.directory / "entry-material",
-                    test.request["protocolSpec"], validate(test.request)[0], key)
+                if test.request["protocolSpec"]["protocol"] == "amnezia-openvpn":
+                    assert any("from openvpn_material import initialize as initialize_protocol;" in arg
+                               for arg in arguments)
+                    result = initialize_openvpn(test.directory / "entry-material",
+                        test.request["protocolSpec"], validate(test.request)[0])
+                else:
+                    result = initialize_wireguard(test.directory / "entry-material",
+                        test.request["protocolSpec"], validate(test.request)[0], key)
+                if self.lose_reply:
+                    raise RuntimeError("lost_material_reply_after_generation")
                 return json.dumps(result).encode()
         self.docker = Docker()
         self.job = EntryMaterialJob(self.directory, self.docker)
@@ -92,6 +102,42 @@ class EntryMaterialJobTest(unittest.TestCase):
         self.assertEqual(self.docker.runs, 0)
         with self.assertRaises(ValueError):
             validate({**self.request, "role": "exit"})
+
+    def test_openvpn_private_generation_lost_reply_replay_and_no_export(self):
+        self.request["protocolSpec"] = {
+            "protocol": "amnezia-openvpn", "endpoint": "192.0.2.100",
+            "port": 1194, "network": "10.201.0.0/24", "mtu": 1280, "transport": "tcp",
+        }
+        self.docker.lose_reply = True
+        with self.assertRaisesRegex(RuntimeError, "after_generation"):
+            self.job.run_once(self.request)
+        path = self.directory / "entry-material/material.json"
+        before = path.read_bytes()
+        self.assertFalse(private_record(self.directory / "entry-material-job.json")["complete"])
+        self.docker.lose_reply = False
+        with patch("openvpn_material.create", side_effect=AssertionError("regenerated identity")):
+            receipt = self.job.run_once(self.request)
+            self.assertEqual(self.job.run_once(self.request), receipt)
+        self.assertTrue(receipt["complete"])
+        self.assertEqual(path.read_bytes(), before)
+        material = private_record(path)["material"]
+        for secret in ("caPrivateKey", "nativeProfile", "serverConfig"):
+            self.assertNotIn(material[secret], json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, "requires_activation"):
+            self.job.export_client(self.request, 0)
+        path.unlink()
+        runs = self.docker.runs
+        with self.assertRaises(ValueError):
+            self.job.run_once(self.request)
+        self.assertEqual(self.docker.runs, runs)
+
+    def test_openvpn_invalid_public_request_rejected(self):
+        valid = {"protocol": "amnezia-openvpn", "endpoint": "192.0.2.100",
+                 "port": 1194, "network": "10.201.0.0/24", "mtu": 1280, "transport": "udp"}
+        for field, value in (("transport", "tcp\nplugin bad"), ("port", True),
+                             ("network", "0.0.0.0/24"), ("caPrivateKey", "secret")):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                validate({**self.request, "protocolSpec": {**valid, field: value}})
 
 
 if __name__ == "__main__":

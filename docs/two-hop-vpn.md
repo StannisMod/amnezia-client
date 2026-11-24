@@ -888,6 +888,13 @@ acceptance (519.3 seconds, 3 passed, 0 failed/skipped), including signed
 Connected, TCP/UDP VPN/DIRECT identities, exit-loss blocking, explicit reconnect
 and removal. This closes controlled TCP coverage for that combination, not
 cold-bootstrap reliability or public Internet acceptance.
+OpenVPN entry-owned material initialization now uses the common bound durable
+job, without enabling ingress installation or profile export. Root-container
+regression tests generate real OpenSSL material, lose the reply after generation,
+recover/replay without regenerating keys, reject completed-material loss and
+invalid public input, and retain activation-required export rejection.
+Python 150/150 and focused Qt CTest 3/3 passed. The Docker call is a test double
+in this increment; real entry provisioning/runtime/device lifecycle remain open.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

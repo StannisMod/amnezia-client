@@ -24,9 +24,13 @@ def validate(request):
             and re.fullmatch(r"sha256:[0-9a-f]{64}", request["imageId"]),
             "invalid_entry_material_image")
     spec = request["protocolSpec"]
-    validate_wireguard(spec)
-    require(spec["protocol"] in ("amnezia-wireguard", "amnezia-awg2")
-            and "HeaderProtectionKey" not in spec["awg"], "unsupported_public_entry_material_spec")
+    if isinstance(spec, dict) and spec.get("protocol") == "amnezia-openvpn":
+        from openvpn_material import validate as validate_openvpn
+        validate_openvpn(spec)
+    else:
+        validate_wireguard(spec)
+        require(spec["protocol"] in ("amnezia-wireguard", "amnezia-awg2")
+                and "HeaderProtectionKey" not in spec["awg"], "unsupported_public_entry_material_spec")
     return hashlib.sha256(canonical(request)).hexdigest(), image
 
 
