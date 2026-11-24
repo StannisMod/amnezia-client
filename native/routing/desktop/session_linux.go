@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/StannisMod/amnezia-client/native/routing/engine"
@@ -32,6 +33,8 @@ const rulePriority = 1 // after the kernel local table, before native policy
 const socketMark = uint32(0x40000000)
 
 type Session struct {
+	nativeStats  func() (tunnel.Stats, error)
+	closed       atomic.Bool
 	core         *mobile.Session
 	routes       []netlink.Route
 	rules        []*netlink.Rule
@@ -185,7 +188,12 @@ func StartNativeTunnel(ctx context.Context, raw []byte, manageDNS bool, owner *O
 	if err != nil {
 		return nil, err
 	}
-	return start(ctx, raw, manageDNS, &sockets)
+	session, err := start(ctx, raw, manageDNS, &sockets)
+	if err != nil {
+		return nil, err
+	}
+	session.nativeStats = owner.Stats
+	return session, nil
 }
 
 func start(ctx context.Context, raw []byte, manageDNS bool, nativeTunnel *engine.Underlay) (*Session, error) {
@@ -339,10 +347,16 @@ func start(ctx context.Context, raw []byte, manageDNS bool, nativeTunnel *engine
 }
 
 func (s *Session) Stats() (tunnel.Stats, error) {
+	if s.closed.Load() {
+		return tunnel.Stats{}, errors.New("VPN runtime closed")
+	}
 	if s.dns != nil {
 		if err := s.dns.Err(); err != nil {
 			return tunnel.Stats{}, err
 		}
+	}
+	if s.nativeStats != nil {
+		return s.nativeStats()
 	}
 	return s.core.Stats()
 }
@@ -360,6 +374,7 @@ func (s *Session) Abort() error { return s.close(true) }
 func (s *Session) close(preserve bool) error {
 	var errs []error
 	s.once.Do(func() {
+		s.closed.Store(true)
 		if s.dns != nil {
 			s.dns.Close()
 		}

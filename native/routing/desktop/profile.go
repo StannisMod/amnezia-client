@@ -35,6 +35,10 @@ func text(v any) string {
 // Desktop app scope precedes domain routing; OS kill-switch integration is
 // checked independently by the service.
 func ProfileSession(raw []byte) (engine.SessionConfig, error) {
+	return profileSession(raw, false)
+}
+
+func profileSession(raw []byte, native bool) (engine.SessionConfig, error) {
 	var profile struct {
 		Protocol  string            `json:"protocol"`
 		DNS       string            `json:"dns1"`
@@ -51,7 +55,9 @@ func ProfileSession(raw []byte) (engine.SessionConfig, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
-	if err := d.Decode(&profile); err != nil || (profile.Protocol != "awg" && profile.Protocol != "wireguard") {
+	if err := d.Decode(&profile); err != nil ||
+		(!native && profile.Protocol != "awg" && profile.Protocol != "wireguard") ||
+		(native && profile.Protocol != "openvpn") {
 		return engine.SessionConfig{}, errors.New("unsupported routed desktop transport")
 	}
 	resolver, err := netip.ParseAddr(profile.DNS)
@@ -88,6 +94,13 @@ func ProfileSession(raw []byte) (engine.SessionConfig, error) {
 	}
 	if resolver.IsLoopback() {
 		config.ResolverAction = rules.Direct
+	}
+	if native {
+		if profile.AWG != nil || profile.WireGuard != nil {
+			return config, errors.New("native profile cannot contain another VPN transport")
+		}
+		config.VPN = &engine.TransportConfig{Type: "native-tunnel", NativeTunnel: true}
+		return config, nil
 	}
 	wg := profile.AWG
 	if profile.Protocol == "wireguard" {

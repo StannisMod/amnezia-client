@@ -13,6 +13,8 @@ import sys
 import tempfile
 import time
 import threading
+import json
+import select
 
 SCRIPTS = Path("/src/client/server_scripts/two_hop")
 sys.path.insert(0, str(SCRIPTS))
@@ -20,6 +22,75 @@ sys.path.insert(0, str(SCRIPTS))
 
 def run(*argv):
     return subprocess.run(argv, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+def native_helper_lifecycle(client_config, root, processes):
+    helper = os.environ.get("AMNEZIA_NATIVE_TUN_HELPER")
+    if not helper:
+        return
+    for owner_loss in (False, True):
+        client = subprocess.Popen(["ip", "netns", "exec", "client",
+            "/work/build/service/server/openvpn", "--config", str(client_config)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        processes.append(client)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            links = run("ip", "-n", "client", "-j", "addr", "show").stdout
+            if any(row.get("ifname") == "probe0" and row.get("addr_info") for row in json.loads(links)):
+                break
+            time.sleep(0.05)
+        else:
+            raise RuntimeError("native helper owner TUN unavailable")
+        cache = root / "native-helper-cache"
+        command = ["ip", "netns", "exec", "client", helper, "--cache-dir", str(cache)]
+        child = subprocess.Popen([*command, "--no-system-dns", "--native-owner-pid", str(client.pid)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        processes.append(child)
+        child.stdin.write(json.dumps({"protocol": "openvpn", "dns1": "10.202.0.1",
+            "sing_box_routing": {"version": 2, "default": "direct", "rules": [
+                {"kind": "cidr", "value": "10.202.0.1/32", "action": "vpn",
+                 "network": "udp", "ports": "18082"}]}}).encode() + b"\n")
+        child.stdin.flush()
+        buffered = b""
+        def event(kind):
+            nonlocal buffered
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                while b"\n" in buffered:
+                    line, buffered = buffered.split(b"\n", 1)
+                    row = json.loads(line)
+                    if row.get("type") == kind:
+                        return row
+                    if row.get("type") == "error":
+                        raise RuntimeError("native helper startup/lifecycle error")
+                if select.select([child.stdout], [], [], 0.1)[0]:
+                    chunk = os.read(child.stdout.fileno(), 65536)
+                    if not chunk:
+                        raise RuntimeError("native helper unexpected EOF")
+                    buffered += chunk
+            raise RuntimeError("native helper event deadline")
+        event("ready")
+        status = event("status")
+        assert status["connected"] is True and status["lastHandshakeMs"] == 0
+        if owner_loss:
+            client.terminate()
+            client.wait(timeout=5)
+            assert event("error")["message"] == "routing statistics unavailable"
+        else:
+            child.stdin.write(b"stop\n")
+            child.stdin.flush()
+        child.wait(timeout=5)
+        assert child.returncode == 0
+        links = json.loads(run("ip", "-n", "client", "-j", "link", "show").stdout)
+        assert not any(row["ifname"] == "amnrouting0" for row in links)
+        rules = json.loads(run("ip", "-n", "client", "-j", "rule", "show").stdout)
+        assert any(str(row.get("table")) == "20313" for row in rules) == owner_loss
+        run(*command, "--recover")
+        rules = json.loads(run("ip", "-n", "client", "-j", "rule", "show").stdout)
+        assert not any(str(row.get("table")) == "20313" for row in rules)
+        if not owner_loss:
+            client.terminate()
+            client.wait(timeout=5)
+    print("PASS: native helper service-sibling readiness, counters, stop, owner loss and explicit recovery", flush=True)
 
 
 def signer(key):
@@ -152,6 +223,7 @@ def main():
                         check=True, timeout=30)
                     client.wait(timeout=5)
                     run("ip", "-n", "client", "route", "del", "10.202.0.1/32")
+                    native_helper_lifecycle(client_config, root, processes)
                     for child in (server, health):
                         child.terminate()
                         child.wait(timeout=5)

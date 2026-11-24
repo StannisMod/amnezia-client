@@ -27,6 +27,7 @@ func main() {
 	noDNS := flag.Bool("no-system-dns", false, "isolated namespace test only: caller supplies resolver configuration")
 	recoverOnly := flag.Bool("recover", false, "explicit recovery of recognized fail-closed state after a child crash")
 	cacheDir := flag.String("cache-dir", desktop.DefaultCacheDir(), "private service cache directory")
+	ownerPID := flag.Int("native-owner-pid", 0, "Linux service-owned native transport sibling; never a profile field")
 	flag.Parse()
 	lock, err := desktop.PreparePrivateCache(*cacheDir)
 	if err != nil {
@@ -50,7 +51,7 @@ func main() {
 		fail("missing routing profile")
 		return
 	}
-	config, err := desktop.ProfileSession(input.Bytes())
+	config, err := profileSession(input.Bytes(), *ownerPID)
 	if err != nil {
 		fail(err.Error())
 		return
@@ -68,7 +69,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	stage = "session"
-	session, err := desktop.Start(ctx, rawConfig, !*noDNS)
+	session, statsSnapshot, err := startSession(ctx, rawConfig, !*noDNS, *ownerPID)
 	if err != nil {
 		fail(err.Error())
 		return
@@ -135,17 +136,27 @@ func main() {
 				}
 			}
 		case <-ticker.C:
-			stats, err := session.Stats()
+			stats, err := statsSnapshot()
 			if err != nil {
 				fail("routing statistics unavailable")
 				session.Abort()
 				return
 			}
-			if !connected && stats.LastHandshake > 0 {
+			// Native process readiness is not an authenticated two-hop result.
+			// The client must still complete its pinned signed path probe before
+			// publishing Connected. Never invent a native WG handshake timestamp.
+			if !connected && (stats.LastHandshake > 0 || *ownerPID != 0) {
 				connected = true
 				write(map[string]any{"type": "connected", "pubkey": config.PeerPublicKey()})
 			}
-			write(map[string]any{"type": "status", "routing": session.Diagnostics(), "connected": connected, "rxBytes": stats.RXBytes, "txBytes": stats.TXBytes, "lastHandshakeMs": stats.LastHandshake * 1000, "deviceIpv4Address": "172.19.0.1", "serverIpv4Gateway": "172.19.0.2"})
+			status := map[string]any{"type": "status", "routing": session.Diagnostics(), "connected": connected, "rxBytes": stats.RXBytes, "txBytes": stats.TXBytes, "lastHandshakeMs": stats.LastHandshake * 1000}
+			if *ownerPID == 0 {
+				status["deviceIpv4Address"] = "172.19.0.1"
+				status["serverIpv4Gateway"] = "172.19.0.2"
+			}
+			// Native addresses/gateway belong to OpenVPN's management state;
+			// never publish the unrelated in-process WG netstack addresses.
+			write(status)
 		}
 	}
 }

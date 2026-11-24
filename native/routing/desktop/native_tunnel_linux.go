@@ -13,7 +13,41 @@ import (
 	"strings"
 
 	"github.com/StannisMod/amnezia-client/native/routing/engine"
+	"github.com/StannisMod/amnezia-client/native/routing/tunnel"
+	"github.com/sagernet/netlink"
 )
+
+// ProfileNativeTunnel deliberately does not parse private OpenVPN material.
+// The service's existing native process owns it; this profile carries policies.
+func ProfileNativeTunnel(raw []byte) (engine.SessionConfig, error) {
+	return profileSession(raw, true)
+}
+
+// SnapshotServiceOwnedTUN rejects arbitrary PID selection at the private helper
+// boundary. The transport and helper must be children of the same live service.
+func SnapshotServiceOwnedTUN(pid int) (*OwnedTUN, error) {
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil || len(data) > 8192 {
+		return nil, errors.New("native service child unavailable")
+	}
+	end := strings.LastIndexByte(string(data), ')')
+	if end < 0 {
+		return nil, errors.New("invalid native service child")
+	}
+	fields := strings.Fields(string(data[end+1:]))
+	if len(fields) < 2 || fields[1] != strconv.Itoa(os.Getppid()) || os.Getppid() <= 1 {
+		return nil, errors.New("native tunnel is not a sibling service child")
+	}
+	owner, err := SnapshotOwnedTUN(pid)
+	if err != nil {
+		return nil, err
+	}
+	owner.parent = os.Getppid()
+	if err := owner.check(); err != nil {
+		return nil, err
+	}
+	return owner, nil
+}
 
 // OwnedTUN is a process-lifetime snapshot, not a user-supplied interface name.
 // Only the privileged native launcher may supply its own child's PID.
@@ -24,6 +58,7 @@ type OwnedTUN struct {
 	namespace string
 	name      string
 	index     int
+	parent    int
 }
 
 type ownedConn struct {
@@ -153,6 +188,17 @@ func (owner *OwnedTUN) check() error {
 	if owner == nil {
 		return errors.New("missing native tunnel owner")
 	}
+	if owner.parent != 0 {
+		data, err := os.ReadFile("/proc/" + strconv.Itoa(owner.pid) + "/stat")
+		end := strings.LastIndexByte(string(data), ')')
+		if err != nil || end < 0 || len(data) > 8192 || os.Getppid() != owner.parent {
+			return errors.New("native service ownership changed")
+		}
+		fields := strings.Fields(string(data[end+1:]))
+		if len(fields) < 2 || fields[1] != strconv.Itoa(owner.parent) {
+			return errors.New("native service ownership changed")
+		}
+	}
 	start, err := processStart(owner.pid)
 	namespace, nsErr := os.Readlink("/proc/" + strconv.Itoa(owner.pid) + "/ns/net")
 	local, localErr := os.Readlink("/proc/self/ns/net")
@@ -167,6 +213,23 @@ func (owner *OwnedTUN) check() error {
 		return errors.New("native tunnel interface ownership changed")
 	}
 	return nil
+}
+
+// Stats reports kernel transport counters, never a fabricated WG handshake.
+// Failure is also the helper's periodic owner-loss signal.
+func (owner *OwnedTUN) Stats() (tunnel.Stats, error) {
+	if err := owner.check(); err != nil {
+		return tunnel.Stats{}, err
+	}
+	link, err := netlink.LinkByIndex(owner.index)
+	if err != nil || link.Attrs().Statistics == nil {
+		return tunnel.Stats{}, errors.New("native tunnel statistics unavailable")
+	}
+	stats := *link.Attrs().Statistics
+	if err := owner.check(); err != nil {
+		return tunnel.Stats{}, err
+	}
+	return tunnel.Stats{RXBytes: stats.RxBytes, TXBytes: stats.TxBytes}, nil
 }
 
 func (owner *OwnedTUN) source(ipv6 bool) (net.IP, error) {

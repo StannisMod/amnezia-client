@@ -38,7 +38,7 @@ func TestRealOwnedTUNSocketProvider(t *testing.T) {
 	var owner *OwnedTUN
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		owner, err = SnapshotOwnedTUN(pid)
+		owner, err = SnapshotServiceOwnedTUN(pid)
 		if err == nil {
 			break
 		}
@@ -194,6 +194,10 @@ func TestRealOwnedTUNSocketProvider(t *testing.T) {
 		}
 	}
 	checkFlows(true)
+	stats, err := owner.Stats()
+	if err != nil || stats.RXBytes == 0 || stats.TXBytes == 0 || stats.LastHandshake != 0 {
+		t.Fatalf("native kernel counters/handshake invalid: %+v %v", stats, err)
+	}
 	if err := exec.Command("ip", "link", "set", "probe0", "down").Run(); err != nil {
 		t.Fatal(err)
 	}
@@ -208,6 +212,9 @@ func TestRealOwnedTUNSocketProvider(t *testing.T) {
 	if _, err := sockets.ListenPacket(ctx, "udp4", "0.0.0.0:0"); err == nil {
 		t.Fatal("lost native tunnel allocated UDP")
 	}
+	if _, err := owner.Stats(); err == nil {
+		t.Fatal("native statistics concealed ownership loss")
+	}
 	if _, err := packet.WriteTo(nonce, target); err == nil {
 		t.Fatal("previously allocated UDP socket ignored lost ownership")
 	}
@@ -218,6 +225,9 @@ func TestRealOwnedTUNSocketProvider(t *testing.T) {
 	checkFlows(true)
 	if err := capture.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := capture.Stats(); err == nil {
+		t.Fatal("closed capture still reported a live native session")
 	}
 	if _, err := net.InterfaceByName(InterfaceName); err == nil {
 		t.Fatal("capture interface remained after removal")

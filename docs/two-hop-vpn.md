@@ -994,6 +994,23 @@ Internet acceptance. No installed OpenVPN split failure is marked resolved.
 Service-owned OpenVPN-to-routing-helper IPC, native transport statistics/owner
 loss notification, GUI routing selection and full DNS/application lifecycle
 integration remain necessary before enabling the application path.
+The routing helper now accepts a Linux-only `--native-owner-pid` launch argument,
+not a profile field. It requires the native transport to be a sibling child of
+the same live service (PID 1/reparented ownership rejected), and rechecks this
+binding during socket I/O and statistics snapshots. Native OpenVPN policy
+conversion preserves the shared rules, application scope and resolver policy
+without parsing native VPN secrets; the legacy helper entry point still rejects
+OpenVPN. Native statistics use kernel TUN counters, with no invented handshake
+or WG netstack addresses. DNS monitoring stays in `Session.Stats`; ownership
+loss aborts the shared capture while preserving its blackhole until explicit
+service recovery, while a normal stop removes owned state.
+The real UDP/TCP fixture additionally launches the actual statically-built helper
+and checks ready/status, zero handshake timestamp, graceful stop, owner loss,
+retained fail-closed policy and explicit recovery. This uses `--no-system-dns`;
+it is NOT evidence of installed service/D-Bus DNS lifecycle acceptance.
+Go engine/desktop/mobile/helper tests and Windows helper cross-build passed.
+Qt service IPC launch/binding and client selection are still not integrated,
+so the previously failing installed-app split acceptance remains outstanding.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
