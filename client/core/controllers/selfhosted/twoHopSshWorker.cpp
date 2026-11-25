@@ -44,7 +44,12 @@ bool validRuntime(const TwoHopOperation &operation, const QJsonObject &runtime)
         || !runtime.value("entryPort").isDouble()
         || runtime.value("entryPort").toDouble() != runtime.value("entryPort").toInt()
         || runtime.value("entryPort").toInt() < 1 || runtime.value("entryPort").toInt() > 65535
-        || (runtime.value("entryTransport").toString() != "udp" && runtime.value("entryTransport").toString() != "tcp"))
+        || (runtime.value("entryTransport").toString() != "udp" && runtime.value("entryTransport").toString() != "tcp"
+            && runtime.value("entryTransport").toString() != "tcp+udp"))
+        return false;
+    if (operation.topology.entryProtocol == DockerContainer::SSXray)
+        return runtime.value("entryTransport").toString() == "tcp+udp";
+    if (runtime.value("entryTransport").toString() == "tcp+udp")
         return false;
     return (operation.topology.entryProtocol != DockerContainer::WireGuard
             && operation.topology.entryProtocol != DockerContainer::Awg

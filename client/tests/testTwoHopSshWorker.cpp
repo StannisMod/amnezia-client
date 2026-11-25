@@ -211,6 +211,25 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void shadowsocksEntryRuntimeRequiresDualTransport()
+    {
+        auto op = operation();
+        op.topology.entryProtocol = DockerContainer::SSXray;
+        auto config = gateway();
+        config.insert("entryProtocol", "amnezia-ssxray");
+        auto owner = runtime();
+        owner.insert("entryProtocol", "amnezia-ssxray");
+        owner.insert("entryTransport", "tcp+udp");
+        QVERIFY(TwoHopEntryPlan::create(op, config, owner));
+        for (const auto &transport : {"tcp", "udp"}) {
+            owner.insert("entryTransport", transport);
+            QVERIFY(!TwoHopEntryPlan::create(op, config, owner));
+        }
+        owner = runtime();
+        owner.insert("entryTransport", "tcp+udp");
+        QVERIFY(!TwoHopEntryPlan::create(operation(), gateway(), owner));
+    }
+
     void shadowsocksPrivateDeviceCompositionRejectsRoutingBypasses()
     {
         SecureQSettings settings("TwoHopWorkerTest", "ss-device-compose", nullptr, false);

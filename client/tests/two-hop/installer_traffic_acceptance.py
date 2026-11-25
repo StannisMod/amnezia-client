@@ -56,7 +56,7 @@ def main():
     protocol = container["container"]
     health = container["twoHopHealth"]
     if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_APP") == "1":
-        assert protocol in ("amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn")
+        assert protocol in ("amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn", "amnezia-ssxray")
         app_acceptance(client, exit_host, health, resolver, entry_host)
         return
     assert protocol in ("amnezia-wireguard", "amnezia-awg2")
