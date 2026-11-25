@@ -211,6 +211,21 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void shadowsocksPublicSpecRequiresExactDualTransport()
+    {
+        QJsonObject spec {{"protocol", "amnezia-ssxray"}, {"endpoint", "192.0.2.2"},
+            {"network", "10.201.0.0/24"}, {"port", 443}, {"mtu", 1280}, {"transport", "tcp+udp"}};
+        QVERIFY(TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-ssxray"));
+        QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-wireguard"));
+        for (const auto &transport : {"tcp", "udp", ""}) {
+            auto changed = spec;
+            changed.insert("transport", transport);
+            QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(changed, "amnezia-ssxray"));
+        }
+        spec.insert("password", "must-not-be-public");
+        QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-ssxray"));
+    }
+
     void validatesPublicOpenVpnExitSpecWithoutPrivateOptions()
     {
         QJsonObject spec {{"protocol", "amnezia-openvpn"}, {"endpoint", "192.0.2.100"},

@@ -1144,6 +1144,14 @@ tests reject export before activation and after health loss, preserve replay,
 and require exact-hash cleanup. Docker/runtime-health observations in these
 tests are fixtures; real host deployment and installed-app evidence remain
 outstanding, as does Qt installer approval integration.
+Qt worker public-spec admission now accepts Shadowsocks only with exact
+`tcp+udp` transport; coordinator binds entry runtime transport to that spec.
+Negative tests reject single-transport, wrong-protocol and public-password
+requests. Linux build/CTest passed 37/37 and IFW package was generated
+(`sh_21258d6dc001B7FXPH7EPwQoWr`, SHA256
+`016b2c3bfa460d86dd0f09dd4f8248909b8cc21f856ab73a57de55eff9dc1d96`).
+Private profile import, wizard request generation and actual installed-app
+Shadowsocks acceptance are still unfinished.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

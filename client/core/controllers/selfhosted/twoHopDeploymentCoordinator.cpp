@@ -58,7 +58,8 @@ std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::
         || inputs.entryRuntime.value("entryProtocol") != descriptor.value("entryProtocol")
         || inputs.entryRuntime.value("entryPort") != inputs.entryProtocolSpec.value("port")
         || inputs.entryRuntime.value("entryTransport") != (
-            inputs.entryProtocolSpec.value("protocol") == "amnezia-openvpn"
+            (inputs.entryProtocolSpec.value("protocol") == "amnezia-openvpn"
+             || inputs.entryProtocolSpec.value("protocol") == "amnezia-ssxray")
                 ? inputs.entryProtocolSpec.value("transport") : QJsonValue("udp")))
         return std::nullopt;
     for (const auto &resolver : inputs.exitHealth.value("resolvers").toArray()) {

@@ -452,19 +452,22 @@ bool TwoHopSshWorker::validPublicProtocolSpec(const QJsonObject &spec, const QSt
 {
     const auto protocol = spec.value("protocol").toString();
     const bool openVpn = protocol == "amnezia-openvpn";
+    const bool shadowsocks = protocol == "amnezia-ssxray";
     static const QRegularExpression ipv4(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\z"));
     static const QRegularExpression subnet(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}\\z"));
     if (spec.size() != 6 || protocol != expectedProtocol
-        || (protocol != "amnezia-wireguard" && protocol != "amnezia-awg2" && !openVpn)
+        || (protocol != "amnezia-wireguard" && protocol != "amnezia-awg2" && !openVpn && !shadowsocks)
         || !ipv4.match(spec.value("endpoint").toString()).hasMatch()
         || !subnet.match(spec.value("network").toString()).hasMatch()
         || !spec.value("port").isDouble() || spec.value("port").toDouble() != spec.value("port").toInt()
         || spec.value("port").toInt() < 1 || spec.value("port").toInt() > 65535
         || !spec.value("mtu").isDouble() || spec.value("mtu").toDouble() != spec.value("mtu").toInt()
         || spec.value("mtu").toInt() < 576 || spec.value("mtu").toInt() > 1420
-        || (!openVpn && !spec.value("awg").isObject())
+        || (!openVpn && !shadowsocks && !spec.value("awg").isObject())
         || QJsonDocument(spec).toJson(QJsonDocument::Compact).size() > 16384)
         return false;
+    if (shadowsocks)
+        return spec.value("transport").isString() && spec.value("transport").toString() == "tcp+udp";
     if (openVpn)
         return spec.value("transport").isString()
             && (spec.value("transport").toString() == "udp" || spec.value("transport").toString() == "tcp");
