@@ -9,7 +9,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two_hop"))
 
-from exit_protocol_data import create_wireguard, initialize_wireguard, private_record, publish_record
+from exit_protocol_data import (create_wireguard, initialize_wireguard, private_record, publish_record,
+                                _validate_wireguard_material, validate_wireguard, protected_awg_parameters)
 
 
 def spec(protocol="amnezia-wireguard"):
@@ -50,6 +51,83 @@ class ExitProtocolDataTest(unittest.TestCase):
             for name, raw in value["awg"].items():
                 for field in ("serverConfig", "nativeProfile"):
                     self.assertIn(f"{name} = {raw}\n", result[field])
+
+    def test_generated_header_protection_is_private_shared_and_fresh(self):
+        value = spec("amnezia-awg2")
+        value["headerProtection"] = True
+        value["awg"] = {"S1": "12", "S2": "68"}
+        original = copy.deepcopy(value)
+        results = [self.render(value), self.render(value)]
+        keys = []
+        for material in results:
+            _validate_wireguard_material(value, material)
+            fields = dict(line.split(" = ", 1) for line in material["nativeProfile"].splitlines()
+                          if " = " in line)
+            shared = fields["HeaderProtectionKey"]
+            self.assertEqual(len(base64.b64decode(shared, validate=True)), 32)
+            self.assertNotEqual(base64.b64decode(shared), bytes(32))
+            self.assertIn("HeaderProtectionKey = " + shared + "\n", material["serverConfig"])
+            self.assertEqual(fields["S2"], "69")  # 12+148 collides with 68+92.
+            self.assertEqual(fields["S3"], "12")
+            self.assertEqual(fields["S4"], "12")
+            self.assertNotIn(shared, json.dumps(value))
+            keys.append(shared)
+        self.assertNotEqual(keys[0], keys[1])
+        self.assertEqual(value, original)
+        corrupted = copy.deepcopy(results[0])
+        corrupted["serverConfig"] = corrupted["serverConfig"].replace(keys[0], keys[1])
+        with self.assertRaises(ValueError):
+            _validate_wireguard_material(value, corrupted)
+        corrupted = copy.deepcopy(results[0])
+        corrupted["nativeProfile"] = corrupted["nativeProfile"].replace(
+            "HeaderProtectionKey = " + keys[0] + "\n", "")
+        with self.assertRaises(ValueError):
+            _validate_wireguard_material(value, corrupted)
+
+    def test_header_protection_policy_types_and_padding(self):
+        for protocol in ("amnezia-wireguard", "amnezia-awg"):
+            value = spec(protocol)
+            value["headerProtection"] = True
+            with self.assertRaises(ValueError):
+                validate_wireguard(value)
+        for invalid in (None, 1, "true", {}, []):
+            value = spec("amnezia-awg2")
+            value["headerProtection"] = invalid
+            with self.assertRaises(ValueError):
+                validate_wireguard(value)
+        shared = base64.b64encode(b"x" * 32).decode()
+        for invalid in ("-1", "65535", "4294967296", "x"):
+            with self.assertRaises(ValueError):
+                protected_awg_parameters({"S1": invalid}, shared)
+        with self.assertRaises(ValueError):
+            protected_awg_parameters({}, base64.b64encode(bytes(32)).decode())
+        with self.assertRaises(ValueError):
+            protected_awg_parameters({"HeaderProtectionKey": shared}, shared)
+
+    def test_generated_protection_replay_keeps_private_key_out_of_receipts(self):
+        value = spec("amnezia-awg2")
+        value["headerProtection"] = True
+        calls = []
+
+        def crypto(arguments, data=None):
+            calls.append(arguments)
+            return base64.b64encode(bytes([len(calls)]) * 32) + b"\n"
+
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            receipt = initialize_wireguard(directory, value, "a" * 64, crypto)
+            record = private_record(directory / "material.json")
+            secret = next(line.split(" = ", 1)[1] for line in record["material"]["nativeProfile"].splitlines()
+                          if line.startswith("HeaderProtectionKey = "))
+            self.assertNotIn(secret, json.dumps(receipt))
+            self.assertNotIn(secret, json.dumps(private_record(directory / "material-job.json")))
+            replay = initialize_wireguard(directory, value, "a" * 64,
+                                          lambda *args: self.fail("replay regenerated private material"))
+            self.assertEqual(replay, receipt)
+            self.assertEqual(private_record(directory / "material.json"), record)
+            self.assertEqual((directory / "material.json").stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(ValueError):
+                initialize_wireguard(directory, value, "b" * 64, crypto)
 
     def test_validation_precedes_key_generation(self):
         invalid = [

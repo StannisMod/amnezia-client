@@ -86,11 +86,14 @@ def command(arguments, data=None):
 
 
 def validate_wireguard(spec):
-    require(isinstance(spec, dict) and set(spec) == {
+    require(isinstance(spec, dict) and set(spec) - {"headerProtection"} == {
         "protocol", "endpoint", "port", "network", "mtu", "awg"
     }, "invalid_exit_wireguard_spec")
     protocol = spec["protocol"]
     require(protocol in WG_PROTOCOLS, "unsupported_exit_wireguard_protocol")
+    if "headerProtection" in spec:
+        require(protocol == "amnezia-awg2" and type(spec["headerProtection"]) is bool,
+                "invalid_generated_header_protection")
     endpoint = address(spec["endpoint"])
     require(endpoint == spec["endpoint"], "noncanonical_exit_endpoint")
     require(type(spec["port"]) is int and 1 <= spec["port"] <= 65535,
@@ -115,8 +118,32 @@ def validate_wireguard(spec):
     return protocol, endpoint, network, parameters
 
 
+def protected_awg_parameters(parameters, shared_key):
+    parameters = dict(parameters)
+    require("HeaderProtectionKey" not in parameters, "ambiguous_header_protection_key")
+    require(key(shared_key) != base64.b64encode(bytes(32)).decode(), "zero_header_protection_key")
+    parameters["HeaderProtectionKey"] = shared_key
+    used = set()
+    # Same minimum nonce length and packet-size collision rule as AWG3 rollout.
+    for name, size in zip(("S1", "S2", "S3", "S4"), (148, 92, 64, 32)):
+        raw = parameters.get(name, "0")
+        require(re.fullmatch(r"[0-9]{1,10}", raw) is not None,
+                "invalid_header_protection_padding")
+        padding = max(12, int(raw))
+        while size + padding in used:
+            padding += 1
+        require(size + padding <= 65535, "header_protection_padding_too_large")
+        used.add(size + padding)
+        parameters[name] = str(padding)
+    return parameters
+
+
 def create_wireguard(spec, run=command):
     protocol, endpoint, network, parameters = validate_wireguard(spec)
+    if spec.get("headerProtection"):
+        # Public requests carry only a generation policy. The shared secret is
+        # created here and leaves this host only as private issued material.
+        parameters = protected_awg_parameters(parameters, base64.b64encode(secrets.token_bytes(32)).decode())
     tool = "wg" if protocol == "amnezia-wireguard" else "awg"
 
     def generate(option, data=None):
@@ -200,6 +227,22 @@ def _validate_wireguard_material(spec, material):
                     for field in ("serverConfig", "nativeProfile", "serverAddress")),
             "invalid_exit_wireguard_material")
     wireguard(spec["protocol"], material["nativeProfile"], spec["endpoint"], spec["mtu"])
+    if spec.get("headerProtection"):
+        def interface_fields(raw):
+            require(raw.startswith("[Interface]\n") and "\n[Peer]\n" in raw,
+                    "invalid_protected_awg_interface")
+            fields = {}
+            for line in raw.split("\n[Peer]\n", 1)[0].splitlines()[1:]:
+                require(" = " in line, "invalid_protected_awg_field")
+                name, value = line.split(" = ", 1)
+                require(name not in fields, "duplicate_protected_awg_field")
+                fields[name] = value
+            return fields
+        native = interface_fields(material["nativeProfile"])
+        server = interface_fields(material["serverConfig"])
+        expected = protected_awg_parameters(spec["awg"], native.get("HeaderProtectionKey", ""))
+        require(all(native.get(name) == value and server.get(name) == value
+                    for name, value in expected.items()), "protected_awg_material_changed")
 
 
 def _initialize_material(directory, spec, binding, create, validate_material):
