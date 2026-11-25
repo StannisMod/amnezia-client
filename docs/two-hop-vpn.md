@@ -1051,6 +1051,13 @@ selected/DIRECT TCP+UDP source identities, exit-loss no-fallback/DIRECT
 survival, signed explicit reconnect and ordered removal. These are controlled
 installed-app results, not domain/per-app checks for every combination,
 mixed OpenVPN transports, host/OS crash recovery or Internet acceptance.
+Mixed OpenVPN transports subsequently passed installed split/lifecycle:
+UDP entry→TCP exit (662865ms) and TCP entry→UDP exit (865225ms), each
+3 passed / 0 failed / 0 skipped (`sh_20dfb4d40001zHjplndKBiljDA`).
+That batch was interrupted by process-daemon shutdown during the entry
+container-host recovery scenario. Neither entry nor exit host recovery is
+established by this interrupted batch; the two completed mixed-transport
+scenarios need not be repeated.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
