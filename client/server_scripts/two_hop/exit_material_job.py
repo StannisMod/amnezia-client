@@ -27,6 +27,10 @@ def validate(request):
     identity = {name: value for name, value in request.items() if name != "protocolSpec"}
     validate_identity(identity)
     spec = request["protocolSpec"]
+    if isinstance(spec, dict) and spec.get("protocol") == "amnezia-ssxray":
+        from exit_protocol_data import validate_shadowsocks
+        validate_shadowsocks(spec)
+        return hashlib.sha256(canonical(request)).hexdigest(), identity
     if isinstance(spec, dict) and spec.get("protocol") == "amnezia-openvpn":
         from openvpn_material import validate as validate_openvpn
         validate_openvpn(spec)
@@ -112,6 +116,8 @@ class ExitMaterialJob:
                 "sys.path.insert(0,'/opt/amnezia/two_hop');" +
                 ("from openvpn_material import initialize as initialize_protocol;"
                  if request["protocolSpec"]["protocol"] == "amnezia-openvpn" else
+                 "from exit_protocol_data import initialize_shadowsocks as initialize_protocol;"
+                 if request["protocolSpec"]["protocol"] == "amnezia-ssxray" else
                  "from exit_protocol_data import initialize_wireguard as initialize_protocol;") +
                 "s=json.loads(base64.b64decode(sys.argv[1]));"
                 "r=initialize_protocol('/material',s,sys.argv[2]);"

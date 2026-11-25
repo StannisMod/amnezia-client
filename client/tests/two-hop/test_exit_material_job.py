@@ -54,7 +54,11 @@ class ExitMaterialJobTest(unittest.TestCase):
                     count.append(arguments)
                     return base64.b64encode(bytes([len(count)]) * 32) + b"\n"
 
-                if test.request["protocolSpec"]["protocol"] == "amnezia-openvpn":
+                if test.request["protocolSpec"]["protocol"] == "amnezia-ssxray":
+                    from exit_protocol_data import initialize_shadowsocks
+                    receipt = initialize_shadowsocks(test.directory / "exit-material",
+                        test.request["protocolSpec"], validate(test.request)[0])
+                elif test.request["protocolSpec"]["protocol"] == "amnezia-openvpn":
                     from openvpn_material import initialize
                     receipt = initialize(test.directory / "exit-material",
                                          test.request["protocolSpec"], validate(test.request)[0])
@@ -65,6 +69,18 @@ class ExitMaterialJobTest(unittest.TestCase):
 
         self.docker = Docker()
         self.job = ExitMaterialJob(self.directory, self.docker)
+
+    def test_shadowsocks_dispatch_private_receipt_and_replay(self):
+        self.request["protocolSpec"] = {
+            "protocol": "amnezia-ssxray", "endpoint": "192.0.2.2",
+            "port": 443, "network": "10.200.0.0/24", "mtu": 1280, "transport": "tcp+udp"}
+        receipt = self.job.run_once(self.request)
+        self.assertEqual(receipt, self.job.run_once(self.request))
+        self.assertIn("initialize_shadowsocks", " ".join(self.docker.args))
+        record = private_json(self.directory / "exit-material/material.json")
+        password = json.loads(record["material"]["nativeProfile"])["outbounds"][0]["settings"]["servers"][0]["password"]
+        self.assertNotIn(password, json.dumps(receipt))
+        self.assertNotIn(password, " ".join(self.docker.args))
 
     def test_private_generation_public_receipt_and_stable_replay(self):
         receipt = self.job.run_once(self.request)

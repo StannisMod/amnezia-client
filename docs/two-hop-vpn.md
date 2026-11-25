@@ -1105,6 +1105,13 @@ invalid public input); the installed Xray26.7.28 binary accepted both generated
 configurations with `run -test`. Xray warns that Shadowsocks is deprecated.
 This is NOT installer/runtime/export activation integration or traffic evidence:
 the primitive is not yet dispatched by host jobs or exposed by the wizard.
+Entry/exit material jobs now validate the Shadowsocks public spec and dispatch
+its initializer through the same isolated, private-mounted material container.
+Root-container material/job regression passed 20/20 with no skips, including
+entry/exit replay, secret-free receipts/argv and refusal of pre-activation entry
+export. Docker calls in the host-job tests are fixtures, not real deployment.
+Runtime ownership/listener, activation-bound export and Qt approval/installer
+dispatch still need integration; proxy installation/traffic is not accepted yet.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

@@ -54,7 +54,11 @@ class EntryMaterialJobTest(unittest.TestCase):
                 def key(*_args):
                     count.append(1)
                     return base64.b64encode(bytes([len(count)]) * 32) + b"\n"
-                if test.request["protocolSpec"]["protocol"] == "amnezia-openvpn":
+                if test.request["protocolSpec"]["protocol"] == "amnezia-ssxray":
+                    from exit_protocol_data import initialize_shadowsocks
+                    result = initialize_shadowsocks(test.directory / "entry-material",
+                        test.request["protocolSpec"], validate(test.request)[0])
+                elif test.request["protocolSpec"]["protocol"] == "amnezia-openvpn":
                     assert any("from openvpn_material import initialize as initialize_protocol;" in arg
                                for arg in arguments)
                     result = initialize_openvpn(test.directory / "entry-material",
@@ -67,6 +71,21 @@ class EntryMaterialJobTest(unittest.TestCase):
                 return json.dumps(result).encode()
         self.docker = Docker()
         self.job = EntryMaterialJob(self.directory, self.docker)
+
+    def test_shadowsocks_private_entry_replay_without_export_authority(self):
+        self.request["protocolSpec"] = {
+            "protocol": "amnezia-ssxray", "endpoint": "192.0.2.2", "port": 443,
+            "network": "10.201.0.0/24", "mtu": 1280, "transport": "tcp+udp"}
+        receipt = self.job.run_once(self.request)
+        before = (self.directory / "entry-material/material.json").read_bytes()
+        self.assertEqual(receipt, self.job.run_once(self.request))
+        self.assertEqual(before, (self.directory / "entry-material/material.json").read_bytes())
+        self.assertIn("initialize_shadowsocks", " ".join(self.docker.arguments))
+        password = json.loads(private_record(self.directory / "entry-material/material.json")["material"]["nativeProfile"])["outbounds"][0]["settings"]["servers"][0]["password"]
+        self.assertNotIn(password, json.dumps(receipt))
+        self.assertNotIn(password, " ".join(self.docker.arguments))
+        with self.assertRaises(ValueError):
+            self.job.export_client(self.request, 0)
 
     def test_pending_before_keys_stable_replay_no_profile_authority(self):
         receipt = self.job.run_once(self.request)
