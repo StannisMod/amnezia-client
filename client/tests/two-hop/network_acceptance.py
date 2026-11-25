@@ -125,8 +125,9 @@ def probe(role, host, kind="udp", mark="0", succeeds=True):
         raise AssertionError((role, host, kind, mark, result.stderr, "\n".join(diagnostics)))
 
 
-def install(ready=True, lease_seconds=10):
-    result = ns("entry", "python3", str(POLICY), "apply", "--wan", "eth0", "--entry", "wg0",
+def install(ready=True, lease_seconds=10, proxy=False):
+    result = ns("entry", "python3", str(POLICY), "apply", "--wan", "eth0",
+                *([] if proxy else ["--entry", "wg0"]),
                 "--dedicated-namespace", "--lease-seconds", str(lease_seconds),
                 *(["--ready"] if ready else []), check=False)
     if result.returncode:
@@ -232,6 +233,24 @@ def main():
         probe("wan", "192.0.2.2", succeeds=False)
         probe("client", "198.18.0.2", succeeds=False)
         probe("entry", "198.18.0.2", mark="0xa203")
+        # Proxy entry has no first-leg TUN. Exercise actual unmarked local
+        # sockets, the same shared policy path used by Xray freedom sockets.
+        install(ready=False, proxy=True)
+        for kind in ("tcp", "udp"):
+            probe("entry", "198.18.0.2", kind, succeeds=False)
+            probe("entry", "198.19.0.2", kind, succeeds=False)
+        install(proxy=True)
+        for kind in ("tcp", "udp"):
+            probe("entry", "198.18.0.2", kind)
+            probe("wan", "192.0.2.2", kind)
+            probe("entry", "198.19.0.2", kind, succeeds=False)
+            probe("client", "198.18.0.2", kind, succeeds=False)
+        install(proxy=True, lease_seconds=1)
+        time.sleep(1.2)
+        for kind in ("tcp", "udp"):
+            probe("entry", "198.18.0.2", kind, succeeds=False)
+            probe("entry", "198.19.0.2", kind, succeeds=False)
+        print("PASS: proxy-mode local TCP/UDP sockets obey shared admission/expiry; no WAN fallback")
         install()
         probe("wan", "192.0.2.2")
         # A disappearing interface removes routes automatically. The terminal

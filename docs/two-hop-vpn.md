@@ -1120,6 +1120,19 @@ The generated policy was successfully applied and listed by nft in an isolated
 NET_ADMIN container. These are policy/configuration checks, not proxy traffic
 or installed-app acceptance. Entry proxy admission, host ownership/export
 approvals and Qt installer integration remain unfinished.
+The entry listener now launches bound Shadowsocks material via Xray without
+marks, a fabricated TUN, or independent route/firewall ownership. Shared gateway
+proxy-mode routing and expiring admission remain authoritative. Root-container
+material/job/entry/exit runtime regression passed 31/31. Network-policy acceptance
+also passed proxy-mode local TCP/UDP admission/expiry and no-WAN-fallback checks.
+`shadowsocks_entry_acceptance.py` additionally ran the actual entry runtime/Xray
+with journal-generated credentials: real Shadowsocks TCP passed closed/open/
+expired lease, reopen and hop-loss blocking, with a positively reachable WAN
+decoy. This isolated fixture uses public-form 93.184.216.34 only inside network
+namespaces (`--network none`): Xray freedom blocks TEST-NET destinations itself.
+No production target filter was relaxed. This is not installed-app, proxy UDP,
+full signed-health orchestration, or Internet acceptance; host runtime/export
+and Qt approvals still need integration.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

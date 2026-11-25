@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import hashlib
+import ipaddress
 import os
 import re
 from pathlib import Path
@@ -38,7 +39,14 @@ class Spec:
                 "entry_listener_material_binding_changed")
         self.protocol = material["spec"]["protocol"]
         self.openvpn = self.protocol == "amnezia-openvpn"
-        if self.openvpn:
+        self.proxy = self.protocol == "amnezia-ssxray"
+        if self.proxy:
+            from exit_protocol_data import validate_shadowsocks, _validate_shadowsocks_material
+            validate_shadowsocks(material["spec"])
+            _validate_shadowsocks_material(material["spec"], material["material"])
+            self.network = ipaddress.ip_network(material["spec"]["network"])
+            self.tool, self.binary = None, "xray"
+        elif self.openvpn:
             from openvpn_material import validate, validate_material
             self.network = validate(material["spec"])
             validate_material(material["spec"], material["material"])
@@ -76,7 +84,7 @@ def serve(spec, directory):
         stop = True
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        require(run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode != 0,
+        require(spec.proxy or run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode != 0,
                 "entry_listener_interface_exists")
         # Private tmpfs files must belong solely to this listener instance.
         require(not any(directory.iterdir()), "entry_listener_state_not_empty")
@@ -91,22 +99,27 @@ def serve(spec, directory):
         # OpenVPN --mark marks encrypted outer packets only. Gateway retains
         # exclusive ownership of inner routing and expiring admission leases.
         child = spawn_bound(
+            # No socket mark/bindInterface bypass: gateway route_output marks
+            # original proxy sockets VPN_MARK; only conntrack replies use WAN.
+            [spec.binary, "run", "-format", "json", "-config", str(directory / "server.conf")]
+            if spec.proxy else
             [spec.binary, "--config", str(directory / "server.conf"), "--mark", "0xa201"]
             if spec.openvpn else [spec.binary, "-f", spec.tunnel])
         deadline = time.monotonic() + 15
-        while run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode:
+        while not spec.proxy and run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode:
             require(not stop and child.poll() is None and time.monotonic() < deadline,
                     "entry_listener_interface_timeout")
             time.sleep(0.05)
-        if not spec.openvpn:
+        if not spec.openvpn and not spec.proxy:
             run([spec.tool, "setconf", spec.tunnel, str(directory / "server.conf")])
             # Outer first-leg responses must use the public underlay, never hop0.
             run([spec.tool, "set", spec.tunnel, "fwmark", "0xa201"])
             run(["ip", "addr", "add", spec.data["serverAddress"], "dev", spec.tunnel])
-        run(["ip", "link", "set", spec.tunnel, "mtu", str(spec.mtu), "up"])
+        if not spec.proxy:
+            run(["ip", "link", "set", spec.tunnel, "mtu", str(spec.mtu), "up"])
         while not stop:
-            require(child.poll() is None and run(
-                ["ip", "link", "show", "dev", spec.tunnel], check=False).returncode == 0,
+            require(child.poll() is None and (spec.proxy or run(
+                ["ip", "link", "show", "dev", spec.tunnel], check=False).returncode == 0),
                 "entry_listener_process_failed")
             publish_record(directory / "status.json", {
                 "version": 1, "pairId": spec.pair, "binding": spec.binding, "materialDigest": spec.digest,
@@ -123,7 +136,8 @@ def serve(spec, directory):
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait(timeout=5)
-            run(["ip", "link", "del", spec.tunnel], check=False)
+            if not spec.proxy:
+                run(["ip", "link", "del", spec.tunnel], check=False)
         if started:
             for name in ("server.conf", "status.json"):
                 (directory / name).unlink(missing_ok=True)
