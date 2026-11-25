@@ -1090,6 +1090,12 @@ the crash branch. Runtime APK installation has three bounded attempts with
 unchanged signed repositories and packages; extracted shell transient/
 persistent-failure/wrong-architecture cases passed and real images built.
 This does not establish cold-bootstrap reliability or service/OS crash recovery.
+One installed UDP OpenVPN→WG run without BuildKit preseed subsequently passed
+3/3, no skips, 714847ms (`sh_212318734001gqEklH8aG6BZ8P`), including
+reviewed SSH installation, split source identities, exit loss, signed reconnect
+and ordered removal. This is one measured cold remote-bootstrap run under the
+fixture's prerequisite image/network conditions, not a general reliability
+claim or public Internet VPN-egress acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
