@@ -46,6 +46,29 @@ class ExitRuntimeTest(unittest.TestCase):
         self.assertNotIn("flush ruleset", policy)
         self.assertNotIn("PrivateKey", policy)
 
+    def test_shadowsocks_bound_runtime_has_no_fabricated_tunnel(self):
+        from exit_protocol_data import create_shadowsocks
+        protocol = {"protocol": "amnezia-ssxray", "endpoint": "192.0.2.2",
+                    "port": 443, "network": "10.200.0.0/24", "mtu": 1280,
+                    "transport": "tcp+udp"}
+        material = {"version": 1, "binding": "a" * 64, "spec": protocol,
+                    "material": create_shadowsocks(protocol)}
+        config = {**self.config, "materialDigest": hashlib.sha256(canonical(material)).hexdigest()}
+        spec = Spec(config, material)
+        self.assertTrue(spec.proxy)
+        self.assertIsNone(spec.tunnel)
+        self.assertEqual(spec.binary, "xray")
+        policy = spec.policy()
+        self.assertIn('iifname "eth0" meta l4proto { tcp, udp } th dport 443 accept', policy)
+        self.assertIn("policy drop", policy)
+        self.assertNotIn("masquerade", policy)
+        self.assertNotIn("exitwg", policy)
+        self.assertIn("169.254.0.0/16", policy)
+        self.assertIn("meta nfproto ipv6 drop", policy)
+        material["material"]["serverConfig"] += " "
+        with self.assertRaises(ValueError):
+            Spec(config, material)
+
     def test_modified_material_and_binding_rejected(self):
         value = copy.deepcopy(self.material)
         value["material"]["serverConfig"] += "# changed"

@@ -38,7 +38,15 @@ class Spec:
                 and material.get("binding") == self.binding, "exit_runtime_material_mismatch")
         self.protocol = material["spec"]["protocol"]
         self.openvpn = self.protocol == "amnezia-openvpn"
-        if self.openvpn:
+        self.proxy = self.protocol == "amnezia-ssxray"
+        if self.proxy:
+            from exit_protocol_data import validate_shadowsocks, _validate_shadowsocks_material
+            validate_shadowsocks(material["spec"])
+            _validate_shadowsocks_material(material["spec"], material["material"])
+            self.network = ipaddress.ip_network(material["spec"]["network"])
+            self.tool, self.binary, self.tunnel = None, "xray", None
+            self.transport = "tcp+udp"
+        elif self.openvpn:
             from openvpn_material import validate, validate_material
             self.network = validate(material["spec"])
             validate_material(material["spec"], material["material"])
@@ -86,6 +94,35 @@ class Spec:
                     and not ip.is_multicast and not ip.is_loopback, "invalid_exit_runtime_resolver")
 
     def policy(self):
+        if self.proxy:
+            # Authenticated proxy sockets are locally originated, not forwarded
+            # tunnel packets. Do not reuse a fabricated ingress TUN or permit
+            # private-network SSRF through the unrestricted freedom outbound.
+            resolvers = ", ".join(self.health["resolvers"])
+            return f"""
+add table inet {TABLE}
+table inet {TABLE} {{
+ chain input {{
+  type filter hook input priority -10; policy drop;
+  ct state established,related accept
+  meta nfproto ipv6 drop
+  iifname "lo" ip daddr {self.health["address"]} tcp dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
+  iifname "{self.wan}" meta l4proto {{ tcp, udp }} th dport {self.port} accept
+ }}
+ chain forward {{
+  type filter hook forward priority -10; policy drop;
+ }}
+ chain output {{
+  type filter hook output priority -10; policy drop;
+  ct state established,related accept
+  meta nfproto ipv6 drop
+  oifname "lo" ip daddr {self.health["address"]} tcp dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
+  oifname "{self.wan}" ip daddr {{ {resolvers} }} meta l4proto {{ tcp, udp }} th dport 53 accept
+  ip daddr {{ 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }} drop
+  oifname "{self.wan}" accept
+ }}
+}}
+"""
         # Only the authenticated service peer forwards to WAN. Private health
         # sockets are reachable through the tunnel, not the public interface.
         return f"""
@@ -136,7 +173,7 @@ def _serve(spec, identity_path, directory):
                              str(identity_path), "--pair-id", spec.pair]).stdout)
     require(public.get("publicKey") == spec.pin, "exit_runtime_identity_pin_changed")
     # Never adopt or flush pre-existing interfaces/tables.
-    require(run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode != 0,
+    require(spec.proxy or run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode != 0,
             "exit_runtime_interface_exists")
     for family in ("inet", "ip"):
         require(run(["nft", "list", "table", family, TABLE], check=False).returncode != 0,
@@ -175,14 +212,16 @@ def _serve(spec, identity_path, directory):
         # Keys stay in a private file; never in command arguments.
         owned_files.add("server.conf")
         publish_bytes(server_path, spec.data["serverConfig"].encode())
-        children.append(spawn_bound([spec.binary, "--config", str(server_path)] if spec.openvpn
-                                    else [spec.binary, "-f", spec.tunnel]))
+        command = ([spec.binary, "run", "-format", "json", "-config", str(server_path)] if spec.proxy
+                   else [spec.binary, "--config", str(server_path)] if spec.openvpn
+                   else [spec.binary, "-f", spec.tunnel])
+        children.append(spawn_bound(command))
         deadline = time.monotonic() + 15
-        while run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode:
+        while not spec.proxy and run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode:
             require(not stop and children[0].poll() is None and time.monotonic() < deadline,
                     "exit_listener_interface_timeout")
             time.sleep(0.05)
-        if not spec.openvpn:
+        if not spec.openvpn and not spec.proxy:
             run([spec.tool, "setconf", spec.tunnel, str(server_path)])
             run(["ip", "addr", "add", spec.data["serverAddress"], "dev", spec.tunnel])
             run(["ip", "link", "set", spec.tunnel, "mtu", str(spec.mtu), "up"])
@@ -194,7 +233,7 @@ def _serve(spec, identity_path, directory):
         children.append(spawn_bound(["/usr/local/bin/amnezia-two-hop-health", "--config", str(health_path)]))
         while not stop:
             require(all(child.poll() is None for child in children)
-                    and run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode == 0,
+                    and (spec.proxy or run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode == 0),
                     "exit_runtime_child_failed")
             # Public process observation only; never a readiness/admission lease.
             status_owned = True
@@ -216,7 +255,7 @@ def _serve(spec, identity_path, directory):
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait(timeout=5)
-        if children:
+        if children and not spec.proxy:
             run(["ip", "link", "del", spec.tunnel], check=False)
         if health_address:
             run(["ip", "addr", "del", spec.health["address"] + "/32", "dev", "lo"], check=False)

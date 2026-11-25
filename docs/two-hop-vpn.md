@@ -1112,6 +1112,14 @@ entry/exit replay, secret-free receipts/argv and refusal of pre-activation entry
 export. Docker calls in the host-job tests are fixtures, not real deployment.
 Runtime ownership/listener, activation-bound export and Qt approval/installer
 dispatch still need integration; proxy installation/traffic is not accepted yet.
+The exit namespace runtime now accepts bound Shadowsocks material and launches
+Xray without inventing a TUN interface. Its separate nft policy drops forwarding,
+blocks IPv6/private egress and admits authenticated-listener TCP/UDP plus local
+health sockets. Material/job/runtime unit regression passed 26/26, no skips.
+The generated policy was successfully applied and listed by nft in an isolated
+NET_ADMIN container. These are policy/configuration checks, not proxy traffic
+or installed-app acceptance. Entry proxy admission, host ownership/export
+approvals and Qt installer integration remain unfinished.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

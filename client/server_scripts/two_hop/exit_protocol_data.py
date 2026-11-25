@@ -47,7 +47,7 @@ def _shadowsocks_material(spec, password):
         "method": "aes-256-gcm", "password": password}]}}]}
     return {"serverConfig": canonical(server).decode(),
             "nativeProfile": canonical(client).decode(),
-            "serverAddress": str(ipaddress.ip_network(spec["network"])[1]),
+            "serverAddress": f'{ipaddress.ip_network(spec["network"])[1]}/{ipaddress.ip_network(spec["network"]).prefixlen}',
             "mtu": spec["mtu"]}
 
 
