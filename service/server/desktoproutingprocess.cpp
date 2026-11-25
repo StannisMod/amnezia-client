@@ -73,7 +73,17 @@ bool DesktopRoutingProcess::startNative(const QJsonObject &profile, QProcess *ow
         || profile.value("protocol").toString() != "openvpn")
         return false;
     // Never replace another transport owner's capture from an IPC request.
-    if (isActive() && !hasNativeOwner(owner)) return false;
+    if (isActive() && !hasNativeOwner(owner)) {
+        // A GUI crash leaves its service-owned transport/capture alive. A new
+        // native launch may have terminated that child, but the singleton still
+        // owns its crash guard. Reclaim only after observed process death, and
+        // through the same strict-firewall/explicit recovery path as stop.
+        // Never displace a live native owner or an in-process routed session.
+        if (!m_nativeOwner || m_nativeOwner->state() != QProcess::NotRunning)
+            return false;
+        stop(false);
+        if (isActive()) return false;
+    }
     return startOwned(profile, owner);
 #else
     Q_UNUSED(profile);

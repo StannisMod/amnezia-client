@@ -1076,6 +1076,20 @@ log returned that snapshot. Linux CTest37/37/IFW passed, package SHA256
 The following UI-crash scenario failed before deployment completed because
 Alpine APKINDEX fetching transiently failed in exit image build. UI-crash
 acceptance and cold-bootstrap reliability remain unfinished.
+The actual connected UI force-kill/relaunch rerun subsequently passed
+(`sh_2122233570014Tp3brt0Q5snXm`): parent 3/3, 673828ms; restarted process
+3/3, 2948ms; no skips, signed Connected and real TCP/UDP flows restored,
+followed by ordered removal. The client starts routing with asynchronous IPC
+instead of a nested management event-loop wait. The service reclaims old
+native capture only after its actual previous QProcess is NotRunning and
+normal strict-firewall/explicit recovery completes; live owners remain guarded.
+Linux CTest37/37/IFW passed; package SHA256
+`0d8c26ac67d2f8edd20d0293e6e72932d57433067729db9c43eccc44ab611e3e`.
+The test launcher now rejects CRASH without RELOAD instead of silently skipping
+the crash branch. Runtime APK installation has three bounded attempts with
+unchanged signed repositories and packages; extracted shell transient/
+persistent-failure/wrong-architecture cases passed and real images built.
+This does not establish cold-bootstrap reliability or service/OS crash recovery.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

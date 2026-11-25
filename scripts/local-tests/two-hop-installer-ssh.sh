@@ -16,6 +16,11 @@ domain_flow=${AMNEZIA_TWO_HOP_INSTALL_DOMAIN:-0}
 app_scope=${AMNEZIA_TWO_HOP_INSTALL_SCOPE:-none}
 exit_transport=${AMNEZIA_TWO_HOP_INSTALL_EXIT_TRANSPORT:-udp}
 entry_transport=${AMNEZIA_TWO_HOP_INSTALL_ENTRY_TRANSPORT:-udp}
+if [[ "${AMNEZIA_TWO_HOP_INSTALL_PROCESS_CRASH:-0}" == 1
+      && "${AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD:-0}" != 1 ]]; then
+    echo "PROCESS_CRASH requires PROCESS_RELOAD=1; refusing an unexercised crash scenario" >&2
+    exit 2
+fi
 case "$entry_transport" in udp|tcp) ;; *) exit 2 ;; esac
 if [[ "$entry_transport" == tcp ]]; then test "$entry_protocol" == amnezia-openvpn; fi
 case "$exit_transport" in udp|tcp) ;; *) exit 2 ;; esac

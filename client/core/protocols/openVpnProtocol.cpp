@@ -6,6 +6,7 @@
 #include <QTcpSocket>
 #include <QNetworkInterface>
 #include <QJsonDocument>
+#include <QRemoteObjectPendingCallWatcher>
 
 #include "core/utils/networkUtilities.h"
 #include "ipc.h"
@@ -331,8 +332,8 @@ ErrorCode OpenVpnProtocol::start()
             if (!m_routingRequested) return;
             m_routingRequested = false;
             setLastError(ErrorCode::InternalError);
-            emit protocolError(ErrorCode::InternalError);
             stop();
+            emit protocolError(ErrorCode::InternalError);
         });
     }
 
@@ -393,12 +394,24 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                 if (m_configData.contains("sing_box_routing")) {
                     if (!m_routingRequested) {
                         m_routingRequested = true;
-                        auto started = m_openVpnProcess->startOpenVpnRouting();
-                        if (!started.waitForFinished(5000) || !started.returnValue()) {
-                            m_routingRequested = false;
-                            emit protocolError(ErrorCode::InternalError);
-                            stop();
-                        }
+                        // Do not pump a nested Qt event loop while consuming
+                        // management data: helper/owner failures can tear down
+                        // this protocol during a synchronous IPC wait.
+                        auto *watcher = new QRemoteObjectPendingCallWatcher(
+                            m_openVpnProcess->startOpenVpnRouting(), this);
+                        connect(watcher, &QRemoteObjectPendingCallWatcher::finished, this,
+                                [this, watcher] {
+                            QRemoteObjectPendingReply<bool> started(*watcher);
+                            watcher->deleteLater();
+                            if (!m_routingRequested) return;
+                            if (started.error() != QRemoteObjectPendingCall::NoError
+                                || !started.returnValue()) {
+                                m_routingRequested = false;
+                                setLastError(ErrorCode::InternalError);
+                                stop();
+                                emit protocolError(ErrorCode::InternalError);
+                            }
+                        });
                     }
                     continue;
                 }

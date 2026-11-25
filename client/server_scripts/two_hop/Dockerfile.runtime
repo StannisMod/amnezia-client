@@ -16,9 +16,14 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # This published AWG index currently supports amd64, like the existing server
 # installer. Do not claim arm64 installation support from this runtime.
 FROM amneziavpn/amneziawg-go@sha256:cbafc02b8373a83f428272db6d8001b37bc02e6211cbd8c0cb4e2e3759b12b72
-RUN test "$(uname -m)" = x86_64 && \
-    apk add --no-cache python3 iproute2 iptables nftables bash wireguard-tools \
-        openvpn easy-rsa openssl curl unzip dumb-init
+RUN test "$(uname -m)" = x86_64 || exit 1; \
+    attempt=1; \
+    while ! apk add --no-cache python3 iproute2 iptables nftables bash wireguard-tools \
+        openvpn easy-rsa openssl curl unzip dumb-init; do \
+        test "$attempt" -lt 3 || exit 1; \
+        sleep "$((attempt * 2))"; \
+        attempt="$((attempt + 1))"; \
+    done
 # SHA-256 is pinned from the release's Xray-linux-64.zip.dgst, not downloaded
 # beside the executable at install time.
 RUN curl --fail --location --retry 2 \
