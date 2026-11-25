@@ -1182,6 +1182,9 @@ selected/default domains and executable VPN/DIRECT TCP/UDP identities survived
 the exit-loss/reconnect checks. Controlled DNS answers now follow the isolated
 public-form fixture target rather than the old hardcoded TEST-NET destination.
 This remains controlled-network evidence, not public Internet acceptance.
+The corresponding installed WG→Shadowsocks domain + per-app exclude run passed
+3/3, no skips, 744464ms (`sh_21376419c001i0LZwpyl13ar5I`), including
+TCP/UDP VPN/DIRECT identities, exit-loss revocation and reconnect/removal.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
