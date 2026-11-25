@@ -99,8 +99,14 @@ for port in (23000,23001):
 threading.Event().wait()'}
 fi
 if [[ "$domain_flow" == 1 ]]; then
+    domain_target=192.0.2.2
+    if [[ "$entry_protocol" == amnezia-ssxray || "$exit_protocol" == amnezia-ssxray ]]; then
+        domain_target=93.184.216.34
+    fi
     domain_code=$(cat "$repo/client/tests/two-hop/installer_dns_fixture.py")
-    domain_code+=$'\nroot_answer=answer\nanswer=lambda packet: domain_answer(packet,root_answer)\nthreading.Event().wait()'
+    domain_code+=$'\nroot_answer=answer\n'
+    domain_code+="answer=lambda packet: domain_answer(packet,root_answer,\"$domain_target\")"
+    domain_code+=$'\nthreading.Event().wait()'
     server_code=${server_code/'threading.Event().wait()'/"$domain_code"}
 fi
 resolver_id=$(docker run --detach --network "$network" --cpus 1 --memory 128m --memory-swap 128m \

@@ -1176,6 +1176,12 @@ Linux CTest37/37 (59.09s) and IFW passed; package SHA256
 `39b7e84db5e25ab59d8898b0f81dd6a76133ea810c6b8542a987816ed4869271`.
 Shadowsocks ingress, domain/per-app scope and broader lifecycle/platform/
 Internet requirements are still outstanding; this is not merge readiness.
+Installed WG→Shadowsocks domain + per-app include subsequently passed 3/3,
+no skips, 747405ms (`sh_213692195001Cn1fKIpAlCBQV1`): system-resolved
+selected/default domains and executable VPN/DIRECT TCP/UDP identities survived
+the exit-loss/reconnect checks. Controlled DNS answers now follow the isolated
+public-form fixture target rather than the old hardcoded TEST-NET destination.
+This remains controlled-network evidence, not public Internet acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

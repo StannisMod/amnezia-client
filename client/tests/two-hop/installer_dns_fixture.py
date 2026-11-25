@@ -3,7 +3,7 @@ import socket
 import struct
 
 
-def domain_answer(packet, fallback):
+def domain_answer(packet, fallback, address="192.0.2.2"):
     if len(packet) < 12 or packet[4:6] != b"\0\1":
         return fallback(packet)
     offset = 12
@@ -25,6 +25,6 @@ def domain_answer(packet, fallback):
     question = packet[12:]
     if kind == 1:
         return (packet[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + question
-                + b"\xc0\x0c\0\1\0\1\0\0\0\x05\0\4" + socket.inet_aton("192.0.2.2"))
+                + b"\xc0\x0c\0\1\0\1\0\0\0\x05\0\4" + socket.inet_aton(address))
     # No synthetic IPv6 endpoint; preserve a valid empty answer for AAAA.
     return packet[:2] + b"\x81\x80\0\1\0\0\0\0\0\0" + question
