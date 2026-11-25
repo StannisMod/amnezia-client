@@ -14,6 +14,7 @@ import (
 
 	"github.com/StannisMod/amnezia-client/native/routing/awg"
 	"github.com/StannisMod/amnezia-client/native/routing/twohophealth"
+	M "github.com/sagernet/sing/common/metadata"
 )
 
 func TestLocalSOCKSIsAuthenticatedLoopbackOnly(t *testing.T) {
@@ -21,8 +22,8 @@ func TestLocalSOCKSIsAuthenticatedLoopbackOnly(t *testing.T) {
 		Port: 10820, Username: "session", Password: "private",
 	}}
 	value, err := config.outbound()
-	if err != nil || value["server"] != "127.0.0.1" || value["tag"] != "vpn" ||
-		value["type"] != "socks" {
+	if err != nil || value["port"] != uint16(10820) || value["tag"] != "vpn" ||
+		value["type"] != localSOCKSType || value["server"] != nil {
 		t.Fatalf("local SOCKS outbound: %v", err)
 	}
 	if capabilities, err := config.Capabilities(); err != nil || !capabilities.TCP || !capabilities.UDP {
@@ -39,6 +40,125 @@ func TestLocalSOCKSIsAuthenticatedLoopbackOnly(t *testing.T) {
 		if _, err := invalid.Capabilities(); err == nil {
 			t.Fatal("invalid or ambiguous local SOCKS transport accepted")
 		}
+	}
+}
+
+func TestLocalSOCKSDomainUsesSelectedDNSBeforeTCPAndUDPProxy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	reservation, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := uint16(reservation.Addr().(*net.TCPAddr).Port)
+	reservation.Close()
+	raw, _ := json.Marshal(map[string]any{
+		"inbounds": []any{map[string]any{"type": "mixed", "tag": "proxy", "listen": "127.0.0.1",
+			"listen_port": port, "users": []any{map[string]any{"username": "session", "password": "private"}}}},
+		"dns":       map[string]any{"servers": []any{map[string]any{"type": "hosts", "tag": "empty"}}, "final": "empty"},
+		"outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}},
+		"route":     map[string]any{"final": "direct"},
+	})
+	server, err := StartRuntime(Context(ctx, Underlay{
+		DialContext: (&net.Dialer{}).DialContext, ListenPacket: (&net.ListenConfig{}).ListenPacket,
+	}), raw, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	vpn, err := (TransportConfig{Type: "local-socks", LocalSOCKS: &LocalSOCKSConfig{
+		Port: port, Username: "session", Password: "private",
+	}}).outbound()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(map[string]any{
+		"dns": map[string]any{"servers": []any{map[string]any{"type": "hosts", "tag": "selected",
+			"predefined": map[string]any{"vpn.fixture.test": []string{"127.0.0.1"}}}}, "final": "selected"},
+		"outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}, vpn},
+		"route":     map[string]any{"final": "direct"},
+	})
+	var directCalls atomic.Int32
+	client, err := StartRuntime(Context(ctx, Underlay{
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			directCalls.Add(1)
+			return nil, net.ErrClosed
+		},
+		ListenPacket: func(context.Context, string, string) (net.PacketConn, error) {
+			directCalls.Add(1)
+			return nil, net.ErrClosed
+		},
+	}), raw, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	outbound, ok := client.box.Outbound().Outbound("vpn")
+	if !ok {
+		t.Fatal("selected proxy missing")
+	}
+	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	go func() {
+		connection, err := tcp.Accept()
+		if err != nil {
+			return
+		}
+		defer connection.Close()
+		io.Copy(connection, connection)
+	}()
+	go func() {
+		buffer := make([]byte, 4096)
+		length, address, err := udp.ReadFrom(buffer)
+		if err == nil {
+			udp.WriteTo(buffer[:length], address)
+		}
+	}()
+	payload := []byte("selected DNS numeric target, not remote proxy DNS")
+	target := M.Socksaddr{Fqdn: "vpn.fixture.test", Port: uint16(tcp.Addr().(*net.TCPAddr).Port)}
+	connection, err := outbound.DialContext(ctx, "tcp", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	connection.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := connection.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	reply := make([]byte, len(payload))
+	if _, err := io.ReadFull(connection, reply); err != nil || !bytes.Equal(reply, payload) {
+		t.Fatalf("selected domain TCP failed: %v", err)
+	}
+	target.Port = uint16(udp.LocalAddr().(*net.UDPAddr).Port)
+	packet, err := outbound.ListenPacket(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer packet.Close()
+	packet.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := packet.WriteTo(payload, target); err != nil {
+		t.Fatal(err)
+	}
+	reply = make([]byte, 4096)
+	length, _, err := packet.ReadFrom(reply)
+	if err != nil || !bytes.Equal(reply[:length], payload) {
+		t.Fatalf("selected domain UDP failed: %v", err)
+	}
+	target.Fqdn = "missing.fixture.test"
+	if connection, err := outbound.DialContext(ctx, "tcp", target); err == nil {
+		connection.Close()
+		t.Fatal("unresolved domain accepted")
+	}
+	if directCalls.Load() != 0 {
+		t.Fatal("selected proxy domain used DIRECT")
 	}
 }
 

@@ -23,7 +23,6 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/direct"
 	"github.com/sagernet/sing-box/protocol/mixed"
-	"github.com/sagernet/sing-box/protocol/socks"
 	"github.com/sagernet/sing-box/protocol/tun"
 	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/service"
@@ -50,7 +49,7 @@ func contextWithNativeTunnel(ctx context.Context, host Underlay, vpn *Underlay) 
 	out := outbound.NewRegistry()
 	registerDirect(out, host)
 	registerNativeTunnel(out, vpn)
-	socks.RegisterOutbound(out)
+	registerLocalSOCKS(out)
 	awg.Register(out, host.ListenPacket)
 	wireguard.Register(out, host.ListenPacket)
 	d := dns.NewTransportRegistry()

@@ -56,8 +56,7 @@ func (c TransportConfig) outbound() (map[string]any, error) {
 	}
 	if c.Type == "local-socks" {
 		return map[string]any{
-			"type": "socks", "tag": "vpn", "server": "127.0.0.1",
-			"server_port": c.LocalSOCKS.Port, "version": "5",
+			"type": localSOCKSType, "tag": "vpn", "port": c.LocalSOCKS.Port,
 			"username": c.LocalSOCKS.Username, "password": c.LocalSOCKS.Password,
 		}, nil
 	}
