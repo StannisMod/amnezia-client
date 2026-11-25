@@ -1096,6 +1096,15 @@ reviewed SSH installation, split source identities, exit loss, signed reconnect
 and ordered removal. This is one measured cold remote-bootstrap run under the
 fixture's prerequisite image/network conditions, not a general reliability
 claim or public Internet VPN-egress acceptance.
+Shadowsocks/Xray material generation now has a private-journal primitive using
+the same `_initialize_material` binding/replay/publish discipline as the other
+adapters. It generates a random 256-bit password for AES-256-GCM and separate
+server/native-client JSON; public acknowledgements contain only the digest.
+Two focused material tests passed (replay/binding/0600/secret exclusion and
+invalid public input); the installed Xray26.7.28 binary accepted both generated
+configurations with `run -test`. Xray warns that Shadowsocks is deprecated.
+This is NOT installer/runtime/export activation integration or traffic evidence:
+the primitive is not yet dispatched by host jobs or exposed by the wizard.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

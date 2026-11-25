@@ -15,10 +15,66 @@ import re
 import stat
 import subprocess
 import tempfile
+import base64
+import secrets
 
 from client_config import AWG_FIELDS, WG_PROTOCOLS, address, key, wireguard
 from gateway_runtime import object_pairs, private_v4, require
 from import_staged import check_directory
+
+
+def validate_shadowsocks(spec):
+    require(isinstance(spec, dict) and set(spec) == {
+        "protocol", "endpoint", "port", "network", "mtu", "transport"
+    }, "invalid_shadowsocks_spec")
+    require(spec["protocol"] == "amnezia-ssxray"
+            and spec["transport"] == "tcp+udp", "unsupported_shadowsocks_transport")
+    # Reuse canonical endpoint/network/MTU checks, not a second address policy.
+    validate_wireguard({key: value for key, value in spec.items() if key != "transport"}
+                       | {"protocol": "amnezia-wireguard", "awg": {}})
+
+
+def _shadowsocks_material(spec, password):
+    server = {
+        "log": {"loglevel": "none"},
+        "inbounds": [{"tag": "pair-listener", "listen": "0.0.0.0", "port": spec["port"],
+                      "protocol": "shadowsocks", "settings": {
+                          "method": "aes-256-gcm", "password": password, "network": "tcp,udp"}}],
+        "outbounds": [{"protocol": "freedom", "tag": "pair-egress"}],
+    }
+    client = {"outbounds": [{"protocol": "shadowsocks", "settings": {"servers": [{
+        "address": spec["endpoint"], "port": spec["port"],
+        "method": "aes-256-gcm", "password": password}]}}]}
+    return {"serverConfig": canonical(server).decode(),
+            "nativeProfile": canonical(client).decode(),
+            "serverAddress": str(ipaddress.ip_network(spec["network"])[1]),
+            "mtu": spec["mtu"]}
+
+
+def create_shadowsocks(spec):
+    validate_shadowsocks(spec)
+    return _shadowsocks_material(spec, base64.b64encode(secrets.token_bytes(32)).decode())
+
+
+def _validate_shadowsocks_material(spec, material):
+    from client_config import proxy
+    try:
+        native = json.loads(material["nativeProfile"])
+        password = native["outbounds"][0]["settings"]["servers"][0]["password"]
+        decoded = base64.b64decode(password, validate=True)
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise ValueError("invalid_shadowsocks_material") from None
+    require(len(decoded) == 32 and base64.b64encode(decoded).decode() == password
+            and material == _shadowsocks_material(spec, password),
+            "invalid_shadowsocks_material")
+    proxy(spec["protocol"], material["nativeProfile"], spec["endpoint"])
+
+
+def initialize_shadowsocks(directory, spec, binding):
+    validate_shadowsocks(spec)
+    return _initialize_material(directory, spec, binding,
+                                lambda: create_shadowsocks(spec),
+                                _validate_shadowsocks_material)
 
 
 def command(arguments, data=None):
