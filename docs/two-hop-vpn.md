@@ -1162,6 +1162,20 @@ Composition/negative tests and Linux CTest37/37 passed (55.02s); IFW SHA256
 The first new test exposed use of the legacy ShadowSocks enum; it was corrected
 to SSXray, not accommodated by weakening topology validation. Wizard request
 generation and real installed-app acceptance remain outstanding.
+The subsequent wizard/fixture integration and proxy exit corrections passed
+installed Linux WireGuard→Shadowsocks acceptance
+(`sh_2134d9eb4001JkUyqYVRBzA22w`): 3/3, no skips, 625620ms.
+Measured selected UDP/TCP exit identities, other UDP/TCP DIRECT, exit-loss
+blocking with DIRECT survival, signed reconnect and ordered removal.
+Xray freedom retains its default private-target deny, with exact runtime-bound
+health TCP/UDP and resolver port53 exceptions; restart validation compares
+persisted server.conf against the same rendered configuration it writes.
+The isolated fixture retains TEST-NET underlay and uses a public-form target
+alias, with explicit UDP reply source routing; this is not Internet evidence.
+Linux CTest37/37 (59.09s) and IFW passed; package SHA256
+`39b7e84db5e25ab59d8898b0f81dd6a76133ea810c6b8542a987816ed4869271`.
+Shadowsocks ingress, domain/per-app scope and broader lifecycle/platform/
+Internet requirements are still outstanding; this is not merge readiness.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

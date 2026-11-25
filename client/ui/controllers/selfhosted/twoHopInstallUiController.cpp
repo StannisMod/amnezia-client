@@ -55,6 +55,10 @@ bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, cons
         {"exitServerId", id + "-exit"}, {"entryProtocol", entryProtocol}, {"exitProtocol", exitProtocol},
         {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
     const auto spec = [](const QString &protocol, const QString &endpoint, int port, const QString &network) {
+        if (protocol == "amnezia-ssxray" || protocol == "amnezia-openvpn")
+            return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
+                {"network", network}, {"mtu", 1280},
+                {"transport", protocol == "amnezia-ssxray" ? "tcp+udp" : "udp"}};
         const QJsonObject awg = protocol == "amnezia-awg2"
             ? QJsonObject {{"Jc", "4"}, {"Jmin", "40"}, {"Jmax", "70"}} : QJsonObject {};
         return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
@@ -67,7 +71,8 @@ bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, cons
             {"resolvers", QJsonArray {"1.1.1.1", "8.8.8.8"}}}},
         {"entryNetwork", QJsonObject {{"wan", wan}, {"bridgeAddress", "172.31.255.1/30"},
             {"healthAddress", "10.202.0.1"}, {"healthPort", 18080}}},
-        {"entryRuntime", QJsonObject {{"entryProtocol", entryProtocol}, {"entryPort", entryPort}, {"entryTransport", "udp"}}}
+        {"entryRuntime", QJsonObject {{"entryProtocol", entryProtocol}, {"entryPort", entryPort},
+            {"entryTransport", entryProtocol == "amnezia-ssxray" ? "tcp+udp" : "udp"}}}
     };
     return approve(topology, inputs);
 }

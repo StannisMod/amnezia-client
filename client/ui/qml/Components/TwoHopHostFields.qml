@@ -7,7 +7,7 @@ ColumnLayout {
     id: root
     property string title
     property bool locked: false
-    property string protocol: protocolBox.currentIndex === 1 ? "amnezia-awg2" : "amnezia-wireguard"
+    property string protocol: ["amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn", "amnezia-ssxray"][protocolBox.currentIndex]
     property int vpnPort: Number(vpnPortField.textField.text)
 
     function credentials() {
@@ -52,13 +52,13 @@ ColumnLayout {
         id: protocolBox
         Layout.fillWidth: true
         enabled: !root.locked
-        model: ["WireGuard", "AmneziaWG 2"]
+        model: ["WireGuard", "AmneziaWG 2", "OpenVPN (UDP)", "Shadowsocks (Xray, TCP/UDP)"]
     }
     TextFieldType {
         id: vpnPortField
         Layout.fillWidth: true
         enabled: !root.locked
-        headerText: qsTr("VPN UDP port")
+        headerText: qsTr("VPN port")
         textField.text: "51820"
         textField.validator: IntValidator { bottom: 1; top: 65535 }
     }

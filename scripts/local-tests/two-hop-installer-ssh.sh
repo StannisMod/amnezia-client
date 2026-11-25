@@ -21,9 +21,17 @@ if [[ "${AMNEZIA_TWO_HOP_INSTALL_PROCESS_CRASH:-0}" == 1
     echo "PROCESS_CRASH requires PROCESS_RELOAD=1; refusing an unexercised crash scenario" >&2
     exit 2
 fi
-case "$entry_transport" in udp|tcp) ;; *) exit 2 ;; esac
+if [[ "$entry_protocol" == amnezia-ssxray ]]; then
+    entry_transport=${AMNEZIA_TWO_HOP_INSTALL_ENTRY_TRANSPORT:-tcp+udp}
+    test "$entry_transport" == tcp+udp
+fi
+if [[ "$exit_protocol" == amnezia-ssxray ]]; then
+    exit_transport=${AMNEZIA_TWO_HOP_INSTALL_EXIT_TRANSPORT:-tcp+udp}
+    test "$exit_transport" == tcp+udp
+fi
+case "$entry_transport" in udp|tcp) ;; tcp+udp) test "$entry_protocol" == amnezia-ssxray ;; *) exit 2 ;; esac
 if [[ "$entry_transport" == tcp ]]; then test "$entry_protocol" == amnezia-openvpn; fi
-case "$exit_transport" in udp|tcp) ;; *) exit 2 ;; esac
+case "$exit_transport" in udp|tcp) ;; tcp+udp) test "$exit_protocol" == amnezia-ssxray ;; *) exit 2 ;; esac
 if [[ "$exit_transport" == tcp ]]; then test "$exit_protocol" == amnezia-openvpn; fi
 case "$app_scope" in none) ;; include|exclude) test "$split_flow" == 1 ;; *) exit 2 ;; esac
 case "$domain_flow" in 0) ;; 1) test "$split_flow" == 1 ;; *) exit 2 ;; esac
@@ -40,8 +48,8 @@ case "$traffic" in 0|1) ;; *) exit 2 ;; esac
 client_name="amnezia-installer-client-$(python3 -c 'import uuid;print(uuid.uuid4().hex)')"
 case "$missing_buildx" in 0|1) ;; *) exit 2 ;; esac
 test $# -le 2
-case "$entry_protocol" in amnezia-wireguard|amnezia-awg2|amnezia-openvpn) ;; *) exit 2 ;; esac
-case "$exit_protocol" in amnezia-wireguard|amnezia-awg2|amnezia-openvpn) ;; *) exit 2 ;; esac
+case "$entry_protocol" in amnezia-wireguard|amnezia-awg2|amnezia-openvpn|amnezia-ssxray) ;; *) exit 2 ;; esac
+case "$exit_protocol" in amnezia-wireguard|amnezia-awg2|amnezia-openvpn|amnezia-ssxray) ;; *) exit 2 ;; esac
 bash "$repo/scripts/local-tests/build-two-hop-image.sh" -t "$image" \
     -f "$repo/client/tests/two-hop/Dockerfile.prerequisites" "$repo/client/tests/two-hop"
 hosts=()
@@ -115,6 +123,21 @@ if [[ "$traffic" == 1 ]]; then
         "amnezia-installer-dns-${client_name##*-}")
     docker network connect --ip "$resolver" "$dns_network" "$resolver_id"
 fi
+resolver_underlay="$resolver"
+if [[ "$traffic" == 1 && ( "$entry_protocol" == amnezia-ssxray || "$exit_protocol" == amnezia-ssxray ) ]]; then
+    # Xray rejects TEST-NET proxy destinations. Keep TEST-NET as underlay,
+    # but give this isolated controlled server a public-form target address.
+    # This is fixture routing only, never evidence of Internet egress.
+    resolver="93.184.216.34"
+    docker exec "$resolver_id" ip address add "$resolver/32" dev lo
+    # Wildcard UDP listeners otherwise reply from the TEST-NET interface
+    # address, which connected DNS/echo sockets correctly reject.
+    docker exec "$resolver_id" python3 -c '
+import json,subprocess,sys
+route=json.loads(subprocess.check_output(["ip","-j","route","get",sys.argv[1]]))[0]
+subprocess.run(["ip","route","replace",sys.argv[2],"dev",route["dev"],"src",sys.argv[3]],check=True)
+' "${resolver_underlay%.*}.1" "$dns_subnet" "$resolver"
+fi
 addresses=()
 for role in entry exit; do
     host=$(docker run --detach --privileged --cgroupns private --network "$network" \
@@ -122,6 +145,9 @@ for role in entry exit; do
     hosts+=("$host")
     if [[ "$traffic" == 1 ]]; then
         docker network connect "$dns_network" "$host"
+        if [[ "$resolver" != "$resolver_underlay" ]]; then
+            docker exec "$host" ip route add "$resolver/32" via "$resolver_underlay"
+        fi
     fi
     docker exec -i "$host" sh -ec '
         count=0
@@ -226,7 +252,12 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     --mount "type=volume,source=$volume,target=/work" \
     "$client_image" "${command[@]}"
 if [[ "$app_device" == 1 ]]; then
-    if [[ "$split_flow" == 1 ]]; then docker network connect "$dns_network" "$client_name"; fi
+    if [[ "$split_flow" == 1 ]]; then
+        docker network connect "$dns_network" "$client_name"
+        if [[ "$resolver" != "$resolver_underlay" ]]; then
+            docker exec "$client_name" ip route add "$resolver/32" via "$resolver_underlay"
+        fi
+    fi
     docker exec "$client_name" bash -ec '
         count=0
         until systemctl show --property=Version >/dev/null 2>&1; do
@@ -307,6 +338,12 @@ if ! run_acceptance; then
             fi
             docker logs --tail 80 buildx_buildkit_amnezia-two-hop-runtime-v10 2>&1 || true
             docker info --format "{{.ServerVersion}} {{.Driver}}"
+            # Runtime workers emit fixed failure categories, not private
+            # profiles. Include stopped owners: ps-only hid restart failures.
+            for container in $(docker ps -a --filter label=org.amnezia.two-hop.pair --format "{{.ID}}"); do
+                docker inspect --format "{{.Name}} running={{.State.Running}} exit={{.State.ExitCode}} error={{.State.Error}}" "$container"
+                docker logs --tail 30 "$container" 2>&1 || true
+            done
             for container in $(docker ps --filter label=org.amnezia.two-hop.pair --format "{{.ID}}"); do
                 docker exec "$container" wg show all latest-handshakes || true
                 docker exec "$container" wg show all endpoints || true

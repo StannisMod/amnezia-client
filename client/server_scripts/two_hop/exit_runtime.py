@@ -93,6 +93,20 @@ class Spec:
             require(ip.version == 4 and str(ip) == resolver and not ip.is_unspecified
                     and not ip.is_multicast and not ip.is_loopback, "invalid_exit_runtime_resolver")
 
+    def server_config(self):
+        if not self.proxy:
+            return self.data["serverConfig"]
+        config = json.loads(self.data["serverConfig"])
+        # Xray 26.7 defaults authenticated proxy inbounds to private-IP deny.
+        # Only bound health and DNS targets may override it; no blanket allow.
+        rules = [{"action": "allow", "network": "tcp,udp",
+                  "ip": [self.health["address"] + "/32"],
+                  "port": f'{self.health["adminPort"]},{self.health["clientPort"]}'}]
+        rules.append({"action": "allow", "network": "tcp,udp",
+                      "ip": [ip + "/32" for ip in self.health["resolvers"]], "port": "53"})
+        config["outbounds"][0]["settings"] = {"finalRules": rules}
+        return canonical(config).decode()
+
     def policy(self):
         if self.proxy:
             # Authenticated proxy sockets are locally originated, not forwarded
@@ -106,7 +120,7 @@ table inet {TABLE} {{
   type filter hook input priority -10; policy drop;
   ct state established,related accept
   meta nfproto ipv6 drop
-  iifname "lo" ip daddr {self.health["address"]} tcp dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
+  iifname "lo" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
   iifname "{self.wan}" meta l4proto {{ tcp, udp }} th dport {self.port} accept
  }}
  chain forward {{
@@ -116,7 +130,7 @@ table inet {TABLE} {{
   type filter hook output priority -10; policy drop;
   ct state established,related accept
   meta nfproto ipv6 drop
-  oifname "lo" ip daddr {self.health["address"]} tcp dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
+  oifname "lo" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
   oifname "{self.wan}" ip daddr {{ {resolvers} }} meta l4proto {{ tcp, udp }} th dport 53 accept
   ip daddr {{ 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }} drop
   oifname "{self.wan}" accept
@@ -184,7 +198,7 @@ def _serve(spec, identity_path, directory):
             "exit_runtime_health_address_exists")
     expected_health = {"version": 1, "pairId": spec.pair, **spec.health,
                        "adminKey": identity["adminKey"], "signingKey": identity["signingKey"]}
-    for name, expected in (("server.conf", spec.data["serverConfig"].encode()),
+    for name, expected in (("server.conf", spec.server_config().encode()),
                            ("health.json", canonical(expected_health))):
         path = directory / name
         if os.path.lexists(path):
@@ -211,7 +225,7 @@ def _serve(spec, identity_path, directory):
         server_path = directory / "server.conf"
         # Keys stay in a private file; never in command arguments.
         owned_files.add("server.conf")
-        publish_bytes(server_path, spec.data["serverConfig"].encode())
+        publish_bytes(server_path, spec.server_config().encode())
         command = ([spec.binary, "run", "-format", "json", "-config", str(server_path)] if spec.proxy
                    else [spec.binary, "--config", str(server_path)] if spec.openvpn
                    else [spec.binary, "-f", spec.tunnel])

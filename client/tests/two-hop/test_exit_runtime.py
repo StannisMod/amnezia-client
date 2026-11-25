@@ -58,6 +58,37 @@ class ExitRuntimeTest(unittest.TestCase):
         self.assertTrue(spec.proxy)
         self.assertIsNone(spec.tunnel)
         self.assertEqual(spec.binary, "xray")
+        import json
+        rules = json.loads(spec.server_config())["outbounds"][0]["settings"]["finalRules"]
+        self.assertEqual(rules, [
+            {"action": "allow", "network": "tcp,udp", "ip": ["172.30.255.1/32"], "port": "62000,62001"},
+            {"action": "allow", "network": "tcp,udp", "ip": ["1.1.1.1/32"], "port": "53"},
+        ])
+        from types import SimpleNamespace
+        from exit_protocol_data import publish_bytes
+        from exit_runtime import _serve
+        def command(argv, *args, **kwargs):
+            if "--initialize-identity" in argv:
+                return SimpleNamespace(stdout=json.dumps({"publicKey": spec.pin}).encode())
+            if argv[:3] == ["nft", "list", "table"]:
+                return SimpleNamespace(returncode=1)
+            if argv[:4] == ["ip", "-j", "-4", "addr"]:
+                return SimpleNamespace(stdout=b"[]")
+            if argv[:2] == ["nft", "-f"]:
+                raise RuntimeError("reached_policy_after_restart_validation")
+            return SimpleNamespace(returncode=0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            identity = {"pairId": spec.pair, "adminKey": "fixture", "signingKey": "fixture"}
+            publish_bytes(path / "server.conf", spec.server_config().encode())
+            with patch.dict(os.environ, {"AMNEZIA_TWO_HOP_EXIT_NAMESPACE": spec.pair}), \
+                    patch("exit_runtime.private_record", return_value=identity), \
+                    patch("exit_runtime.signal.signal"), patch("exit_runtime.run", side_effect=command):
+                with self.assertRaisesRegex(RuntimeError, "reached_policy_after_restart_validation"):
+                    _serve(spec, path / "identity.json", path)
+                publish_bytes(path / "server.conf", spec.data["serverConfig"].encode())
+                with self.assertRaisesRegex(ValueError, "private_file_conflict"):
+                    _serve(spec, path / "identity.json", path)
         policy = spec.policy()
         self.assertIn('iifname "eth0" meta l4proto { tcp, udp } th dport 443 accept', policy)
         self.assertIn("policy drop", policy)

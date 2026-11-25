@@ -82,9 +82,9 @@ private slots:
         const auto entryProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL", "amnezia-wireguard");
         const auto exitProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL", "amnezia-wireguard");
         QVERIFY(entryProtocol == "amnezia-wireguard" || entryProtocol == "amnezia-awg2"
-                || entryProtocol == "amnezia-openvpn");
+                || entryProtocol == "amnezia-openvpn" || entryProtocol == "amnezia-ssxray");
         QVERIFY(exitProtocol == "amnezia-wireguard" || exitProtocol == "amnezia-awg2"
-                || exitProtocol == "amnezia-openvpn");
+                || exitProtocol == "amnezia-openvpn" || exitProtocol == "amnezia-ssxray");
         if (resolver.isEmpty()) {
             QVERIFY(controller->approveNative(entryProtocol, exitProtocol, 51820, 51821, "eth0"));
         } else {
@@ -96,11 +96,11 @@ private slots:
                 {"exitProtocol", exitProtocol}, {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
             const auto exitTransport = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT_TRANSPORT", "udp");
             const auto entryTransport = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY_TRANSPORT", "udp");
-            QVERIFY(exitTransport == "udp" || exitTransport == "tcp");
-            QVERIFY(entryTransport == "udp" || entryTransport == "tcp");
+            QVERIFY(exitTransport == "udp" || exitTransport == "tcp" || exitTransport == "tcp+udp");
+            QVERIFY(entryTransport == "udp" || entryTransport == "tcp" || entryTransport == "tcp+udp");
             const auto spec = [](const QString &protocol, const QString &endpoint, int port,
                                  const QString &network, const QString &transport) {
-                if (protocol == "amnezia-openvpn")
+                if (protocol == "amnezia-openvpn" || protocol == "amnezia-ssxray")
                     return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
                         {"network", network}, {"mtu", 1280}, {"transport", transport}};
                 const QJsonObject awg = protocol == "amnezia-awg2"
