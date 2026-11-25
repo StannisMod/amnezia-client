@@ -26,7 +26,8 @@ RUN test "$(uname -m)" = x86_64 || exit 1; \
     done
 # SHA-256 is pinned from the release's Xray-linux-64.zip.dgst, not downloaded
 # beside the executable at install time.
-RUN curl --fail --location --retry 2 \
+RUN curl --fail --location --retry 2 --retry-all-errors --retry-delay 2 \
+      --connect-timeout 15 --max-time 120 --retry-max-time 370 --remove-on-error \
       https://github.com/XTLS/Xray-core/releases/download/v26.7.28/Xray-linux-64.zip \
       -o /tmp/xray.zip && \
     echo '8195d909f1109b8f3d99eefe401a3c451d7bf4af71f24d3815420f77e5dd2a40  /tmp/xray.zip' | sha256sum -c - && \
