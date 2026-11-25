@@ -211,6 +211,41 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void shadowsocksPrivateDeviceCompositionRejectsRoutingBypasses()
+    {
+        SecureQSettings settings("TwoHopWorkerTest", "ss-device-compose", nullptr, false);
+        SecureServersRepository servers(&settings);
+        SecureAppSettingsRepository app(&settings);
+        ImportController importer(&servers, &app);
+        auto topology = operation().topology;
+        topology.entryProtocol = DockerContainer::SSXray;
+        TwoHopHealthEndpoint health {topology.id, "10.202.0.1", 18081, QByteArray(32, 'k')};
+        QJsonObject server {{"address", "192.0.2.2"}, {"port", 443}, {"method", "aes-256-gcm"},
+            {"password", QString::fromLatin1(QByteArray(32, 's').toBase64())}};
+        QJsonObject outbound {{"protocol", "shadowsocks"},
+            {"settings", QJsonObject {{"servers", QJsonArray {server}}}}};
+        QJsonObject native {{"outbounds", QJsonArray {outbound}}};
+        const auto compose = [&](const QJsonObject &profile) {
+            const QJsonObject snapshot {{"version", 1}, {"pairId", topology.id}, {"protocol", "amnezia-ssxray"},
+                {"materialDigest", QString(64, 'a')}, {"planDigest", QString(64, 'b')},
+                {"requestDigest", QString(64, 'c')},
+                {"nativeProfile", QString::fromUtf8(QJsonDocument(profile).toJson())}};
+            return importer.composeTwoHopDevice(QJsonDocument(snapshot).toJson(), topology, health);
+        };
+        const auto config = compose(native);
+        QVERIFY(!config.isEmpty());
+        QCOMPARE(config.value("defaultContainer").toString(), QString("amnezia-ssxray"));
+        QCOMPARE(config.value("containers").toArray().first().toObject().value("twoHopHealth").toObject(), health.toJson());
+        for (const auto &field : {"routing", "inbounds", "dns"}) {
+            auto changed = native;
+            changed.insert(field, QJsonObject {});
+            QVERIFY(compose(changed).isEmpty());
+        }
+        outbound.insert("streamSettings", QJsonObject {{"sockopt", QJsonObject {{"mark", 123}}}});
+        QVERIFY(compose(QJsonObject {{"outbounds", QJsonArray {outbound}}}).isEmpty());
+        QCOMPARE(servers.serversCount(), 0);
+    }
+
     void shadowsocksPublicSpecRequiresExactDualTransport()
     {
         QJsonObject spec {{"protocol", "amnezia-ssxray"}, {"endpoint", "192.0.2.2"},

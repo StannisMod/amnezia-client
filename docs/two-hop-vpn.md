@@ -1152,6 +1152,16 @@ requests. Linux build/CTest passed 37/37 and IFW package was generated
 `016b2c3bfa460d86dd0f09dd4f8248909b8cc21f856ab73a57de55eff9dc1d96`).
 Private profile import, wizard request generation and actual installed-app
 Shadowsocks acceptance are still unfinished.
+Private device composition now imports only the minimal pair-issued SSXray
+AES-256-GCM outbound: one numeric IPv4 endpoint, canonical 32-byte base64
+password and bounded integer port. Imported routing/listeners/socket options
+are rejected. A loopback SOCKS inbound is composed locally; the existing
+XrayProtocol assigns fresh port and mandatory session credentials at start.
+Composition/negative tests and Linux CTest37/37 passed (55.02s); IFW SHA256
+`7656647d4d0c699f762a4311d473c6fb96d202d4262ddf6ac7518d228870bcf7`.
+The first new test exposed use of the legacy ShadowSocks enum; it was corrected
+to SSXray, not accommodated by weakening topology validation. Wizard request
+generation and real installed-app acceptance remain outstanding.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

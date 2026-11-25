@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
+#include <QHostAddress>
 #include <QMap>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -591,6 +592,38 @@ QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, co
         config = extractOpenVpnConfig(native);
         if (config.value(configKey::hostName).toString().isEmpty())
             return {};
+    } else if (topology.entryProtocol == DockerContainer::SSXray) {
+        // Pair-issued minimal outbound only; no imported routing/listener/mark.
+        auto native = QJsonDocument::fromJson(value.value("nativeProfile").toString().toUtf8()).object();
+        const auto outbounds = native.value("outbounds").toArray();
+        if (native.keys() != QStringList({"outbounds"}) || outbounds.size() != 1)
+            return {};
+        const auto outbound = outbounds.first().toObject();
+        const auto settings = outbound.value("settings").toObject();
+        const auto servers = settings.value("servers").toArray();
+        if (outbound.keys() != QStringList({"protocol", "settings"})
+            || outbound.value("protocol").toString() != "shadowsocks"
+            || settings.keys() != QStringList({"servers"}) || servers.size() != 1)
+            return {};
+        const auto server = servers.first().toObject();
+        const auto password = server.value("password").toString().toLatin1();
+        const auto decoded = QByteArray::fromBase64(password, QByteArray::AbortOnBase64DecodingErrors);
+        const auto address = server.value("address").toString();
+        const QHostAddress endpoint(address);
+        const auto port = server.value("port");
+        if (server.keys() != QStringList({"address", "method", "password", "port"})
+            || endpoint.protocol() != QAbstractSocket::IPv4Protocol || endpoint.toString() != address
+            || endpoint.isNull() || endpoint.isLoopback() || endpoint.isMulticast()
+            || server.value("method").toString() != "aes-256-gcm"
+            || decoded.size() != 32 || decoded.toBase64() != password
+            || !port.isDouble() || port.toDouble() != port.toInt() || port.toInt() < 1 || port.toInt() > 65535)
+            return {};
+        native.insert("inbounds", QJsonArray {QJsonObject {
+            {"listen", "127.0.0.1"}, {"port", 1080}, {"protocol", "socks"},
+            {"settings", QJsonObject {{"auth", "noauth"}, {"udp", true}}}
+        }});
+        // XrayProtocol assigns a fresh local port and mandatory session auth.
+        config = extractXrayConfig(QString::fromUtf8(QJsonDocument(native).toJson()), ConfigTypes::ShadowSocks);
     } else {
         if (topology.entryProtocol != DockerContainer::WireGuard && topology.entryProtocol != DockerContainer::Awg
             && topology.entryProtocol != DockerContainer::Awg2)
