@@ -29,6 +29,16 @@ DATA_TARGETS = {
 }
 
 
+def transport_ports(transport):
+    require(transport in ("tcp", "udp", "tcp+udp"), "invalid_runtime_transport")
+    return ("tcp", "udp") if transport == "tcp+udp" else (transport,)
+
+
+def port_bindings(port, transport):
+    return {f"{port}/{item}": [{"HostIp": "", "HostPort": str(port)}]
+            for item in transport_ports(transport)}
+
+
 class Docker:
     def call(self, arguments, missing=False):
         result = subprocess.run(["docker", *arguments], stdout=subprocess.PIPE,
@@ -79,8 +89,10 @@ class EntryRuntime:
         for image in (gateway_image, entry_image):
             require(isinstance(image, str) and re.fullmatch(
                 r"(?:[a-zA-Z0-9][a-zA-Z0-9._:/-]*@)?sha256:[0-9a-f]{64}", image), "unpinned_runtime_image")
-        require(type(port) is int and 1 <= port <= 65535 and transport in ("udp", "tcp"),
+        require(type(port) is int and 1 <= port <= 65535 and transport in ("udp", "tcp", "tcp+udp"),
                 "invalid_entry_endpoint")
+        require((transport == "tcp+udp") == (protocol == "amnezia-ssxray"),
+                "invalid_entry_proxy_transport")
         if protocol in ("amnezia-wireguard", "amnezia-awg", "amnezia-awg2"):
             require(transport == "udp", "invalid_entry_transport")
         self.pair_id, self.directory = pair_id, Path(directory)
@@ -281,7 +293,13 @@ class MaterialEntryRuntime(EntryRuntime):
         check_directory(material_directory, os.geteuid())
         material = private_record(material_directory / "material.json")
         public_spec = material_request["protocolSpec"]
-        if public_spec["protocol"] == "amnezia-openvpn":
+        if public_spec["protocol"] == "amnezia-ssxray":
+            from exit_protocol_data import validate_shadowsocks
+            import ipaddress
+            validate_shadowsocks(public_spec)
+            network = ipaddress.ip_network(public_spec["network"])
+            protocol, transport = public_spec["protocol"], public_spec["transport"]
+        elif public_spec["protocol"] == "amnezia-openvpn":
             from openvpn_material import validate as validate_openvpn
             network = validate_openvpn(public_spec)
             protocol, transport = public_spec["protocol"], public_spec["transport"]
@@ -404,8 +422,7 @@ class MaterialEntryRuntime(EntryRuntime):
                 "entry_listener_namespace_changed")
         require(host.get("Sysctls") == {"net.ipv4.ip_forward": "1", "net.ipv4.conf.all.rp_filter": "0"}
                 if is_gateway else not host.get("Sysctls"), "entry_gateway_sysctls_changed")
-        require(host.get("PortBindings") == {
-            str(self.port) + "/" + self.transport: [{"HostIp": "", "HostPort": str(self.port)}]}
+        require(host.get("PortBindings") == port_bindings(self.port, self.transport)
                 if is_gateway else not host.get("PortBindings"), "entry_gateway_publication_changed")
         devices = host.get("Devices") or []
         require(len(devices) == 1 and devices[0].get("PathOnHost") == "/dev/net/tun"
@@ -460,8 +477,10 @@ class MaterialEntryRuntime(EntryRuntime):
             "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",
             "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
             "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777",
-            "--publish", f"{self.port}:{self.port}/{self.transport}", "--entrypoint", "python3",
+            "--entrypoint", "python3",
         ]
+        for transport in transport_ports(self.transport):
+            arguments += ["--publish", f"{self.port}:{self.port}/{transport}"]
         for target, (source, writable) in self.gateway_mounts.items():
             arguments += ["--mount", f"type=bind,source={source},target={target}" + ("" if writable else ",readonly")]
         self.docker.call([*arguments, self.gateway_image, *self.gateway_command])
@@ -705,8 +724,7 @@ class ExitRuntime:
                         and (item.get("Source"), item.get("RW")) == self.mounts[item["Destination"]]
                         for item in mounts), "exit_host_mounts_changed")
         ports = host.get("PortBindings") or {}
-        require(set(ports) == {str(self.spec.port) + "/" + self.spec.transport}
-                and ports[str(self.spec.port) + "/" + self.spec.transport] == [{"HostIp": "", "HostPort": str(self.spec.port)}],
+        require(ports == port_bindings(self.spec.port, self.spec.transport),
                 "exit_host_ports_changed")
         return container
 
@@ -786,8 +804,10 @@ class ExitRuntime:
                 "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",
                 "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
                 "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777",
-                "--publish", f"{self.spec.port}:{self.spec.port}/{self.spec.transport}", "--entrypoint", "python3",
-            ]
+                 "--entrypoint", "python3",
+             ]
+            for transport in transport_ports(self.spec.transport):
+                arguments += ["--publish", f"{self.spec.port}:{self.spec.port}/{transport}"]
             for target, (source, writable) in self.mounts.items():
                 arguments += ["--mount", f"type=bind,source={source},target={target}"
                               + ("" if writable else ",readonly")]

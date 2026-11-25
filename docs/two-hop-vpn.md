@@ -1133,6 +1133,17 @@ namespaces (`--network none`): Xray freedom blocks TEST-NET destinations itself.
 No production target filter was relaxed. This is not installed-app, proxy UDP,
 full signed-health orchestration, or Internet acceptance; host runtime/export
 and Qt approvals still need integration.
+Host runtime transport/publication handling now represents Shadowsocks as
+`tcp+udp`, publishing separate TCP and UDP bindings and checking their exact
+set on adoption/removal. Entry host material validation recognizes the bound
+proxy spec; exit ownership rejects missing or additional publications.
+Host/runtime/service regression passed 73/73 in the offline root container,
+including Shadowsocks entry/exit reconciliation/removal and activation-bound
+private export. The generic export gate required no protocol-specific bypass:
+tests reject export before activation and after health loss, preserve replay,
+and require exact-hash cleanup. Docker/runtime-health observations in these
+tests are fixtures; real host deployment and installed-app evidence remain
+outstanding, as does Qt installer approval integration.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

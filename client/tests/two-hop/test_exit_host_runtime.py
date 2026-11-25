@@ -20,6 +20,8 @@ from test_exit_protocol_data import spec
 
 @unittest.skipUnless(os.geteuid() == 0, "private root host runtime fixture")
 class ExitHostRuntimeTest(unittest.TestCase):
+    protocol = "amnezia-wireguard"
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -31,6 +33,10 @@ class ExitHostRuntimeTest(unittest.TestCase):
             "sourceDigest": "a" * 64, "imageId": "sha256:" + "b" * 64,
             "protocolSpec": spec(),
         }
+        if self.protocol == "amnezia-ssxray":
+            self.request["protocolSpec"] = {
+                "protocol": self.protocol, "endpoint": "192.0.2.2", "port": 51820,
+                "network": "10.200.0.0/24", "mtu": 1280, "transport": "tcp+udp"}
         binding, identity_request = validate(self.request)
         material = self.directory / "exit-material"
         material.mkdir(mode=0o700)
@@ -38,7 +44,11 @@ class ExitHostRuntimeTest(unittest.TestCase):
         def keys(*_):
             count.append(1)
             return base64.b64encode(bytes([len(count)]) * 32) + b"\n"
-        initialized = initialize_wireguard(material, spec(), binding, keys)
+        if self.protocol == "amnezia-ssxray":
+            from exit_protocol_data import initialize_shadowsocks
+            initialized = initialize_shadowsocks(material, self.request["protocolSpec"], binding)
+        else:
+            initialized = initialize_wireguard(material, spec(), binding, keys)
         identity = self.directory / "exit-identity"
         identity.mkdir(mode=0o700)
         save_private(identity / "identity.json", {"version": 1, "pairId": self.request["pairId"],
@@ -94,7 +104,9 @@ class ExitHostRuntimeTest(unittest.TestCase):
                             "Tmpfs": dict(raw.split(":", 1) for raw in values("--tmpfs")),
                             "Devices": [{"PathOnHost": "/dev/net/tun", "PathInContainer": "/dev/net/tun",
                                          "CgroupPermissions": "rwm"}],
-                            "PortBindings": {"51820/udp": [{"HostIp": "", "HostPort": "51820"}]},
+                            "PortBindings": {
+                                raw.split(":")[1]: [{"HostIp": "", "HostPort": raw.split(":")[0]}]
+                                for raw in values("--publish")},
                         },
                         "Mounts": [{"Type": "bind", "Source": source, "Destination": target,
                                     "RW": writable, "Propagation": "rprivate"}
@@ -179,3 +191,18 @@ class ExitHostRuntimeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ExitRuntime(self.directory, self.request["imageId"], self.config, self.docker)
         self.assertFalse(any(call[:2] == ["container", "create"] for call in self.docker.calls))
+
+
+class ShadowsocksExitHostRuntimeTest(ExitHostRuntimeTest):
+    protocol = "amnezia-ssxray"
+
+    def test_both_publications_required_and_no_extras_adopted(self):
+        self.runtime.reconcile_processes()
+        expected = {"51820/tcp", "51820/udp"}
+        ports = self.docker.container["HostConfig"]["PortBindings"]
+        self.assertEqual(set(ports), expected)
+        for changed in ({"51820/tcp": ports["51820/tcp"]},
+                        {**ports, "51821/udp": ports["51820/udp"]}):
+            self.docker.container["HostConfig"]["PortBindings"] = changed
+            with self.assertRaises(ValueError):
+                self.runtime.owned()

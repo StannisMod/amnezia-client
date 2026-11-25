@@ -16,15 +16,19 @@ from test_host_job import request
 
 @unittest.skipUnless(os.geteuid() == 0, "private root service fixture")
 class EntryServiceTest(unittest.TestCase):
-    def check_openvpn_activation_export(self, transport):
-        self.request["runtime"].update(entryProtocol="amnezia-openvpn", entryTransport=transport)
+    def check_openvpn_activation_export(self, transport, protocol="amnezia-openvpn"):
+        self.request["runtime"].update(entryProtocol=protocol, entryTransport=transport)
         self.job.install(self.request)
         self.job.tick(self.request)
         root = self.directory / "device-exports"
         material_directory = self.directory / "entry-material"
         material_directory.mkdir(mode=0o700)
-        receipt = initialize(material_directory, {
-            "protocol": "amnezia-openvpn", "endpoint": "192.0.2.100", "port": 1194,
+        initialize_protocol = initialize
+        if protocol == "amnezia-ssxray":
+            from exit_protocol_data import initialize_shadowsocks
+            initialize_protocol = initialize_shadowsocks
+        receipt = initialize_protocol(material_directory, {
+            "protocol": protocol, "endpoint": "192.0.2.100", "port": 1194,
             "network": "10.201.0.0/24", "mtu": 1280, "transport": transport,
         }, "a" * 64)
         material = private_record(material_directory / "material.json")
@@ -38,12 +42,13 @@ class EntryServiceTest(unittest.TestCase):
         self.job.tick(self.request)
         exported = self.job.export_device(self.request, 0, root)
         payload = private_record(Path(exported["path"]))
-        self.assertEqual(payload["protocol"], "amnezia-openvpn")
+        self.assertEqual(payload["protocol"], protocol)
         self.assertEqual(payload["nativeProfile"], material["material"]["nativeProfile"])
         self.assertEqual(payload["requestDigest"], hashlib.sha256(canonical(action)).hexdigest())
         self.assertEqual(payload["planDigest"], self.job.validate_request(self.request))
         for name in ("serverConfig", "caPrivateKey"):
-            self.assertNotIn(material["material"][name], canonical(payload).decode())
+            if name in material["material"]:
+                self.assertNotIn(material["material"][name], canonical(payload).decode())
         self.assertEqual(Path(exported["path"]).stat().st_mode & 0o777, 0o600)
         self.assertNotIn("nativeProfile", exported)
         self.assertEqual(self.job.export_device(self.request, 0, root), exported)
@@ -59,6 +64,9 @@ class EntryServiceTest(unittest.TestCase):
 
     def test_openvpn_tcp_activation_bound_private_export(self):
         self.check_openvpn_activation_export("tcp")
+
+    def test_shadowsocks_activation_bound_private_export(self):
+        self.check_openvpn_activation_export("tcp+udp", "amnezia-ssxray")
 
     def test_busy_verification_and_activation_remain_pending_without_effects(self):
         self.job.install(self.request)

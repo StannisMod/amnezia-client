@@ -20,7 +20,7 @@ class EntryHostRuntimeTest(unittest.TestCase):
 
     def setUp(self):
         self.material = material_fixture.EntryMaterialJobTest()
-        if self.entry_protocol == "amnezia-openvpn":
+        if self.entry_protocol in ("amnezia-openvpn", "amnezia-ssxray"):
             self.material.protocol_spec = {
                 "protocol": self.entry_protocol, "endpoint": "192.0.2.100", "port": 1194,
                 "network": "10.201.0.0/24", "mtu": 1280, "transport": self.transport,
@@ -74,8 +74,10 @@ class EntryHostRuntimeTest(unittest.TestCase):
         command = commands[0]
         self.assertIn("--read-only", command)
         self.assertIn("AMNEZIA_TWO_HOP_GATEWAY_INSTANCE", " ".join(command))
-        self.assertEqual(command[command.index("--publish") + 1],
-                         f"{self.owner.port}:{self.owner.port}/{self.transport}")
+        transports = ("tcp", "udp") if self.transport == "tcp+udp" else (self.transport,)
+        self.assertEqual({command[index + 1] for index, value in enumerate(command)
+                          if value == "--publish"},
+                         {f"{self.owner.port}:{self.owner.port}/{item}" for item in transports})
         self.assertEqual(len(self.owner.gateway_mounts), 2)
         self.assertEqual(self.owner.gateway_mounts["/etc/amnezia-gateway.json"],
                          (str(self.directory / "gateway.json"), False))
@@ -99,8 +101,10 @@ class EntryHostRuntimeTest(unittest.TestCase):
                 "Memory": 512 * 1024**2, "MemorySwap": 512 * 1024**2, "NanoCpus": 2000000000,
                 "PidsLimit": 128, "NetworkMode": "bridge",
                 "Sysctls": {"net.ipv4.ip_forward": "1", "net.ipv4.conf.all.rp_filter": "0"},
-                 "PortBindings": {str(self.owner.port) + "/" + self.transport:
-                                  [{"HostIp": "", "HostPort": str(self.owner.port)}]},
+                 "PortBindings": {str(self.owner.port) + "/" + item:
+                                   [{"HostIp": "", "HostPort": str(self.owner.port)}]
+                                  for item in (("tcp", "udp") if self.transport == "tcp+udp"
+                                               else (self.transport,))},
                 "Devices": [{"PathOnHost": "/dev/net/tun", "PathInContainer": "/dev/net/tun",
                              "CgroupPermissions": "rwm"}],
                 "Tmpfs": {"/run": "rw,nosuid,nodev,noexec,size=16m,mode=755",
@@ -180,6 +184,11 @@ class OpenVpnUdpEntryHostRuntimeTest(EntryHostRuntimeTest):
         for constructor in (MaterialEntryRuntime, MaterialEntryRuntime.for_removal):
             with self.assertRaises(ValueError):
                 constructor(request, self.directory, self.material.docker)
+
+
+class ShadowsocksEntryHostRuntimeTest(OpenVpnUdpEntryHostRuntimeTest):
+    entry_protocol = "amnezia-ssxray"
+    transport = "tcp+udp"
 
 
 class OpenVpnTcpEntryHostRuntimeTest(OpenVpnUdpEntryHostRuntimeTest):
