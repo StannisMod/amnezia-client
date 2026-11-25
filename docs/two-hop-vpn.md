@@ -1066,6 +1066,16 @@ signed explicit reconnect, selected TCP/UDP VPN identity, DIRECT survival and
 post-recovery identity plus ordered removal completed. This closes those
 container-host scenarios only, not physical reboot, client-service/OS crash,
 fresh-process persistence or public Internet acceptance.
+Installed fresh-process persistence for UDP OpenVPN→WG subsequently passed
+(`sh_211d7bbef0011Gb0hgPl1ggNZF`): parent 3/3, 877759ms; fresh process
+3/3, 2660ms, no skips, signed Connected and TCP/UDP policy flows after durable
+reload. A missed early management CONNECTED was fixed by requesting `state`
+after subscription and handling its timestamped snapshot; the measured reload
+log returned that snapshot. Linux CTest37/37/IFW passed, package SHA256
+`42a79b6c52d3663be4bcfc14d3f7fcdfa486c2e9bc96b817639a652d16d65056`.
+The following UI-crash scenario failed before deployment completed because
+Alpine APKINDEX fetching transiently failed in exit image build. UI-crash
+acceptance and cold-bootstrap reliability remain unfinished.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

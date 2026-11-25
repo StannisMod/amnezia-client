@@ -364,6 +364,9 @@ void OpenVpnProtocol::sendByteCount()
 void OpenVpnProtocol::sendInitialData()
 {
     m_managementServer.writeCommand("state on");
+    // Subscription alone misses CONNECTED if TLS/TUN became ready before the
+    // management client finished subscribing (notably on a fresh GUI process).
+    m_managementServer.writeCommand("state");
     m_managementServer.writeCommand("log on");
 }
 
@@ -382,7 +385,9 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
 
         if (line.contains(">INFO:OpenVPN Management Interface")) {
             sendInitialData();
-        } else if (line.startsWith(">STATE")) {
+        } else if (line.startsWith(">STATE")
+                   || QRegularExpression(QStringLiteral("^[0-9]+,(CONNECTED|RECONNECTING|EXITING),"))
+                          .match(line).hasMatch()) {
             if (line.contains("CONNECTED,SUCCESS")) {
                 sendByteCount();
                 if (m_configData.contains("sing_box_routing")) {
