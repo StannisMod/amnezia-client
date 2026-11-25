@@ -29,6 +29,19 @@
 IpcServer::IpcServer(QObject *parent) : IpcInterfaceSource(parent)
 {
     connect(&m_pingHelper, &PingHelper::connectionLose, this, &IpcServer::connectionLose);
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    auto routing = DesktopRoutingProcess::instance();
+    connect(routing, &DesktopRoutingProcess::connected, this, [this, routing] {
+        if (const auto token = routing->proxyOwnerToken(); token > 0)
+            emit xrayRoutingReady(token);
+    });
+    const auto failed = [this, routing] {
+        if (const auto token = routing->proxyOwnerToken(); token > 0)
+            emit xrayRoutingFailed(token);
+    };
+    connect(routing, &DesktopRoutingProcess::failed, this, failed);
+    connect(routing, &DesktopRoutingProcess::disconnected, this, failed);
+#endif
 }
 
 int IpcServer::createPrivilegedProcess()
@@ -353,6 +366,56 @@ qint64 IpcServer::xrayStartOwned(const QString& cfg)
 #endif
 
     return Xray::getInstance().start(cfg);
+}
+
+qint64 IpcServer::xrayStartRouted(const QString &cfg)
+{
+    return Xray::getInstance().startRouted(cfg);
+}
+
+bool IpcServer::xrayStartRouting(qint64 token, const QByteArray &bytes)
+{
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    const auto socks = Xray::getInstance().routedSocks(token);
+    if (socks.isEmpty() || bytes.isEmpty() || bytes.size() > 4 * 1024 * 1024) return false;
+    const auto document = QJsonDocument::fromJson(bytes);
+    if (!document.isObject()) return false;
+    auto policy = document.object();
+    const QStringList allowed = {"dns1", "sing_box_routing", "sing_box_dns_path",
+                                 "sing_box_dns", "appSplitTunnelType", "splitTunnelApps"};
+    for (auto it = policy.begin(); it != policy.end(); ++it)
+        if (!allowed.contains(it.key())) return false;
+    if (!policy.value("sing_box_routing").isObject()) return false;
+    policy.insert("protocol", "local-socks");
+    policy.insert("local_socks", socks);
+    return DesktopRoutingProcess::instance()->startProxy(policy, token);
+#else
+    Q_UNUSED(token);
+    Q_UNUSED(bytes);
+    return false;
+#endif
+}
+
+void IpcServer::xrayProbeRoutingHealth(qint64 token, quint64 generation, quint64 requestId,
+                                      const QHostAddress &address, quint16 port, const QByteArray &request)
+{
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (Xray::getInstance().routedSocks(token).isEmpty()) {
+        emit xrayRoutingHealthResult(token, generation, requestId, {});
+        return;
+    }
+    DesktopRoutingProcess::instance()->probeProxyHealth(token, this,
+        QJsonObject{{"address", address.toString()}, {"port", int(port)},
+                    {"request", QString::fromLatin1(request.toBase64())}},
+        [this, token, generation, requestId](const QByteArray &response) {
+            emit xrayRoutingHealthResult(token, generation, requestId, response);
+        });
+#else
+    Q_UNUSED(address);
+    Q_UNUSED(port);
+    Q_UNUSED(request);
+    emit xrayRoutingHealthResult(token, generation, requestId, {});
+#endif
 }
 
 bool IpcServer::xrayStopOwned(qint64 token)

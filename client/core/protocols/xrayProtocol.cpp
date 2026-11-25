@@ -71,6 +71,10 @@ XrayProtocol::~XrayProtocol()
 ErrorCode XrayProtocol::start()
 {
     resetStopGuard();
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    m_routed = m_rawConfig.contains("sing_box_routing")
+        && m_rawConfig.contains(amnezia::TwoHopHealthEndpoint::metadataKey);
+#endif
 
     qDebug() << "XrayProtocol::start()";
 
@@ -124,6 +128,42 @@ ErrorCode XrayProtocol::start()
 
     return IpcClient::withInterface(
             [&](QSharedPointer<IpcInterfaceReplica> iface) {
+                if (m_routed) {
+                    m_routingHealth = connect(iface.data(), &IpcInterfaceReplica::xrayRoutingHealthResult, this,
+                        [this](qint64 token, quint64 generation, quint64 requestId, const QByteArray &response) {
+                            if (!m_stopped && token == m_xrayToken)
+                                emit tunnelHealthProbeFinished(generation, requestId, response);
+                        });
+                    m_routingReady = connect(iface.data(), &IpcInterfaceReplica::xrayRoutingReady, this,
+                        [this](qint64 token) {
+                            if (!m_stopped && token == m_xrayToken)
+                                setConnectionState(Vpn::ConnectionState::Connected);
+                        });
+                    m_routingFailed = connect(iface.data(), &IpcInterfaceReplica::xrayRoutingFailed, this,
+                        [this](qint64 token) {
+                            if (!m_stopped && token == m_xrayToken) {
+                                stop();
+                                setLastError(ErrorCode::InternalError);
+                            }
+                        });
+                    auto started = iface->xrayStartRouted(xrayConfigStr);
+                    if (!started.waitForFinished() || started.returnValue() <= 0)
+                        return ErrorCode::XrayExecutableCrashed;
+                    m_xrayToken = started.returnValue();
+                    QJsonObject policy;
+                    for (const auto &key : {"dns1", "sing_box_routing", "sing_box_dns_path", "sing_box_dns",
+                                           "appSplitTunnelType", "splitTunnelApps"})
+                        if (m_rawConfig.contains(key)) policy.insert(key, m_rawConfig.value(key));
+                    auto routed = iface->xrayStartRouting(m_xrayToken,
+                        QJsonDocument(policy).toJson(QJsonDocument::Compact));
+                    if (!routed.waitForFinished() || !routed.returnValue()) {
+                        auto stopped = iface->xrayStopOwned(m_xrayToken);
+                        stopped.waitForFinished();
+                        m_xrayToken = 0;
+                        return ErrorCode::InternalError;
+                    }
+                    return ErrorCode::NoError;
+                }
                 auto xrayStart = iface->xrayStartOwned(xrayConfigStr);
                 if (!xrayStart.waitForFinished() || xrayStart.returnValue() == 0) {
                     qCritical() << "Failed to start xray";
@@ -143,6 +183,14 @@ void XrayProtocol::requestTunnelHealthProbe(quint64 generation, quint64 requestI
         emit tunnelHealthProbeFinished(generation, requestId, {});
         return;
     }
+    if (m_routed) {
+        const auto sent = IpcClient::withInterface([&](QSharedPointer<IpcInterfaceReplica> iface) {
+            iface->xrayProbeRoutingHealth(m_xrayToken, generation, requestId, address, port, request);
+            return true;
+        }, [] { return false; });
+        if (!sent) emit tunnelHealthProbeFinished(generation, requestId, {});
+        return;
+    }
     const QNetworkProxy proxy(QNetworkProxy::Socks5Proxy, QStringLiteral("127.0.0.1"),
                                static_cast<quint16>(m_socksPort), m_socksUser, m_socksPassword);
     if (!amnezia::startSocksTunnelHealthProbe(this, proxy, address, port, request,
@@ -159,6 +207,19 @@ void XrayProtocol::stop()
     }
 
     qDebug() << "XrayProtocol::stop()";
+    disconnect(m_routingReady);
+    disconnect(m_routingFailed);
+    disconnect(m_routingHealth);
+    if (m_routed) {
+        IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> iface) {
+            auto stopped = iface->xrayStopOwned(m_xrayToken);
+            if (!stopped.waitForFinished() || !stopped.returnValue())
+                qWarning() << "Failed to stop routed xray owner";
+            m_xrayToken = 0;
+        });
+        setConnectionState(Vpn::ConnectionState::Disconnected);
+        return;
+    }
 
     IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> iface) {
         auto disableKillSwitch = iface->disableKillSwitch();

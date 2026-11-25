@@ -46,6 +46,10 @@ private:
     // Owner token of the shared xray engine; a late stop with a stale token
     // won't kill an engine restarted by another consumer (e.g. the local proxy).
     qint64 m_xrayToken = 0;
+    bool m_routed = false;
+    QMetaObject::Connection m_routingReady;
+    QMetaObject::Connection m_routingFailed;
+    QMetaObject::Connection m_routingHealth;
 };
 
 #endif // XRAYPROTOCOL_H

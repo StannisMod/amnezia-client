@@ -19,9 +19,19 @@ type TransportConfig struct {
 	AWG          *awg.Config       `json:"awg,omitempty"`
 	WireGuard    *wireguard.Config `json:"wireguard,omitempty"`
 	NativeTunnel bool              `json:"native_tunnel,omitempty"`
+	LocalSOCKS   *LocalSOCKSConfig `json:"local_socks,omitempty"`
 }
 
 func (c TransportConfig) Capabilities() (tunnel.Capabilities, error) {
+	if c.LocalSOCKS != nil {
+		if c.Type != "local-socks" || c.AWG != nil || c.WireGuard != nil || c.NativeTunnel {
+			return tunnel.Capabilities{}, errors.New("unsupported or ambiguous VPN transport")
+		}
+		if err := c.LocalSOCKS.Validate(); err != nil {
+			return tunnel.Capabilities{}, err
+		}
+		return tunnel.Capabilities{TCP: true, UDP: true}, nil
+	}
 	switch {
 	case c.Type == "awg" && c.AWG != nil && c.WireGuard == nil && !c.NativeTunnel:
 		if err := c.AWG.Validate(); err != nil {
@@ -43,6 +53,13 @@ func (c TransportConfig) outbound() (map[string]any, error) {
 	}
 	if c.Type == "native-tunnel" {
 		return map[string]any{"type": nativeTunnelType, "tag": "vpn"}, nil
+	}
+	if c.Type == "local-socks" {
+		return map[string]any{
+			"type": "socks", "tag": "vpn", "server": "127.0.0.1",
+			"server_port": c.LocalSOCKS.Port, "version": "5",
+			"username": c.LocalSOCKS.Username, "password": c.LocalSOCKS.Password,
+		}, nil
 	}
 	var value any = c.AWG
 	kind := awg.Type

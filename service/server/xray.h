@@ -2,6 +2,7 @@
 #define XRAY_H
 
 #include <QString>
+#include <QJsonObject>
 
 class Xray
 {
@@ -16,6 +17,8 @@ public:
     // start() returns an owner token; stop(token) is a no-op unless the token
     // still owns the running engine, so a late teardown can't kill a newer owner.
     qint64 start(const QString& cfg);
+    qint64 startRouted(const QString &cfg);
+    QJsonObject routedSocks(qint64 token) const;
     bool stop(qint64 token);
     bool stopAny();
     qint64 currentToken() const;
@@ -26,6 +29,7 @@ private:
 
     qint64 m_currentToken = 0;
     qint64 m_lastToken = 0;
+    QJsonObject m_routedSocks;
 
     static void ctxSockCallback(uintptr_t fd, void* ctx) {
         reinterpret_cast<Xray*>(ctx)->sockCallback(fd);

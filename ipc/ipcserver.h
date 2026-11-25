@@ -45,6 +45,10 @@ public:
     virtual bool xrayStart(const QString& cfg) override;
     virtual bool xrayStop() override;
     virtual qint64 xrayStartOwned(const QString& cfg) override;
+    qint64 xrayStartRouted(const QString &cfg) override;
+    bool xrayStartRouting(qint64 token, const QByteArray &policy) override;
+    void xrayProbeRoutingHealth(qint64 token, quint64 generation, quint64 requestId,
+                               const QHostAddress &address, quint16 port, const QByteArray &request) override;
     virtual bool xrayStopOwned(qint64 token) override;
     virtual qint64 xrayCurrentToken() override;
     virtual bool startNetworkCheck(const QString& serverIpv4Gateway, const QString& deviceIpv4Address) override;

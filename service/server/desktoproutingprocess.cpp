@@ -92,7 +92,28 @@ bool DesktopRoutingProcess::startNative(const QJsonObject &profile, QProcess *ow
 #endif
 }
 
-bool DesktopRoutingProcess::startOwned(const QJsonObject &profile, QProcess *nativeOwner)
+bool DesktopRoutingProcess::startProxy(const QJsonObject &profile, qint64 token)
+{
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (token <= 0 || profile.value("protocol").toString() != "local-socks"
+        || (isActive() && m_proxyOwnerToken != token))
+        return false;
+    return startOwned(profile, nullptr, token);
+#else
+    Q_UNUSED(profile);
+    Q_UNUSED(token);
+    return false;
+#endif
+}
+
+bool DesktopRoutingProcess::stopProxy(qint64 token)
+{
+    if (token <= 0 || m_proxyOwnerToken != token) return true;
+    stop(false);
+    return !isActive();
+}
+
+bool DesktopRoutingProcess::startOwned(const QJsonObject &profile, QProcess *nativeOwner, qint64 proxyToken)
 {
     stop(false);
     if (isActive()) return false;
@@ -103,8 +124,10 @@ bool DesktopRoutingProcess::startOwned(const QJsonObject &profile, QProcess *nat
     if (!KillSwitch::instance()->beginRoutedSession(executablePath())) return false;
     m_owned = true; // includes service firewall exceptions before spawn
     m_nativeOwner = nativeOwner;
+    m_proxyOwnerToken = proxyToken;
     QStringList arguments;
     if (nativeOwner) arguments << "--native-owner-pid" << QString::number(nativeOwner->processId());
+    else if (proxyToken > 0) arguments << "--native-owner-pid" << QString::number(QCoreApplication::applicationPid());
     m_process.start(executablePath(), arguments);
     if (!m_process.waitForStarted(5000)) { stop(false); return false; }
     const auto bytes = QJsonDocument(profile).toJson(QJsonDocument::Compact) + '\n';
@@ -143,6 +166,7 @@ void DesktopRoutingProcess::stop(bool notify)
     }
     m_status.insert("connected", false);
     m_nativeOwner.clear();
+    m_proxyOwnerToken = 0;
     m_stopping = false;
     if (notify) emit disconnected();
 }
@@ -229,6 +253,22 @@ void DesktopRoutingProcess::readOutput()
 void DesktopRoutingProcess::probeHealth(QObject *owner, const QJsonObject &request,
                                        const std::function<void(QByteArray)> &complete)
 {
+    probeHealthBound(owner, request, complete, false);
+}
+
+void DesktopRoutingProcess::probeProxyHealth(qint64 token, QObject *owner, const QJsonObject &request,
+                                            const std::function<void(QByteArray)> &complete)
+{
+    if (token <= 0 || token != m_proxyOwnerToken) {
+        if (complete) complete({});
+        return;
+    }
+    probeHealthBound(owner, request, complete, true);
+}
+
+void DesktopRoutingProcess::probeHealthBound(QObject *owner, const QJsonObject &request,
+                                            const std::function<void(QByteArray)> &complete, bool ownerBound)
+{
     const QString host = request.value("address").toString();
     const QHostAddress address(host);
     const quint32 ip = address.toIPv4Address();
@@ -239,12 +279,13 @@ void DesktopRoutingProcess::probeHealth(QObject *owner, const QJsonObject &reque
     const auto port = request.value("port");
     const auto encoded = request.value("request").toString().toLatin1();
     const auto packet = QByteArray::fromBase64(encoded);
+    const bool peerBound = ownerBound || (!request.value("expectedPeer").toString().isEmpty()
+        && request.value("expectedPeer").toString() == m_peerPublicKey);
     if (!owner || !complete)
         return;
     if (m_stopping || !m_owned || m_process.state() != QProcess::Running
         || !m_status.value("connected").toBool() || m_health.size() >= 4
-        || request.value("expectedPeer").toString().isEmpty()
-        || request.value("expectedPeer").toString() != m_peerPublicKey
+        || !peerBound
         || !privateV4 || !port.isDouble() || port.toDouble() != port.toInt()
         || port.toInt() < 1 || port.toInt() > 65535
         || packet.size() != 36 || !packet.startsWith("AMZC") || packet.toBase64() != encoded) {
@@ -253,8 +294,7 @@ void DesktopRoutingProcess::probeHealth(QObject *owner, const QJsonObject &reque
                    << "running" << (m_process.state() == QProcess::Running)
                    << "connected" << m_status.value("connected").toBool()
                    << "capacity" << (m_health.size() < 4)
-                   << "peerBound" << (!request.value("expectedPeer").toString().isEmpty()
-                       && request.value("expectedPeer").toString() == m_peerPublicKey)
+                    << "peerBound" << peerBound
                    << "privateV4" << privateV4
                    << "portValid" << (port.isDouble() && port.toDouble() == port.toInt()
                        && port.toInt() > 0 && port.toInt() <= 65535)

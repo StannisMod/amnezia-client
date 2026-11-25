@@ -35,20 +35,21 @@ func text(v any) string {
 // Desktop app scope precedes domain routing; OS kill-switch integration is
 // checked independently by the service.
 func ProfileSession(raw []byte) (engine.SessionConfig, error) {
-	return profileSession(raw, false)
+	return profileSession(raw, false, false)
 }
 
-func profileSession(raw []byte, native bool) (engine.SessionConfig, error) {
+func profileSession(raw []byte, native, proxy bool) (engine.SessionConfig, error) {
 	var profile struct {
-		Protocol  string            `json:"protocol"`
-		DNS       string            `json:"dns1"`
-		DNSPath   rules.Action      `json:"sing_box_dns_path"`
-		SplitDNS  *dnspolicy.Config `json:"sing_box_dns"`
-		Rules     rules.Config      `json:"sing_box_routing"`
-		AWG       map[string]any    `json:"awg_config_data"`
-		WireGuard map[string]any    `json:"wireguard_config_data"`
-		AppScope  int               `json:"appSplitTunnelType"`
-		Apps      []string          `json:"splitTunnelApps"`
+		Protocol   string                   `json:"protocol"`
+		DNS        string                   `json:"dns1"`
+		DNSPath    rules.Action             `json:"sing_box_dns_path"`
+		SplitDNS   *dnspolicy.Config        `json:"sing_box_dns"`
+		Rules      rules.Config             `json:"sing_box_routing"`
+		AWG        map[string]any           `json:"awg_config_data"`
+		WireGuard  map[string]any           `json:"wireguard_config_data"`
+		AppScope   int                      `json:"appSplitTunnelType"`
+		Apps       []string                 `json:"splitTunnelApps"`
+		LocalSOCKS *engine.LocalSOCKSConfig `json:"local_socks"`
 	}
 	if len(raw) > 4<<20 {
 		return engine.SessionConfig{}, errors.New("routing profile exceeds size limit")
@@ -56,8 +57,9 @@ func profileSession(raw []byte, native bool) (engine.SessionConfig, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	if err := d.Decode(&profile); err != nil ||
-		(!native && profile.Protocol != "awg" && profile.Protocol != "wireguard") ||
-		(native && profile.Protocol != "openvpn") {
+		(!native && !proxy && profile.Protocol != "awg" && profile.Protocol != "wireguard") ||
+		(native && profile.Protocol != "openvpn") || (proxy && profile.Protocol != "local-socks") ||
+		(!proxy && profile.LocalSOCKS != nil) {
 		return engine.SessionConfig{}, errors.New("unsupported routed desktop transport")
 	}
 	resolver, err := netip.ParseAddr(profile.DNS)
@@ -95,11 +97,21 @@ func profileSession(raw []byte, native bool) (engine.SessionConfig, error) {
 	if resolver.IsLoopback() {
 		config.ResolverAction = rules.Direct
 	}
-	if native {
+	if native || proxy {
 		if profile.AWG != nil || profile.WireGuard != nil {
 			return config, errors.New("native profile cannot contain another VPN transport")
 		}
-		config.VPN = &engine.TransportConfig{Type: "native-tunnel", NativeTunnel: true}
+		if proxy {
+			if profile.LocalSOCKS == nil {
+				return config, errors.New("missing authenticated local SOCKS session")
+			}
+			if err := profile.LocalSOCKS.Validate(); err != nil {
+				return config, err
+			}
+			config.VPN = &engine.TransportConfig{Type: "local-socks", LocalSOCKS: profile.LocalSOCKS}
+		} else {
+			config.VPN = &engine.TransportConfig{Type: "native-tunnel", NativeTunnel: true}
+		}
 		return config, nil
 	}
 	wg := profile.AWG

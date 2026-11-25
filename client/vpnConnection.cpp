@@ -39,6 +39,15 @@
 
 using namespace ProtocolUtils;
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+namespace {
+bool usesNativeTwoHopRouting(Proto protocol)
+{
+    return protocol == Proto::OpenVpn || protocol == Proto::Xray || protocol == Proto::SSXray;
+}
+}
+#endif
+
 VpnConnection::VpnConnection(SecureServersRepository* serversRepository, SecureAppSettingsRepository* appSettingsRepository, QObject *parent)
     : QObject(parent),
       m_serversRepository(serversRepository),
@@ -96,6 +105,12 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
         qCritical() << "VpnConnection::onConnectionStateChanged: repositories not initialized";
         return;
     }
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    // The routed helper is the sole capture/resolver/route owner for two-hop.
+    // Legacy DNS host routes can shadow its port/domain/application policy.
+    if (m_twoHopRequired && m_vpnConfiguration.contains("sing_box_routing"))
+        return;
+#endif
 
     const QString defaultServerId = m_serversRepository->defaultServerId();
     DockerContainer container = DockerContainer::None;
@@ -358,8 +373,9 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
     // legacy backend that cannot enforce the saved application scope.
     bool nativeTwoHopRouting = false;
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    const auto twoHopProtocol = ProtocolUtils::protoFromString(vpnConfiguration.value(configKey::vpnProto).toString());
     nativeTwoHopRouting = !vpnConfiguration.value(TwoHopHealthEndpoint::metadataKey).isUndefined()
-        && ProtocolUtils::protoFromString(vpnConfiguration.value(configKey::vpnProto).toString()) == Proto::OpenVpn;
+        && usesNativeTwoHopRouting(twoHopProtocol);
 #endif
     const bool routedSession = nativeTwoHopRouting || ((m_appSettingsRepository->isSingBoxRoutingEnabled()
         || !vpnConfiguration.value(TwoHopHealthEndpoint::metadataKey).isUndefined())
@@ -582,7 +598,8 @@ void VpnConnection::appendSplitTunnelingConfig()
 #endif
     bool nativeTwoHopRouting = false;
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
-    nativeTwoHopRouting = m_twoHopRequired && ProtocolUtils::protoFromString(protocolName) == Proto::OpenVpn;
+    const auto twoHopProtocol = ProtocolUtils::protoFromString(protocolName);
+    nativeTwoHopRouting = m_twoHopRequired && usesNativeTwoHopRouting(twoHopProtocol);
 #endif
     if (nativeTwoHopRouting || ((m_appSettingsRepository->isSingBoxRoutingEnabled() || requireRoutedHealth)
             && ProtocolUtils::supportsDomainRouting(ProtocolUtils::protoFromString(protocolName)))) {

@@ -41,6 +41,9 @@ class IpcInterface
     SLOT(bool xrayStart(const QString &config));
     SLOT(bool xrayStop());
     SLOT(qint64 xrayStartOwned(const QString &config));
+    SLOT(qint64 xrayStartRouted(const QString &config));
+    SLOT(bool xrayStartRouting(qint64 token, const QByteArray &policy));
+    SLOT(void xrayProbeRoutingHealth(qint64 token, quint64 generation, quint64 requestId, const QHostAddress &address, quint16 port, const QByteArray &request));
     SLOT(bool xrayStopOwned(qint64 token));
     SLOT(qint64 xrayCurrentToken());
 
@@ -50,4 +53,7 @@ class IpcInterface
     SIGNAL( connectionLose() );
     SIGNAL( wakeup() );
     SIGNAL( networkChanged() );
+    SIGNAL( xrayRoutingReady(qint64 token) );
+    SIGNAL( xrayRoutingFailed(qint64 token) );
+    SIGNAL( xrayRoutingHealthResult(qint64 token, quint64 generation, quint64 requestId, const QByteArray &response) );
 };

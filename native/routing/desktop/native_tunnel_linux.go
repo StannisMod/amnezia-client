@@ -20,7 +20,7 @@ import (
 // ProfileNativeTunnel deliberately does not parse private OpenVPN material.
 // The service's existing native process owns it; this profile carries policies.
 func ProfileNativeTunnel(raw []byte) (engine.SessionConfig, error) {
-	return profileSession(raw, true)
+	return profileSession(raw, true, false)
 }
 
 // SnapshotServiceOwnedTUN rejects arbitrary PID selection at the private helper

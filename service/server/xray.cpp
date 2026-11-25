@@ -7,6 +7,11 @@
 #include <QDebug>
 #include <QNetworkInterface>
 #include <QCoreApplication>
+#include <QJsonDocument>
+#include <QJsonArray>
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include "desktoproutingprocess.h"
+#endif
 #include <amnezia_xray.h>
 #include <qdebug.h>
 
@@ -34,10 +39,14 @@
 qint64 Xray::start(const QString &cfg)
 {
     if (m_currentToken != 0) {
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+        if (!DesktopRoutingProcess::instance()->stopProxy(m_currentToken)) return 0;
+#endif
         qDebug() << "Xray::start() engine is busy (token" << m_currentToken << "), stopping it for the new owner";
         stopXray();
         m_currentToken = 0;
     }
+    m_routedSocks = {};
 
     if (!startXray(cfg)) {
         return 0;
@@ -46,6 +55,54 @@ qint64 Xray::start(const QString &cfg)
     m_currentToken = ++m_lastToken;
     qDebug() << "Xray::start() engine started, owner token" << m_currentToken;
     return m_currentToken;
+}
+
+qint64 Xray::startRouted(const QString &cfg)
+{
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    auto document = QJsonDocument::fromJson(cfg.toUtf8());
+    if (!document.isObject()) return 0;
+    auto config = document.object();
+    auto inbounds = config.value("inbounds").toArray();
+    auto outbounds = config.value("outbounds").toArray();
+    if (inbounds.size() != 1 || outbounds.size() != 1) return 0;
+    const auto inbound = inbounds.first().toObject();
+    const auto settings = inbound.value("settings").toObject();
+    const auto accounts = settings.value("accounts").toArray();
+    const int port = inbound.value("port").toInt();
+    if (inbound.value("listen").toString() != "127.0.0.1"
+        || inbound.value("protocol").toString() != "socks"
+        || settings.value("auth").toString() != "password" || accounts.size() != 1
+        || port < 1 || port > 65535) return 0;
+    const auto account = accounts.first().toObject();
+    const auto user = account.value("user").toString();
+    const auto password = account.value("pass").toString();
+    if (user.isEmpty() || user.toUtf8().size() > 255 || password.isEmpty() || password.toUtf8().size() > 255)
+        return 0;
+    auto outbound = outbounds.first().toObject();
+    if (outbound.value("protocol").toString() != "shadowsocks"
+        && outbound.value("protocol").toString() != "vless") return 0;
+    auto stream = outbound.value("streamSettings").toObject();
+    auto socket = stream.value("sockopt").toObject();
+    // The service fixes encrypted outer-socket protection, never profile JSON.
+    socket.insert("mark", 1073741824);
+    stream.insert("sockopt", socket);
+    outbound.insert("streamSettings", stream);
+    outbounds[0] = outbound;
+    config.insert("outbounds", outbounds);
+    const auto token = start(QString::fromUtf8(QJsonDocument(config).toJson(QJsonDocument::Compact)));
+    if (token > 0)
+        m_routedSocks = {{"port", port}, {"username", user}, {"password", password}};
+    return token;
+#else
+    Q_UNUSED(cfg);
+    return 0;
+#endif
+}
+
+QJsonObject Xray::routedSocks(qint64 token) const
+{
+    return token > 0 && token == m_currentToken ? m_routedSocks : QJsonObject{};
 }
 
 bool Xray::stop(qint64 token)
@@ -59,7 +116,11 @@ bool Xray::stop(qint64 token)
         return true;
     }
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (!DesktopRoutingProcess::instance()->stopProxy(token)) return false;
+#endif
     m_currentToken = 0;
+    m_routedSocks = {};
     return stopXray();
 }
 
@@ -69,7 +130,11 @@ bool Xray::stopAny()
         return true;
     }
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (!DesktopRoutingProcess::instance()->stopProxy(m_currentToken)) return false;
+#endif
     m_currentToken = 0;
+    m_routedSocks = {};
     return stopXray();
 }
 
