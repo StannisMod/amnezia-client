@@ -1058,6 +1058,14 @@ That batch was interrupted by process-daemon shutdown during the entry
 container-host recovery scenario. Neither entry nor exit host recovery is
 established by this interrupted batch; the two completed mixed-transport
 scenarios need not be repeated.
+After scoped cleanup of the interrupted fixture's orphan containers/network,
+entry and exit container-host recovery were rerun independently for installed
+UDP OpenVPN→WG (`sh_211b01d2a00136sx4Hp4orzPa9`). Both passed 3/3 with
+no skips: entry 739388ms, exit 767532ms. Persistent systemd supervision,
+signed explicit reconnect, selected TCP/UDP VPN identity, DIRECT survival and
+post-recovery identity plus ordered removal completed. This closes those
+container-host scenarios only, not physical reboot, client-service/OS crash,
+fresh-process persistence or public Internet acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged
