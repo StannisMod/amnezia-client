@@ -33,12 +33,16 @@ public:
     ErrorCode stopMzImpl();
 
 private:
+    friend class TestTwoHopVpnConnection;
+    WireguardProtocol(const QJsonObject &configuration, QObject *parent, ControllerImpl *implementation);
 
     QScopedPointer<ControllerImpl> m_impl;
     amnezia::VpnEndpointSession m_endpointSession;
     QTimer m_peerPoll;
     QElapsedTimer m_peerClock;
     bool m_domainEndpoint = false;
+    bool m_routedStopPending = false;
+    QTimer m_routedStopTimer;
     void setupEndpointSession();
 };
 

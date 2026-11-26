@@ -713,6 +713,10 @@ void VpnConnection::disconnectFromVpn()
         m_twoHopStopRequested = true;
         m_twoHopTimer.stop();
         m_twoHopCheck.cancel();
+        // An explicit stop owns the teardown transition. The stop latch still
+        // rejects late Connected, but a prior verification error must not mask
+        // the service's real Disconnected acknowledgement forever.
+        m_twoHopError = ErrorCode::NoError;
     }
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     // iOS/macOS NE use IosController directly; m_vpnProtocol is not set there.
@@ -775,6 +779,9 @@ void VpnConnection::disconnectFromVpn()
 }
 
 void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
+    if (m_twoHopRequired && m_twoHopStopRequested
+        && (state == Vpn::Connecting || state == Vpn::Reconnecting || state == Vpn::Connected))
+        return; // Late management/backend recovery cannot override explicit teardown.
     if (m_twoHopRequired && state == Vpn::Connected
         && (m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError))
         return;
@@ -801,7 +808,8 @@ void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
             state = Vpn::Error;
     }
 
-    if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)
+    if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting
+        && !(m_twoHopRequired && m_twoHopStopRequested))
         return;
 
     m_connectionState = state;
@@ -877,9 +885,13 @@ void VpnConnection::failTwoHopCheck(ErrorCode error)
     if (m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError)
         return;
     m_twoHopError = error;
-    // Keep required/error latched through asynchronous teardown: a late backend
-    // Connected event must never overwrite this terminal verification failure.
-    disconnectFromVpn();
+    // A verification timeout is not an explicit user disconnect. Keep the
+    // service-owned capture policy alive: tearing it down here returns selected
+    // traffic to the machine's default DIRECT route after the failure deadline.
+    // The error remains latched; only explicit disconnect/reconnect may release
+    // this session, and a late backend Connected cannot override it.
+    m_twoHopTimer.stop();
+    m_twoHopCheck.cancel();
     m_connectionState = Vpn::Error;
     emit connectionStateChanged(Vpn::Error);
     emit vpnProtocolError(error);

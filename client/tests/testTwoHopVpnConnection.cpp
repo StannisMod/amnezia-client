@@ -2,9 +2,14 @@
 #include <QTest>
 #include <memory>
 #include <openssl/evp.h>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QTemporaryDir>
 
 #include "vpnConnection.h"
 #include "core/models/protocols/awgProtocolConfig.h"
+#include "core/protocols/wireGuardProtocol.h"
+#include "mozilla/localsocketcontroller.h"
 
 using namespace amnezia;
 
@@ -14,12 +19,13 @@ public:
     HealthTestProtocol() : VpnProtocol(QJsonObject{}) {}
     bool capable = true;
     int probes = 0;
+    int stops = 0;
     quint64 generation = 0;
     quint64 requestId = 0;
     QByteArray request;
     bool supportsTunnelHealthProbe() const override { return capable; }
     ErrorCode start() override { setConnectionState(Vpn::Connected); return ErrorCode::NoError; }
-    void stop() override { setConnectionState(Vpn::Disconnecting); }
+    void stop() override { ++stops; setConnectionState(Vpn::Disconnecting); }
     void acknowledgeStop() { setConnectionState(Vpn::Disconnected); }
     void requestTunnelHealthProbe(quint64 nextGeneration, quint64 nextRequest,
                                   const QHostAddress &, quint16, const QByteArray &packet) override
@@ -91,6 +97,64 @@ class TestTwoHopVpnConnection : public QObject
     }
 
 private slots:
+    void routedLiteralWireguardStopRequiresPrivilegedAcknowledgement()
+    {
+        QTemporaryDir directory;
+        QLocalServer server;
+        const auto path = directory.filePath("routed-stop.sock");
+        QVERIFY(server.listen(path));
+        auto *controller = new LocalSocketController(path);
+        WireguardProtocol protocol(QJsonObject{{"sing_box_routing", QJsonObject{{"version", 2}}}},
+                                   nullptr, controller);
+        QTRY_VERIFY(server.hasPendingConnections());
+        QScopedPointer<QLocalSocket> service(server.nextPendingConnection());
+        QTRY_VERIFY(service->canReadLine());
+        service->readLine();
+        service->write("{\"type\":\"status\",\"connected\":false}\n");
+        service->flush();
+        QTest::qWait(30);
+        protocol.stop();
+        QCOMPARE(protocol.connectionState(), Vpn::Disconnecting);
+        QTRY_VERIFY(service->canReadLine());
+        const auto request = QJsonDocument::fromJson(service->readLine()).object();
+        QCOMPARE(request.value("type").toString(), "deactivate");
+        QVERIFY(request.value("request_ack").toBool());
+        service->write("{\"type\":\"disconnected\"}\n");
+        service->flush();
+        QTest::qWait(30);
+        QCOMPARE(protocol.connectionState(), Vpn::Disconnecting);
+        QCOMPARE(protocol.start(), ErrorCode::VpnEndpointCleanupFailed);
+        QSignalSpy errors(&protocol, &VpnProtocol::protocolError);
+        protocol.m_routedStopTimer.start(20); // accelerated test-only timeout
+        QTRY_COMPARE(errors.count(), 1);
+        QVERIFY(protocol.connectionState() != Vpn::Disconnected);
+        QVERIFY(protocol.m_routedStopPending);
+        service->write("{\"type\":\"deactivated\"}\n");
+        service->flush();
+        QTRY_COMPARE(protocol.connectionState(), Vpn::Disconnected);
+        QVERIFY(!protocol.m_routedStopPending);
+        QVERIFY(!protocol.m_routedStopTimer.isActive());
+    }
+
+    void verificationTimeoutRetainsCaptureUntilExplicitDisconnect()
+    {
+        HealthTestConnection connection;
+        auto protocol = QSharedPointer<HealthTestProtocol>::create();
+        QSignalSpy errors(&connection, &VpnConnection::vpnProtocolError);
+        QVERIFY(connection.install(protocol, {{TwoHopHealthEndpoint::metadataKey, endpoint().toJson()}}));
+        protocol->start();
+        QTRY_COMPARE_WITH_TIMEOUT(connection.connectionState(), Vpn::Error, 20000);
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(protocol->stops, 0);
+        protocol->setConnectionState(Vpn::Connected);
+        respond(protocol);
+        QCOMPARE(connection.connectionState(), Vpn::Error);
+        connection.disconnectFromVpn();
+        QCOMPARE(protocol->stops, 1);
+        protocol->acknowledgeStop();
+        QCOMPARE(connection.connectionState(), Vpn::Disconnected);
+    }
+
     void connectedRequiresSignedExitAndCancellationCannotReopenIt()
     {
         HealthTestConnection connection;
@@ -112,6 +176,31 @@ private slots:
         protocol->setConnectionState(Vpn::Connected); // Late backend notification.
         QCOMPARE(connection.connectionState(), Vpn::Disconnecting);
         protocol->acknowledgeStop();
+        QCOMPARE(connection.connectionState(), Vpn::Disconnected);
+        QCoreApplication::processEvents();
+    }
+
+    void explicitStopRejectsLateRecoveryStatesAndAcceptsTeardown()
+    {
+        HealthTestConnection connection;
+        auto protocol = QSharedPointer<HealthTestProtocol>::create();
+        QVERIFY(connection.install(protocol, {{TwoHopHealthEndpoint::metadataKey, endpoint().toJson()}}));
+        protocol->start();
+        respond(protocol);
+        protocol->setConnectionState(Vpn::Reconnecting);
+        connection.disconnectFromVpn();
+        QCOMPARE(connection.connectionState(), Vpn::Disconnecting);
+        const auto probes = protocol->probes;
+        // Management messages queued before SIGTERM may arrive while stop's
+        // service IPC pumps events. None can undo the explicit stop intent.
+        for (const auto state : {Vpn::Reconnecting, Vpn::Connecting, Vpn::Connected}) {
+            protocol->setConnectionState(state);
+            QCOMPARE(connection.connectionState(), Vpn::Disconnecting);
+        }
+        QCOMPARE(protocol->probes, probes);
+        protocol->acknowledgeStop();
+        QCOMPARE(connection.connectionState(), Vpn::Disconnected);
+        protocol->setConnectionState(Vpn::Reconnecting);
         QCOMPARE(connection.connectionState(), Vpn::Disconnected);
         QCoreApplication::processEvents();
     }

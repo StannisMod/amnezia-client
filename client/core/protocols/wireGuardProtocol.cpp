@@ -11,12 +11,25 @@
 #include "mozilla/localsocketcontroller.h"
 
 WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *parent)
+    : WireguardProtocol(configuration, parent, new LocalSocketController())
+{
+}
+
+WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *parent, ControllerImpl *implementation)
     : VpnProtocol(configuration, parent)
 {
-    m_impl.reset(new LocalSocketController());
+    m_impl.reset(implementation);
+    m_routedStopTimer.setSingleShot(true);
+    m_routedStopTimer.setInterval(m_endpointSession.timing.cleanupMs);
+    connect(&m_routedStopTimer, &QTimer::timeout, this, [this] {
+        if (!m_routedStopPending) return;
+        setLastError(ErrorCode::VpnEndpointCleanupFailed);
+        emit protocolError(ErrorCode::VpnEndpointCleanupFailed);
+    });
     setupEndpointSession();
     connect(m_impl.get(), &ControllerImpl::connected, this,
             [this](const QString &pubkey, const QDateTime &connectionTimestamp) {
+                if (m_routedStopPending) return;
                 if (m_domainEndpoint) m_endpointSession.connected();
                 else setConnectionState(Vpn::ConnectionState::Connected);
             });
@@ -42,6 +55,7 @@ WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *
 
     connect(m_impl.get(), &ControllerImpl::disconnected, this,
             [this]() {
+                if (m_routedStopPending) return;
                 if (m_domainEndpoint) m_endpointSession.recover();
                 else setConnectionState(Vpn::ConnectionState::Disconnected);
             });
@@ -90,13 +104,24 @@ ErrorCode WireguardProtocol::startMzImpl()
 
 ErrorCode WireguardProtocol::stopMzImpl()
 {
-    m_impl->deactivate();
+    if (m_rawConfig.contains("sing_box_routing")) {
+        // A synthetic Disconnected lets the next SSH/device flow enter a
+        // classifier which the service is still shutting down, then resets it.
+        // Only the privileged teardown acknowledgement establishes completion.
+        m_routedStopPending = true;
+        setConnectionState(Vpn::Disconnecting);
+        m_routedStopTimer.start();
+        m_impl->deactivateWithAck();
+    } else {
+        m_impl->deactivate();
+    }
     return ErrorCode::NoError;
 }
 
 
 ErrorCode WireguardProtocol::start()
 {
+    if (m_routedStopPending) return ErrorCode::VpnEndpointCleanupFailed;
     resetStopGuard();
     return startMzImpl();
 }
@@ -168,6 +193,11 @@ void WireguardProtocol::setupEndpointSession()
     };
     connect(m_impl.get(), &ControllerImpl::deactivated, this, [this] {
         if (m_domainEndpoint) m_endpointSession.deactivated();
+        else if (m_routedStopPending) {
+            m_routedStopTimer.stop();
+            m_routedStopPending = false;
+            setConnectionState(Vpn::Disconnected);
+        }
     });
     connect(m_impl.get(), &ControllerImpl::handshakeUpdated, this, [this](qint64 handshakeMs, quint64 tx, quint64 rx) {
         if (m_domainEndpoint) m_endpointSession.observePeer(handshakeMs, tx, rx, m_peerClock.elapsed());
