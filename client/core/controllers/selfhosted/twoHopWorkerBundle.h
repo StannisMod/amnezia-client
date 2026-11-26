@@ -7,6 +7,7 @@
 #include <optional>
 #include "core/utils/errorCodes.h"
 
+class SecureQSettings;
 namespace amnezia {
 class TwoHopSshTransport;
 
@@ -19,6 +20,8 @@ struct TwoHopStagedTransfer {
     QString workers;
     QString state;
     QString cleanupCommand;
+    SecureQSettings *settings = nullptr;
+    QString journalKey, requestDigest;
 
     ErrorCode cleanup(TwoHopSshTransport &transport) const;
 };
@@ -29,7 +32,10 @@ public:
     static std::optional<TwoHopWorkerBundle> packaged();
     QString digest() const { return m_digest; }
     TwoHopStagedTransfer stage(const QString &pairId, const QString &requestDigest,
-        const QMap<QString, QByteArray> &payloads, TwoHopSshTransport &transport) const;
+        const QMap<QString, QByteArray> &payloads, TwoHopSshTransport &transport,
+        SecureQSettings *settings = nullptr, const QString &role = {}) const;
+    ErrorCode cleanRoleTransfers(const QString &pairId, const QString &role,
+        SecureQSettings &settings, TwoHopSshTransport &transport) const;
 private:
     QMap<QString, QByteArray> m_modules;
     QByteArray m_manifest;

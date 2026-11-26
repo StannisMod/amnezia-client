@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import pwd
+import re
 from pathlib import Path
 import stat
 import subprocess
@@ -15,6 +16,7 @@ from gateway_runtime import object_pairs, private_json, require, save_private
 from host_runtime import Docker, PAIR_LABEL, ROLE_LABEL
 from image_job import locked
 from import_staged import check_directory
+from exit_protocol_data import private_record, publish_record
 
 
 def canonical(value):
@@ -27,6 +29,10 @@ def validate(request):
     identity = {name: value for name, value in request.items() if name != "protocolSpec"}
     validate_identity(identity)
     spec = request["protocolSpec"]
+    if isinstance(spec, dict) and spec.get("protocol") == "amnezia-xray":
+        from xray_material import validate as validate_xray
+        validate_xray(spec)
+        return hashlib.sha256(canonical(request)).hexdigest(), identity
     if isinstance(spec, dict) and spec.get("protocol") == "amnezia-ssxray":
         from exit_protocol_data import validate_shadowsocks
         validate_shadowsocks(spec)
@@ -35,12 +41,14 @@ def validate(request):
         from openvpn_material import validate as validate_openvpn
         validate_openvpn(spec)
         return hashlib.sha256(canonical(request)).hexdigest(), identity
-    require(isinstance(spec, dict) and set(spec) == {
+    require(isinstance(spec, dict) and set(spec) - {"headerProtection"} == {
         "protocol", "endpoint", "port", "network", "mtu", "awg"
     } and spec["protocol"] in ("amnezia-wireguard", "amnezia-awg2")
             and len(canonical(spec)) <= 16384, "invalid_exit_material_protocol")
     require(isinstance(spec["awg"], dict) and "HeaderProtectionKey" not in spec["awg"],
-            "private_awg_option_in_public_material_request")
+             "private_awg_option_in_public_material_request")
+    from exit_protocol_data import validate_wireguard
+    validate_wireguard(spec)
     return hashlib.sha256(canonical(request)).hexdigest(), identity
 
 
@@ -73,9 +81,20 @@ class ExitMaterialJob:
                 "exit_material_identity_not_complete")
 
     def recheck(self, request, identity_request):
-        ExitIdentityJob(self.directory, self.docker).run_once(identity_request)
+        # The material wrapper already owns the private lifecycle lock. Taking
+        # it again on another fd would reject our own nested identity recheck.
+        ExitIdentityJob(self.directory, self.docker)._run_once(identity_request)
 
     def run_once(self, request):
+        self.validate_request(request)
+        from import_staged import begin_private_effect
+        lifecycle = begin_private_effect(self.directory)
+        try:
+            return self._run_once(request)
+        finally:
+            os.close(lifecycle)
+
+    def _run_once(self, request):
         digest, identity_request = self.validate_request(request)
         self.prerequisite(request, identity_request)
         fd = locked(self.directory / (self.role + "-material-job.lock"))
@@ -118,6 +137,8 @@ class ExitMaterialJob:
                  if request["protocolSpec"]["protocol"] == "amnezia-openvpn" else
                  "from exit_protocol_data import initialize_shadowsocks as initialize_protocol;"
                  if request["protocolSpec"]["protocol"] == "amnezia-ssxray" else
+                 "from xray_material import initialize as initialize_protocol;"
+                 if request["protocolSpec"]["protocol"] == "amnezia-xray" else
                  "from exit_protocol_data import initialize_wireguard as initialize_protocol;") +
                 "s=json.loads(base64.b64decode(sys.argv[1]));"
                 "r=initialize_protocol('/material',s,sys.argv[2]);"
@@ -197,6 +218,26 @@ class ExitMaterialJob:
         fd = locked(self.directory / "exit-export.lock")
         target = None
         try:
+            require(not os.path.lexists(self.directory / "private-export-removal.json"),
+                    "private_exports_already_stopped")
+            # Public ownership receipt is durable BEFORE publishing private
+            # bytes. A lost SSH response must not strand a server-side snapshot
+            # when the pair is later removed.
+            index_path = self.directory / "private-export-receipts.json"
+            try:
+                index = private_record(index_path)
+            except FileNotFoundError:
+                index = {"version": 1, "pairId": request["pairId"], "exports": {}}
+            require(isinstance(index, dict) and set(index) == {"version", "pairId", "exports"}
+                    and type(index["version"]) is int and index["version"] == 1
+                    and index["pairId"] == request["pairId"] and isinstance(index["exports"], dict),
+                    "invalid_private_export_receipts")
+            record = {"root": str(root), "uid": uid, "requestDigest": receipt["requestDigest"],
+                      "sha256": payload_digest, "fileName": filename}
+            record_key = hashlib.sha256(canonical(record)).hexdigest()
+            index["exports"][record_key] = record
+            require(len(canonical(index)) <= 131072, "private_export_receipts_full")
+            publish_record(index_path, index)
             try:
                 directory.mkdir(mode=0o700)
             except FileExistsError:
@@ -263,6 +304,73 @@ class ExitMaterialJob:
         digest, _ = validate(request)
         return self.clean_snapshot(request["pairId"], digest, uid, sha256, root)
 
+    def forget_export_receipt(self, pair_id, digest, uid, sha256, root, filename):
+        path = self.directory / "private-export-receipts.json"
+        try:
+            index = private_record(path)
+        except FileNotFoundError:
+            return
+        require(isinstance(index, dict) and set(index) == {"version", "pairId", "exports"}
+                and index["version"] == 1 and index["pairId"] == pair_id
+                and isinstance(index["exports"], dict), "invalid_private_export_receipts")
+        record = {"root": str(root), "uid": uid, "requestDigest": digest, "sha256": sha256,
+                  "fileName": filename}
+        index["exports"].pop(hashlib.sha256(canonical(record)).hexdigest(), None)
+        publish_record(path, index)
+
+    def clean_registered_exports(self, pair_id, roots=None):
+        """Removal replay uses durable public hashes, never directory guessing."""
+        roots = roots or {
+            "/var/lib/amnezia-two-hop-exports": "service-client.json",
+            "/var/lib/amnezia-two-hop-device-exports": "device-profile.json",
+            "/var/lib/amnezia-two-hop-user-exports": "device-profile.json",
+        }
+        path = self.directory / "private-export-receipts.json"
+        # Seal publication under the same lock as publish_export. Any in-flight
+        # publisher finishes indexing first; no late export can appear after
+        # removal took its cleanup snapshot.
+        fd = locked(self.directory / "exit-export.lock")
+        try:
+            try:
+                index = private_record(path)
+            except FileNotFoundError:
+                index = None
+            if index is not None:
+                require(isinstance(index, dict) and index.get("pairId") == pair_id,
+                        "invalid_private_export_receipts")
+            marker = self.directory / "private-export-removal.json"
+            try:
+                stopped = private_record(marker)
+            except FileNotFoundError:
+                stopped = {"version": 1, "pairId": pair_id}
+                publish_record(marker, stopped)
+            require(stopped == {"version": 1, "pairId": pair_id}, "private_export_removal_pair_changed")
+            if index is None:
+                return
+        finally:
+            os.close(fd)
+        require(isinstance(index, dict) and set(index) == {"version", "pairId", "exports"}
+                and type(index["version"]) is int and index["version"] == 1
+                and index["pairId"] == pair_id and isinstance(index["exports"], dict),
+                "invalid_private_export_receipts")
+        for key, record in index["exports"].items():
+            require(isinstance(record, dict) and set(record) == {
+                "root", "uid", "requestDigest", "sha256", "fileName"
+            } and record["root"] in roots and record["fileName"] == roots[record["root"]]
+                and type(record["uid"]) is int and record["uid"] >= 0
+                and all(isinstance(record[name], str) and re.fullmatch(r"[0-9a-f]{64}", record[name])
+                        for name in ("requestDigest", "sha256"))
+                and key == hashlib.sha256(canonical(record)).hexdigest(),
+                "invalid_private_export_cleanup_receipt")
+        for record in list(index["exports"].values()):
+            root = Path(record["root"])
+            if not os.path.lexists(root):
+                self.forget_export_receipt(pair_id, record["requestDigest"], record["uid"],
+                                           record["sha256"], root, record["fileName"])
+                continue
+            self.clean_snapshot(pair_id, record["requestDigest"], record["uid"], record["sha256"],
+                                root, record["fileName"])
+
     def clean_snapshot(self, pair_id, digest, uid, sha256, root, filename="service-client.json"):
         require(type(uid) is int and uid >= 0 and isinstance(sha256, str)
                 and len(sha256) == 64 and all(c in "0123456789abcdef" for c in sha256)
@@ -282,6 +390,7 @@ class ExitMaterialJob:
             try:
                 target = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
             except FileNotFoundError:
+                self.forget_export_receipt(pair_id, digest, uid, sha256, root, filename)
                 return receipt
             info = os.fstat(target)
             require(info.st_uid in (0, uid) and info.st_mode & 0o7777 == 0o700
@@ -314,6 +423,7 @@ class ExitMaterialJob:
                 os.fsync(parent)
             finally:
                 os.close(parent)
+            self.forget_export_receipt(pair_id, digest, uid, sha256, root, filename)
             return receipt
         finally:
             if target is not None:

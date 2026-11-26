@@ -15,7 +15,8 @@ FILES = {
     "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py",
     "gateway.pending", "request.pending", "runtime-context.pending", "image_job.py", "exit_identity_job.py",
     "exit_material_job.py",
-    "exit_protocol_data.py", "openvpn_material.py", "exit_runtime.py",
+    "exit_protocol_data.py", "openvpn_material.py", "xray_material.py", "exit_runtime.py",
+    "entry_users.py", "entry_user_material.py",
     "host_service.py",
     "entry_material_job.py",
 }
@@ -38,9 +39,13 @@ def pairs(items):
 def reconcile(digest, manifest, clean=False, root=Path("/tmp")):
     require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest))
     payloads = {"gateway.pending", "request.pending", "runtime-context.pending"}
-    require(isinstance(manifest, dict) and FILES - payloads <= set(manifest) <= FILES
+    # Installation/resume still requires the whole current worker manifest.
+    # Cleanup may retire an older bound transfer after an app upgrade added
+    # public modules; those modules were never part of the old transfer.
+    minimum = {"gateway_runtime.py", "host_runtime.py", "host_job.py", "import_staged.py"} if clean else FILES - payloads
+    require(isinstance(manifest, dict) and minimum <= set(manifest) <= FILES
             and (set(manifest) & payloads) in (
-                {"gateway.pending", "request.pending"}, {"runtime-context.pending"}, payloads))
+                 set(), {"gateway.pending", "request.pending"}, {"runtime-context.pending"}, payloads))
     require(all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
                 for value in manifest.values()))
     require(root.is_absolute() and root == root.resolve())

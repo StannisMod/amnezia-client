@@ -134,3 +134,60 @@ path: old SSH is blocked to an administrator actor and reachable only from the
 new host, with no archive downloaded by the app. It also checks a detached copy,
 reviewed host keys before password auth, both authentication methods and direct
 rollback preserving the signed revision floor.
+# Reuse public two-hop fixtures
+
+## Pending cancellation
+
+`bash scripts/local-tests/two-hop-pending-rollback.sh` runs the opt-in
+controller/paired-SSH gate with the built `test_two_hop_ssh_worker` binary.
+It covers interrupted image/identity/material work and lost cleanup replies,
+not installed VPN traffic.
+
+The installed-context variant uses the separate
+`test_two_hop_pending_installed_ui` target, `AmneziaApplication`, the production
+QML stop button and the real IFW-installed service. Build its package into
+`/work/pending-cancel-package` (`cpack -B`), **not** over the accepted matrix
+package. `two-hop-pending-installed-image.sh` caches that public installation by
+package/base/recipe hashes. Run with `AMNEZIA_TWO_HOP_ROLLBACK_INSTALLED=1` and
+`AMNEZIA_TWO_HOP_ROLLBACK_CLIENT_IMAGE` set to that helper's output. Both variants
+share the fixture build lock and preserve the running matrix's driver.
+If only test code changes, rebuild only the dedicated test target and reuse the
+same package image; do not repack/reinstall it for each test retry.
+
+Once an old matrix run has ended, a new candidate can use
+`AMNEZIA_TWO_HOP_INSTALL_TEST_BINARY=test_two_hop_installer_candidate` and
+`AMNEZIA_TWO_HOP_INSTALL_APP_IMAGE` pointing to a cached
+`amnezia-two-hop-pending-installed:<digest>` image. The fixture validates the
+driver name and public package label and reports its SHA-256. Defaults still
+select the original driver/package; candidate builds need not overwrite either.
+To keep multiple candidates, set `AMNEZIA_TWO_HOP_INSTALL_PACKAGE_SUBDIR` when
+calling `two-hop-pending-installed-image.sh` (default `pending-cancel-package`).
+It selects a single lowercase alphanumeric/hyphen directory below `/work`;
+package contents, not the directory name, determine the installation cache key.
+
+For a pre-populated Conan cache, configure with
+`-DAMNEZIA_CONAN_OFFLINE=ON`. This adds `--no-remote` alongside the required
+platform options (it does not replace them). The default remains online.
+Missing cached dependencies fail rather than silently fetching replacements.
+Configuration-only regression:
+`cmake -P scripts/local-tests/test-conan-offline.cmake`.
+
+Repeated installed two-hop scenarios reuse the public application installation
+by package SHA-256 and base image ID. No application settings or VPN credentials
+are present when that layer is committed. Each scenario still starts a fresh
+service and obtains independent SSH identities and private profiles.
+
+Nested Docker uses `overlay2` on disposable dedicated volumes instead of `vfs`.
+Only the public runtime builder state survives in
+`amnezia-two-hop-public-cache-builder-v1` (override with
+`AMNEZIA_TWO_HOP_INSTALL_BUILDER_CACHE`, restricted to the public-cache prefix).
+Whole fixture invocations are serialized with a host lock. Role Docker data roots
+are **not** cached; they are removed with the role containers. Local OCI cache
+export is unnecessary when the persistent BuildKit state is mounted.
+
+Simple local `build-two-hop-image.sh -t IMAGE -f DOCKERFILE CONTEXT` calls reuse
+a content-addressed image without invoking BuildKit/export/load again. Context
+contents, modes, symlinks and the Dockerfile determine the key. Other argument
+forms retain normal BuildKit behavior. Set `AMNEZIA_TWO_HOP_REFRESH_IMAGES=1`
+to bypass fast reuse and refresh upstream base image metadata. Cached fixture
+runs are not cold-bootstrap acceptance. No VM images are created by these scripts.

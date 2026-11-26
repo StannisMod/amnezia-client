@@ -1,6 +1,7 @@
 #include "twoHopDeploymentCoordinator.h"
 
 #include <QCryptographicHash>
+#include <QDebug>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -10,6 +11,27 @@
 #include "twoHopPrerequisites.h"
 
 namespace amnezia {
+namespace {
+bool stillCurrent(const TwoHopOperation &operation, SecureQSettings &settings)
+{
+    const auto saved = TwoHopDeploymentJournal::load(operation.topology.id, settings);
+    return saved && saved->operation().toJson() == operation.toJson();
+}
+}
+bool TwoHopDeploymentCoordinator::retireRemovedPrivateState(const TwoHopDeploymentJournal &journal, SecureQSettings &settings)
+{
+    const auto operation = journal.operation();
+    const auto saved = TwoHopDeploymentJournal::load(operation.topology.id, settings);
+    if (!saved || saved->toJson() != journal.toJson() || operation.pending
+        || operation.step != TwoHopOperation::Step::Removed) return false;
+    // Only after both real remote removal acknowledgements are durable. Public
+    // deployment history and ordinary saved server profiles are not these
+    // transient private transfer/mutation caches.
+    for (const auto &group : {"twoHopUserActions", "twoHopUserProfiles", "twoHopUserPending",
+                             "twoHopUserExportPending", "twoHopStagedTransfers", "twoHopStagedUserActions"})
+        settings.remove("Conf/" + QString::fromLatin1(group) + "/" + operation.topology.id);
+    return settings.sync();
+}
 QJsonObject TwoHopDeploymentCoordinator::Inputs::toJson() const
 {
     return {{"entryProtocolSpec", entryProtocolSpec}, {"exitProtocolSpec", exitProtocolSpec},
@@ -59,7 +81,8 @@ std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::
         || inputs.entryRuntime.value("entryPort") != inputs.entryProtocolSpec.value("port")
         || inputs.entryRuntime.value("entryTransport") != (
             (inputs.entryProtocolSpec.value("protocol") == "amnezia-openvpn"
-             || inputs.entryProtocolSpec.value("protocol") == "amnezia-ssxray")
+             || inputs.entryProtocolSpec.value("protocol") == "amnezia-ssxray"
+             || inputs.entryProtocolSpec.value("protocol") == "amnezia-xray")
                 ? inputs.entryProtocolSpec.value("transport") : QJsonValue("udp")))
         return std::nullopt;
     for (const auto &resolver : inputs.exitHealth.value("resolvers").toArray()) {
@@ -136,8 +159,11 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::advance(TwoHopDeploymentJournal 
     case TwoHopOperation::Step::RemoveExit:
         return removeNext(journal, settings, sessions.entry(), sessions.exit());
     case TwoHopOperation::Step::Complete:
-    case TwoHopOperation::Step::Removed:
         return {ErrorCode::NoError, true, {}};
+    case TwoHopOperation::Step::Removed: {
+        const auto cleaned = retireRemovedPrivateState(journal, settings);
+        return {cleaned ? ErrorCode::NoError : ErrorCode::SshInternalError, cleaned, {}};
+    }
     }
     return {ErrorCode::SshInternalError, false, {}};
 }
@@ -209,12 +235,28 @@ std::unique_ptr<TwoHopReviewedSessions> TwoHopReviewedSessions::open(
     // Validate both before authenticating either. Credentials remain caller-owned
     // and are never added to the public deployment journal.
     if (!entry.isValid() || !exit.isValid() || entry.port > 65535 || exit.port > 65535
-        || !entryPin.valid() || !exitPin.valid())
+        || !entryPin.valid() || !exitPin.valid()) {
+        qWarning("Two-hop reviewed sessions failed at credential-or-pin-validation");
         return {};
+    }
     auto sessions = std::unique_ptr<TwoHopReviewedSessions>(new TwoHopReviewedSessions);
-    if (!sessions->m_entry.connect(entry, entryPin).isEmpty()
-        || !sessions->m_exit.connect(exit, exitPin).isEmpty())
+    const auto category = [](const QString &error) {
+        const QStringList known {"invalid_approved_identity", "connection_failed", "host_key_changed",
+                                 "private_key_needs_decryption", "authentication_failed"};
+        return known.contains(error) ? error : QStringLiteral("unknown_failure");
+    };
+    const auto entryError = sessions->m_entry.connect(entry, entryPin);
+    if (!entryError.isEmpty()) {
+        qWarning("Two-hop reviewed sessions failed at entry-connect");
+        qWarning().noquote() << "Two-hop reviewed SSH category:" << category(entryError);
         return {};
+    }
+    const auto exitError = sessions->m_exit.connect(exit, exitPin);
+    if (!exitError.isEmpty()) {
+        qWarning("Two-hop reviewed sessions failed at exit-connect");
+        qWarning().noquote() << "Two-hop reviewed SSH category:" << category(exitError);
+        return {};
+    }
     return sessions;
 }
 
@@ -281,9 +323,11 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::activateAndSaveDevice(TwoHopDepl
     if (!operation.pending && !journal.begin(settings))
         return failed();
     operation = journal.operation();
+    if (!stillCurrent(operation, settings)) return failed();
     const auto activated = TwoHopSshWorker::activateEntryPersisted(operation, *activation, settings, entry);
     if (activated.error != ErrorCode::NoError || !activated.complete)
         return activated;
+    if (!stillCurrent(operation, settings)) return failed();
     QByteArray snapshot;
     bool exportPending = false;
     auto error = TwoHopSshWorker::fetchDeviceProfile(operation, *activation, activated.receipt,
@@ -292,6 +336,7 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::activateAndSaveDevice(TwoHopDepl
         return {error, false, {}};
     if (exportPending)
         return {ErrorCode::NoError, false, {}};
+    if (!stillCurrent(operation, settings)) return failed();
     error = savePrivate(snapshot);
     if (error != ErrorCode::NoError)
         return {error, false, {}}; // do not remove the recoverable remote snapshot
@@ -355,6 +400,7 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJou
         || exitReceipts.size() != 5 || exitReceipts.value("operation").toObject() != exitOperation.toJson())
         return failed();
     TwoHopOperation savedImage;
+    if (!stillCurrent(operation, settings)) return failed();
     auto image = TwoHopSshWorker::pendingImage(operation.topology.id, "entry", settings, &savedImage);
     TwoHopWorkerResult built;
     if (image) {
@@ -369,12 +415,14 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJou
     }
     if (built.error != ErrorCode::NoError || !built.complete)
         return built;
+    if (!stillCurrent(operation, settings)) return failed();
     const auto material = TwoHopEntryMaterialPlan::create(operation, built.receipt, protocolSpec);
     if (!material)
         return failed();
     const auto generated = TwoHopSshWorker::initializeEntryMaterialPersisted(operation, *material, settings, entry);
     if (generated.error != ErrorCode::NoError || !generated.complete)
         return generated;
+    if (!stillCurrent(operation, settings)) return failed();
     auto boundRuntime = runtime;
     boundRuntime.insert("entryImage", built.receipt.value("imageId"));
     boundRuntime.insert("gatewayImage", built.receipt.value("imageId"));
@@ -383,10 +431,22 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJou
         exitReceipts.value("material").toObject(), exit, snapshot);
     if (error != ErrorCode::NoError)
         return {error, false, {}};
+    QJsonObject proxyTargets;
+    if (operation.topology.entryProtocol == DockerContainer::SSXray
+        || operation.topology.entryProtocol == DockerContainer::Xray) {
+        TwoHopOperation savedService;
+        const auto service = TwoHopSshWorker::pendingExitService(operation.topology.id, settings, &savedService);
+        if (!service || savedService.toJson() != exitOperation.toJson())
+            return failed();
+        proxyTargets = service->request().value("runtime").toObject().value("health").toObject();
+        if (proxyTargets.isEmpty())
+            return failed();
+    }
     const auto plan = TwoHopSshWorker::entryFromServiceClient(operation, exitOperation, *exitMaterial,
-        exitReceipts.value("material").toObject(), snapshot, network, boundRuntime);
+        exitReceipts.value("material").toObject(), snapshot, network, boundRuntime, proxyTargets);
     if (!plan)
         return failed();
+    if (!stillCurrent(operation, settings)) return failed();
     const auto result = TwoHopSshWorker::installEntryServicePersisted(operation, *plan, settings, entry);
     if (result.error != ErrorCode::NoError || !result.complete)
         return result;
@@ -421,6 +481,7 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareExit(TwoHopDeploymentJour
         operation = journal.operation();
     }
     TwoHopOperation saved;
+    if (!stillCurrent(operation, settings)) return failed();
     auto image = TwoHopSshWorker::pendingImage(operation.topology.id, "exit", settings, &saved);
     TwoHopWorkerResult built;
     if (image) {
@@ -435,18 +496,21 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareExit(TwoHopDeploymentJour
     }
     if (built.error != ErrorCode::NoError || !built.complete)
         return built;
+    if (!stillCurrent(operation, settings)) return failed();
     const auto identity = TwoHopExitIdentityPlan::create(operation, built.receipt);
     if (!identity)
         return failed();
     const auto initialized = TwoHopSshWorker::initializeExitIdentityPersisted(operation, *identity, settings, exit);
     if (initialized.error != ErrorCode::NoError || !initialized.complete)
         return initialized;
+    if (!stillCurrent(operation, settings)) return failed();
     const auto material = TwoHopExitMaterialPlan::create(operation, initialized.receipt, protocolSpec);
     if (!material)
         return failed();
     const auto generated = TwoHopSshWorker::initializeExitMaterialPersisted(operation, *material, settings, exit);
     if (generated.error != ErrorCode::NoError || !generated.complete)
         return generated;
+    if (!stillCurrent(operation, settings)) return failed();
     const auto service = TwoHopExitServicePlan::create(operation, *material, generated.receipt,
                                                        initialized.receipt, health);
     if (!service)
@@ -473,11 +537,68 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareExit(TwoHopDeploymentJour
 TwoHopWorkerResult TwoHopDeploymentCoordinator::removeNext(TwoHopDeploymentJournal &journal,
     SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit)
 {
-    const auto failed = [] { return TwoHopWorkerResult {ErrorCode::SshInternalError, false, {}}; };
+    const auto failed = [](const char *stage = "validation") {
+        qWarning("Two-hop removal coordinator failed at %s", stage);
+        return TwoHopWorkerResult {ErrorCode::SshInternalError, false, {}};
+    };
     auto operation = journal.operation();
     if (operation.step != TwoHopOperation::Step::RemoveEntry
         && operation.step != TwoHopOperation::Step::RemoveExit)
         return failed();
+    const bool entryRole = operation.step == TwoHopOperation::Step::RemoveEntry;
+    if (journal.interruptedOperation()) {
+        if (!operation.pending) {
+            if (!journal.begin(settings)) return failed("durable-rollback-transition");
+            operation = journal.operation();
+        }
+        auto result = TwoHopSshWorker::rollbackPartialRolePersisted(operation, settings, entryRole ? entry : exit);
+        if (result.error != ErrorCode::NoError || !result.complete) return result;
+        const auto bundle = TwoHopWorkerBundle::packaged();
+        if (!bundle) return failed();
+        const auto cleanup = bundle->cleanRoleTransfers(operation.topology.id,
+            entryRole ? "entry" : "exit", settings, entryRole ? entry : exit);
+        if (cleanup != ErrorCode::NoError) return {cleanup, false, {}};
+        if (entryRole) {
+            const auto users = TwoHopSshWorker::cleanEntryUserTransfersPersisted(operation.topology.id, settings, entry);
+            if (users != ErrorCode::NoError) return {users, false, {}};
+        }
+        const auto digest = QString::fromLatin1(QCryptographicHash::hash(
+            QJsonDocument(result.receipt).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+        if (!journal.acknowledge(operation, result.receipt.value("requestDigest").toString(), digest, settings))
+            return failed("rollback-acknowledgement");
+        if (journal.operation().step == TwoHopOperation::Step::Removed && !retireRemovedPrivateState(journal, settings))
+            return failed();
+        return result;
+    }
+    const auto parentKey = (entryRole ? "Conf/twoHopPendingEntry/" : "Conf/twoHopPendingExitService/")
+        + operation.topology.id;
+    if (!settings.value(parentKey).isValid()) {
+        // No service plan was ever journaled. Require an actual reviewed-host
+        // proof that the role has no service, containers or private state.
+        if (!operation.pending) {
+            if (!journal.begin(settings)) return failed();
+            operation = journal.operation();
+        }
+        const auto bundle = TwoHopWorkerBundle::packaged();
+        if (!bundle) return failed();
+        const auto cleanup = bundle->cleanRoleTransfers(operation.topology.id,
+            entryRole ? "entry" : "exit", settings, entryRole ? entry : exit);
+        if (cleanup != ErrorCode::NoError) return {cleanup, false, {}};
+        if (entryRole) {
+            const auto users = TwoHopSshWorker::cleanEntryUserTransfersPersisted(operation.topology.id, settings, entry);
+            if (users != ErrorCode::NoError) return {users, false, {}};
+        }
+        auto result = TwoHopSshWorker::verifyUnpreparedRoleAbsentPersisted(
+            operation, settings, entryRole ? entry : exit);
+        if (result.error != ErrorCode::NoError || !result.complete) return result;
+        const auto digest = QString::fromLatin1(QCryptographicHash::hash(
+            QJsonDocument(result.receipt).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+        if (!journal.acknowledge(operation, result.receipt.value("requestDigest").toString(), digest, settings))
+            return failed();
+        if (journal.operation().step == TwoHopOperation::Step::Removed && !retireRemovedPrivateState(journal, settings))
+            return failed();
+        return result;
+    }
     // Reconstruct against durable original plans before persisting a transition.
     const auto makePlan = [&](const TwoHopOperation &op) -> std::optional<TwoHopServiceRemovalPlan> {
         if (op.step == TwoHopOperation::Step::RemoveEntry) {
@@ -489,21 +610,33 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::removeNext(TwoHopDeploymentJourn
     };
     if (!operation.pending) {
         auto next = operation;
-        if (!next.begin() || !makePlan(next) || !journal.begin(settings))
-            return failed();
+        if (!next.begin()) return failed("begin-transition");
+        if (!makePlan(next)) return failed("original-plan");
+        if (!journal.begin(settings)) return failed("durable-transition");
         operation = journal.operation();
     }
     const auto plan = makePlan(operation);
     if (!plan)
-        return failed();
+        return failed("pending-original-plan");
     auto result = TwoHopSshWorker::removeServicePersisted(operation, *plan, settings,
         plan->isEntry() ? entry : exit);
     if (result.error != ErrorCode::NoError || !result.complete)
         return result;
+    const auto bundle = TwoHopWorkerBundle::packaged();
+    if (!bundle) return failed();
+    const auto cleanup = bundle->cleanRoleTransfers(operation.topology.id,
+        entryRole ? "entry" : "exit", settings, entryRole ? entry : exit);
+    if (cleanup != ErrorCode::NoError) return {cleanup, false, {}};
+    if (entryRole) {
+        const auto users = TwoHopSshWorker::cleanEntryUserTransfersPersisted(operation.topology.id, settings, entry);
+        if (users != ErrorCode::NoError) return {users, false, {}};
+    }
     const auto digest = QString::fromLatin1(QCryptographicHash::hash(
         QJsonDocument(result.receipt).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
     if (!journal.acknowledge(operation, plan->requestDigest(), digest, settings))
         return failed(); // exact remote replay remains safe after local sync failure
+    if (journal.operation().step == TwoHopOperation::Step::Removed && !retireRemovedPrivateState(journal, settings))
+        return failed();
     return result;
 }
 }

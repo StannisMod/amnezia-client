@@ -16,7 +16,8 @@ class RuntimeDownloadTest(unittest.TestCase):
         flags = shlex.split(source.split("RUN curl ", 1)[1].split("https://github.com", 1)[0].replace("\\\n", " "))
         self.assertIn("--retry-all-errors", flags)
         self.assertEqual(flags[flags.index("--retry") + 1], "2")
-        self.assertIn("8195d909f1109b8f3d99eefe401a3c451d7bf4af71f24d3815420f77e5dd2a40  /tmp/xray.zip", source)
+        self.assertIn("a9afe86349c7bd3e6cae60125e62a5ada09d102e1a2760623e77c24a84dbfb46  /source/xray.tar.gz", source)
+        self.assertIn("git apply --check /source/xray-udp.patch && git apply /source/xray-udp.patch", source)
         payload = b"controlled pinned archive fixture"
         attempts = []
         with tempfile.TemporaryDirectory() as directory:

@@ -31,7 +31,7 @@ SecureQSettings::SecureQSettings(const QString &organization, const QString &app
     // convert settings to encrypted for if updated to >= 2.1.0
     if (encryptionRequired() && !encrypted) {
         for (const QString &key : m_settings.allKeys()) {
-            if (encryptedKeys.contains(key)) {
+            if (encryptKey(key)) {
                 const QVariant &val = value(key);
                 setValue(key, val);
             }
@@ -88,7 +88,7 @@ void SecureQSettings::setValue(const QString &key, const QVariant &value)
 {
     QMutexLocker locker(&m_mutex);
 
-    if (encryptionRequired() && encryptedKeys.contains(key)) {
+    if (encryptionRequired() && encryptKey(key)) {
         if (!getEncKey().isEmpty() && !getEncIv().isEmpty()) {
             QByteArray decryptedValue;
             {
@@ -122,7 +122,14 @@ void SecureQSettings::remove(const QString &key)
     QMutexLocker locker(&m_mutex);
 
     m_settings.remove(key);
-    m_cache.remove(key);
+    // QSettings::remove removes a whole group as well as its value. Mirror
+    // that behavior in the cache, including private operation child journals.
+    for (auto it = m_cache.begin(); it != m_cache.end();) {
+        if (key.isEmpty() || it.key() == key || it.key().startsWith(key + "/"))
+            it = m_cache.erase(it);
+        else
+            ++it;
+    }
 }
 
 QByteArray SecureQSettings::backupAppConfig() const
@@ -220,6 +227,20 @@ bool SecureQSettings::encryptionRequired() const
     return false;
 #endif
     return true;
+}
+
+bool SecureQSettings::encryptKey(const QString &key) const
+{
+    if (encryptedKeys.contains(key))
+        return true;
+    // Private two-hop snapshots and SS compare-before-write bases contain the
+    // same credentials as Servers/serversList. Match its existing platform
+    // encryption policy rather than writing these new journals in plaintext.
+    for (const auto &prefix : {"Conf/twoHopUserProfiles/", "Conf/twoHopUserActions/",
+                              "Conf/twoHopUserPending/", "Conf/twoHopUserExportPending/"})
+        if (key.startsWith(QLatin1String(prefix)))
+            return true;
+    return false;
 }
 
 QByteArray SecureQSettings::getEncKey() const

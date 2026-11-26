@@ -4,10 +4,13 @@
 #include <QRunnable>
 #include <QUuid>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QCryptographicHash>
 #include <condition_variable>
 #include <chrono>
 #include <mutex>
 #include "core/controllers/selfhosted/importController.h"
+#include "core/utils/constants/protocolConstants.h"
 #include "secureQSettings.h"
 
 using namespace amnezia;
@@ -16,6 +19,9 @@ TwoHopInstallUiController::TwoHopInstallUiController(SecureQSettings *settings, 
     : QObject(parent), m_settings(settings), m_importer(importer)
 {
     m_pool.setMaxThreadCount(1);
+    const auto previous = TwoHopDeploymentJournal::load(resumePairId(), *m_settings);
+    if (previous && previous->operation().step == TwoHopOperation::Step::Removed)
+        TwoHopDeploymentCoordinator::retireRemovedPrivateState(*previous, *m_settings);
 }
 
 TwoHopInstallUiController::~TwoHopInstallUiController()
@@ -48,39 +54,64 @@ QString TwoHopInstallUiController::resumePairId() const
 }
 
 bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, const QString &exitProtocol,
-    int entryPort, int exitPort, const QString &wan)
+    int entryPort, int exitPort, const QString &wan,
+    const QString &entryOpenVpnTransport, const QString &exitOpenVpnTransport,
+    bool entryHeaderProtection, bool exitHeaderProtection, const QJsonArray &exitResolvers)
 {
+    if ((entryOpenVpnTransport != "udp" && entryOpenVpnTransport != "tcp")
+        || (exitOpenVpnTransport != "udp" && exitOpenVpnTransport != "tcp")
+        || (entryHeaderProtection && entryProtocol != "amnezia-awg2")
+        || (exitHeaderProtection && exitProtocol != "amnezia-awg2"))
+        return false;
     const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     const QJsonObject topology {{"version", 1}, {"id", id}, {"entryServerId", id + "-entry"},
         {"exitServerId", id + "-exit"}, {"entryProtocol", entryProtocol}, {"exitProtocol", exitProtocol},
         {"failClosed", true}, {"dnsPath", "exit"}, {"ipv6Policy", "block"}};
-    const auto spec = [](const QString &protocol, const QString &endpoint, int port, const QString &network) {
+    const auto spec = [](const QString &protocol, const QString &endpoint, int port, const QString &network,
+                         const QString &openVpnTransport, bool headerProtection) {
+        if (protocol == "amnezia-xray")
+            return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
+                {"network", network}, {"mtu", 1280}, {"transport", "tcp"},
+                {"serverName", protocols::xray::defaultSni}, {"realityTarget", protocols::xray::defaultSite}};
         if (protocol == "amnezia-ssxray" || protocol == "amnezia-openvpn")
             return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
                 {"network", network}, {"mtu", 1280},
-                {"transport", protocol == "amnezia-ssxray" ? "tcp+udp" : "udp"}};
+                {"transport", protocol == "amnezia-ssxray" ? "tcp+udp" : openVpnTransport}};
         const QJsonObject awg = protocol == "amnezia-awg2"
             ? QJsonObject {{"Jc", "4"}, {"Jmin", "40"}, {"Jmax", "70"}} : QJsonObject {};
-        return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
+        QJsonObject result {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
             {"network", network}, {"mtu", 1280}, {"awg", awg}};
+        if (headerProtection) result.insert("headerProtection", true);
+        return result;
     };
     const QJsonObject inputs {
-        {"entryProtocolSpec", spec(entryProtocol, m_entryPin.address, entryPort, "10.201.0.0/24")},
-        {"exitProtocolSpec", spec(exitProtocol, m_exitPin.address, exitPort, "10.200.0.0/24")},
+        {"entryProtocolSpec", spec(entryProtocol, m_entryPin.address, entryPort, "10.201.0.0/24",
+                                   entryOpenVpnTransport, entryHeaderProtection)},
+        {"exitProtocolSpec", spec(exitProtocol, m_exitPin.address, exitPort, "10.200.0.0/24",
+                                  exitOpenVpnTransport, exitHeaderProtection)},
         {"exitHealth", QJsonObject {{"address", "10.202.0.1"}, {"adminPort", 18080}, {"clientPort", 18081},
-            {"resolvers", QJsonArray {"1.1.1.1", "8.8.8.8"}}}},
+            {"resolvers", exitResolvers.isEmpty() ? QJsonArray {"1.1.1.1", "8.8.8.8"} : exitResolvers}}},
         {"entryNetwork", QJsonObject {{"wan", wan}, {"bridgeAddress", "172.31.255.1/30"},
             {"healthAddress", "10.202.0.1"}, {"healthPort", 18080}}},
         {"entryRuntime", QJsonObject {{"entryProtocol", entryProtocol}, {"entryPort", entryPort},
-            {"entryTransport", entryProtocol == "amnezia-ssxray" ? "tcp+udp" : "udp"}}}
+            {"entryTransport", entryProtocol == "amnezia-ssxray" ? "tcp+udp"
+                : entryProtocol == "amnezia-xray" ? "tcp"
+                : entryProtocol == "amnezia-openvpn" ? entryOpenVpnTransport : "udp"}}}
     };
     return approve(topology, inputs);
 }
 
 QString TwoHopInstallUiController::review() const
 {
-    if (!m_entryPin.valid() || !m_exitPin.valid())
-        return {};
+    if (!m_entryPin.valid() || !m_exitPin.valid()) {
+        const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+        if (!journal) return {};
+        const auto entry = journal->toJson().value("entryReview").toObject();
+        const auto exit = journal->toJson().value("exitReview").toObject();
+        return tr("Entry: %1\n%2\n\nExit: %3\n%4")
+            .arg(entry.value("address").toString(), entry.value("fingerprint").toString(),
+                 exit.value("address").toString(), exit.value("fingerprint").toString());
+    }
     return tr("Entry: %1\n%2\n\nExit: %3\n%4")
         .arg(m_entryPin.address, m_entryPin.fingerprint, m_exitPin.address, m_exitPin.fingerprint);
 }
@@ -89,6 +120,14 @@ void TwoHopInstallUiController::finish(const QString &error)
 {
     m_busy = false;
     m_error = error;
+    if (error.isEmpty() && phase() == "removed") {
+        m_entry = {};
+        m_exit = {};
+        m_entryPin = {};
+        m_exitPin = {};
+        m_users = {};
+        m_usersRefreshPending = false;
+    }
     emit changed();
 }
 
@@ -169,6 +208,12 @@ void TwoHopInstallUiController::advance()
 {
     if (m_busy || m_pairId.isEmpty())
         return;
+    const auto terminal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    if (terminal && terminal->operation().step == TwoHopOperation::Step::Removed) {
+        finish(TwoHopDeploymentCoordinator::retireRemovedPrivateState(*terminal, *m_settings) ? QString()
+            : tr("Cannot finish clearing this pair's private transfer cache. Retry."));
+        return;
+    }
     const bool retryPrerequisites = !m_error.isEmpty();
     m_busy = true;
     m_error.clear();
@@ -177,6 +222,9 @@ void TwoHopInstallUiController::advance()
         auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
         const auto inputs = journal ? TwoHopDeploymentCoordinator::loadInputs(*journal, *m_settings) : std::nullopt;
         auto sessions = journal && inputs ? TwoHopReviewedSessions::open(*journal, entry, exit) : nullptr;
+        if (!journal) qWarning("Two-hop advance failed at local-journal");
+        else if (!inputs) qWarning("Two-hop advance failed at immutable-inputs");
+        else if (!sessions) qWarning("Two-hop advance failed at reviewed-sessions");
         TwoHopWorkerResult result {ErrorCode::SshInternalError, false, {}};
         if (sessions && !m_stopping->load()) {
             if (journal->operation().step != TwoHopOperation::Step::Activate) {
@@ -197,7 +245,10 @@ void TwoHopInstallUiController::advance()
                             const auto save = std::make_shared<Save>();
                             QMetaObject::invokeMethod(this, [this, save, snapshot, topology, health] {
                                 std::lock_guard<std::mutex> lock(save->mutex);
-                                if (!m_stopping->load())
+                                const auto current = TwoHopDeploymentJournal::load(topology.id, *m_settings);
+                                if (!m_stopping->load() && current
+                                    && current->operation().step == TwoHopOperation::Step::Activate
+                                    && current->operation().pending)
                                     save->error = m_importer->saveTwoHopDevice(snapshot, topology, health);
                                 save->done = true;
                                 save->changed.notify_all();
@@ -211,8 +262,12 @@ void TwoHopInstallUiController::advance()
             }
         }
         if (!m_stopping->load())
-            QMetaObject::invokeMethod(this, [this, result] {
-                finish(result.error == ErrorCode::NoError ? QString()
+            QMetaObject::invokeMethod(this, [this, result, wasInstalling = journal && !journal->interruptedOperation()] {
+                const auto current = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+                const bool removing = wasInstalling && current && current->interruptedOperation()
+                    && (current->operation().step == TwoHopOperation::Step::RemoveEntry
+                        || current->operation().step == TwoHopOperation::Step::RemoveExit);
+                finish(result.error == ErrorCode::NoError || removing ? QString()
                     : tr("Two-hop step failed. The saved operation can be retried."));
             }, Qt::QueuedConnection);
     }));
@@ -220,9 +275,13 @@ void TwoHopInstallUiController::advance()
 
 bool TwoHopInstallUiController::requestRemoval()
 {
-    if (m_busy)
-        return false;
     auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    // An in-flight installation remains owned by the single worker. Persist
+    // cancellation now; teardown dispatch waits for that worker to return.
+    if (m_busy && (!journal || !journal->operation().pending
+        || journal->operation().step == TwoHopOperation::Step::RemoveEntry
+        || journal->operation().step == TwoHopOperation::Step::RemoveExit))
+        return false;
     const auto changed = journal && journal->requestRemoval(*m_settings);
     if (changed)
         emit this->changed();
@@ -237,5 +296,341 @@ void TwoHopInstallUiController::clearCredentials()
     m_exit = {};
     m_entryPin = {};
     m_exitPin = {};
+    m_users = {};
+    m_usersRefreshPending = false;
     emit changed();
+}
+
+bool TwoHopInstallUiController::usersPending() const
+{
+    return !m_pairId.isEmpty() && (m_usersRefreshPending
+        || m_settings->value("Conf/twoHopUserPending/" + m_pairId).isValid()
+        || m_settings->value("Conf/twoHopUserExportPending/" + m_pairId).isValid());
+}
+
+bool TwoHopInstallUiController::sharedUsers() const
+{
+    const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    return journal && journal->operation().topology.entryProtocol == DockerContainer::SSXray;
+}
+
+QJsonObject TwoHopInstallUiController::publicPair() const
+{
+    const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    if (!journal) return {};
+    const auto inputs = TwoHopDeploymentCoordinator::loadInputs(*journal, *m_settings);
+    const auto record = journal->toJson();
+    const auto values = inputs ? inputs->toJson() : QJsonObject {};
+    return {{"entry", record.value("entryReview")}, {"exit", record.value("exitReview")},
+            {"entrySpec", values.value("entryProtocolSpec")}, {"exitSpec", values.value("exitProtocolSpec")},
+            {"resolvers", values.value("exitHealth").toObject().value("resolvers")}};
+}
+
+bool TwoHopInstallUiController::canManagePair(const QString &pair) const
+{
+    const auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
+    return journal && journal->operation().step != TwoHopOperation::Step::Removed;
+}
+
+bool TwoHopInstallUiController::selectPair(const QString &pair)
+{
+    if (m_busy || !TwoHopDeploymentJournal::load(pair, *m_settings)) return false;
+    clearCredentials();
+    m_pairId = pair;
+    emit changed();
+    return true;
+}
+
+void TwoHopInstallUiController::refreshUsers()
+{
+    runUserOperation("list");
+}
+
+bool TwoHopInstallUiController::queueUserAction(const QString &kind, const QString &id, const QString &name)
+{
+    const QUuid identifier(id);
+    if (m_busy || phase() != "complete" || usersPending() || m_users.isEmpty()
+        || !m_entry.isValid() || !m_entryPin.valid() || identifier.version() != QUuid::Random
+        || identifier.toString(QUuid::WithoutBraces) != id || name.size() > 128) return false;
+    for (const auto character : name)
+        if (character.unicode() < 32 || character.unicode() == 127) return false;
+    const auto plan = TwoHopSshWorker::pendingEntry(m_pairId, *m_settings);
+    if (!plan) return false;
+    const QJsonObject action {{"version", 1}, {"pairId", m_pairId}, {"planDigest", plan->requestDigest()},
+        {"operationId", QUuid::createUuid().toString(QUuid::WithoutBraces)}, {"expectedRevision", m_users.value("revision")},
+        {"action", kind}, {"userId", id}, {"name", name}};
+    if (kind == "rotate-shared") {
+        const auto expected = m_importer->twoHopDeviceSnapshot(m_pairId);
+        if (expected.isEmpty()) return false;
+        m_settings->setValue("Conf/twoHopUserPending/" + m_pairId + "/expectedAdmin",
+                             QJsonDocument(expected).toJson(QJsonDocument::Compact));
+    }
+    m_settings->setValue("Conf/twoHopUserPending/" + m_pairId, QJsonDocument(action).toJson(QJsonDocument::Compact));
+    if (!m_settings->sync()) return false;
+    runUserOperation("mutate", action);
+    return true;
+}
+
+bool TwoHopInstallUiController::createUser(const QString &name)
+{
+    return !sharedUsers() && queueUserAction("issue", QUuid::createUuid().toString(QUuid::WithoutBraces), name);
+}
+
+bool TwoHopInstallUiController::revokeUser(const QString &id)
+{
+    if (sharedUsers()) return false;
+    for (const auto &value : m_users.value("users").toArray()) {
+        const auto user = value.toObject();
+        if (user.value("id").toString() == id && !user.value("revoked").toBool())
+            return queueUserAction("revoke", id, user.value("name").toString());
+    }
+    return false;
+}
+
+bool TwoHopInstallUiController::rotateSharedIdentity()
+{
+    const auto users = m_users.value("users").toArray();
+    return sharedUsers() && users.size() == 1
+        && queueUserAction("rotate-shared", users.first().toObject().value("id").toString(), QString());
+}
+
+bool TwoHopInstallUiController::sharedRotationLocalConflict() const
+{
+    const auto key = "Conf/twoHopUserPending/" + m_pairId;
+    const auto action = QJsonDocument::fromJson(m_settings->value(key).toByteArray()).object();
+    if (m_pairId.isEmpty() || action.value("action").toString() != "rotate-shared"
+        || action.value("pairId").toString() != m_pairId || !sharedUsers())
+        return false;
+    const auto expected = QJsonDocument::fromJson(
+        m_settings->value(key + "/expectedAdmin").toByteArray()).object();
+    return ImportController::canRebaseTwoHopLocalSettings(expected, m_importer->twoHopDeviceSnapshot(m_pairId));
+}
+
+bool TwoHopInstallUiController::retrySharedRotationWithCurrentSettings()
+{
+    if (m_busy || phase() != "complete" || !sharedRotationLocalConflict())
+        return false;
+    // Explicit UI consent changes only the local compare-before-write base.
+    // The remote action ID/revision remains immutable and replays idempotently.
+    const auto current = m_importer->twoHopDeviceSnapshot(m_pairId);
+    m_settings->setValue("Conf/twoHopUserPending/" + m_pairId + "/expectedAdmin",
+                        QJsonDocument(current).toJson(QJsonDocument::Compact));
+    if (!m_settings->sync()) return false;
+    retryUserAction();
+    return true;
+}
+
+void TwoHopInstallUiController::retryUserAction()
+{
+    const auto action = QJsonDocument::fromJson(
+        m_settings->value("Conf/twoHopUserPending/" + m_pairId).toByteArray()).object();
+    if (!action.isEmpty()) runUserOperation("mutate", action);
+    else {
+        const auto pending = QJsonDocument::fromJson(
+            m_settings->value("Conf/twoHopUserExportPending/" + m_pairId).toByteArray()).object();
+        if (!pending.isEmpty()) runUserOperation(
+            m_settings->value("Conf/twoHopUserExportPending/" + m_pairId + "/cancel").toBool()
+                ? "cancel-export" : "export", pending);
+        else if (m_usersRefreshPending) runUserOperation("list");
+    }
+}
+
+void TwoHopInstallUiController::exportUser(const QString &id)
+{
+    if (usersPending() || m_users.isEmpty()) return;
+    for (const auto &value : m_users.value("users").toArray()) {
+        const auto user = value.toObject();
+        if (user.value("id").toString() == id && !user.value("revoked").toBool()) {
+            const QJsonObject action {{"version", 1}, {"pairId", m_pairId},
+                {"planDigest", m_users.value("planDigest")}, {"userId", id},
+                {"usersRevision", m_users.value("revision")}, {"usersConfigDigest", m_users.value("usersConfigDigest")}};
+            m_settings->setValue("Conf/twoHopUserExportPending/" + m_pairId,
+                                 QJsonDocument(action).toJson(QJsonDocument::Compact));
+            if (!m_settings->sync()) {
+                finish(tr("Cannot save the pending private profile export."));
+                return;
+            }
+            runUserOperation("export", action);
+            return;
+        }
+    }
+}
+
+bool TwoHopInstallUiController::userExportPending() const
+{
+    return m_settings->value("Conf/twoHopUserExportPending/" + m_pairId).isValid();
+}
+
+void TwoHopInstallUiController::cancelUserExport()
+{
+    if (m_busy || phase() != "complete" || !m_entry.isValid() || !m_entryPin.valid()) return;
+    const auto action = QJsonDocument::fromJson(
+        m_settings->value("Conf/twoHopUserExportPending/" + m_pairId).toByteArray()).object();
+    if (action.isEmpty()) return;
+    m_settings->setValue("Conf/twoHopUserExportPending/" + m_pairId + "/cancel", true);
+    if (!m_settings->sync()) {
+        finish(tr("Cannot save the profile export cancellation."));
+        return;
+    }
+    runUserOperation("cancel-export", action);
+}
+
+bool TwoHopInstallUiController::sharedRotationMembershipReady(const TwoHopWorkerResult &current, ErrorCode &error)
+{
+    // A supervisor can own the service lock immediately after mutation. Busy is
+    // a successful pending observation, not a transport error or export grant.
+    error = current.error;
+    return error == ErrorCode::NoError && current.complete;
+}
+
+void TwoHopInstallUiController::runUserOperation(const QString &kind, const QJsonObject &action)
+{
+    if (m_busy || phase() != "complete" || !m_entry.isValid() || !m_entryPin.valid()) return;
+    m_busy = true;
+    m_error.clear();
+    emit changed();
+    m_pool.start(QRunnable::create([this, pair = m_pairId, entry = m_entry, kind, action] {
+        ErrorCode error = ErrorCode::SshInternalError;
+        const char *stage = "reviewed-session";
+        QJsonObject users, exported;
+        bool applied = false;
+        const auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
+        const auto plan = TwoHopSshWorker::pendingEntry(pair, *m_settings);
+        PinnedSshSession session;
+        if (journal && plan && session.connect(entry, journal->reviewedIdentity(false, entry)).isEmpty()
+            && !m_stopping->load()) {
+            TwoHopPinnedTransport transport(session);
+            QJsonObject exportAction = action;
+            bool transfer = kind == "export", replaceShared = false;
+            if (kind == "mutate") {
+                stage = "remote-mutation";
+                const auto result = TwoHopSshWorker::manageEntryUserPersisted(*plan, action, *m_settings, transport);
+                error = result.error;
+                applied = result.complete;
+                if (error == ErrorCode::NoError && applied && action.value("action").toString() == "rotate-shared") {
+                    stage = "post-rotation-membership";
+                    const auto current = TwoHopSshWorker::listEntryUsers(*plan, transport);
+                    if (sharedRotationMembershipReady(current, error)) {
+                        exportAction = QJsonObject {{"version", 1}, {"pairId", pair}, {"planDigest", plan->requestDigest()},
+                            {"userId", action.value("userId")}, {"usersRevision", current.receipt.value("revision")},
+                            {"usersConfigDigest", current.receipt.value("usersConfigDigest")}};
+                        transfer = true;
+                        replaceShared = true;
+                    } else {
+                        // Keep the same durable mutation ID for retry. In
+                        // particular, do not export/cache a profile from a busy
+                        // membership observation or acknowledge this rotation.
+                        applied = false;
+                        if (error == ErrorCode::NoError)
+                            qInfo("Two-hop shared rotation waiting for membership");
+                    }
+                }
+            } else if (kind == "list") {
+                error = ErrorCode::NoError;
+            } else if (kind == "cancel-export") {
+                const auto material = QJsonDocument::fromJson(
+                    m_settings->value("Conf/twoHopEntryPreparation/" + pair).toByteArray()).object();
+                const auto digest = material.value("material").toObject().value("materialDigest").toString();
+                error = TwoHopSshWorker::discardEntryUserProfilePersisted(
+                    *plan, action, digest, *m_settings, transport);
+            }
+            if (transfer) {
+                stage = "private-profile-transfer";
+                error = ErrorCode::SshInternalError;
+                const auto material = QJsonDocument::fromJson(
+                    m_settings->value("Conf/twoHopEntryPreparation/" + pair).toByteArray()).object();
+                const auto receipt = material.value("material").toObject();
+                const auto digest = receipt.value("materialDigest").toString();
+                const auto health = TwoHopDeploymentCoordinator::preparedExitHealth(*journal, *m_settings);
+                QByteArray snapshot;
+                bool pending = false;
+                if (health && !digest.isEmpty())
+                    error = TwoHopSshWorker::fetchEntryUserProfilePersisted(
+                        *plan, exportAction, digest, *m_settings, transport, snapshot, &pending);
+                if (pending) applied = false;
+                if (error == ErrorCode::NoError && !pending) {
+                    struct Save {
+                        std::mutex mutex;
+                        std::condition_variable changed;
+                        bool done = false;
+                        QJsonObject profile;
+                    };
+                    const auto save = std::make_shared<Save>();
+                    QMetaObject::invokeMethod(this, [this, save, snapshot, topology = journal->operation().topology,
+                                                    health = *health, pair, exportAction, replaceShared] {
+                        std::lock_guard<std::mutex> lock(save->mutex);
+                        if (!m_stopping->load()) {
+                            const auto profile = m_importer->composeTwoHopDevice(snapshot, topology, health);
+                            bool saved = !profile.isEmpty();
+                            if (saved && replaceShared) {
+                                const auto expected = QJsonDocument::fromJson(m_settings->value(
+                                    "Conf/twoHopUserPending/" + pair + "/expectedAdmin").toByteArray()).object();
+                                saved = m_importer->replaceTwoHopSharedDevice(snapshot, topology, health, expected)
+                                    == ErrorCode::NoError;
+                            }
+                            if (saved) {
+                                const auto hash = QString::fromLatin1(QCryptographicHash::hash(
+                                    QJsonDocument(exportAction).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+                                m_settings->setValue("Conf/twoHopUserProfiles/" + pair + "/" + hash + "/converted",
+                                                     QJsonDocument(profile).toJson(QJsonDocument::Compact));
+                                if (m_settings->sync()) save->profile = profile;
+                            }
+                        }
+                        save->done = true;
+                        save->changed.notify_all();
+                    }, Qt::QueuedConnection);
+                    std::unique_lock<std::mutex> lock(save->mutex);
+                    while (!save->done && !m_stopping->load())
+                        save->changed.wait_for(lock, std::chrono::milliseconds(100));
+                    exported = save->profile;
+                    lock.unlock();
+                    stage = exported.isEmpty() ? "private-profile-save" : "private-profile-cleanup";
+                    error = exported.isEmpty() ? ErrorCode::SshInternalError
+                        : TwoHopSshWorker::cleanEntryUserProfilePersisted(*plan, exportAction, digest, *m_settings, transport);
+                }
+            }
+            if (error == ErrorCode::NoError) {
+                stage = "final-membership";
+                const auto result = TwoHopSshWorker::listEntryUsers(*plan, transport);
+                error = result.error;
+                if (error != ErrorCode::NoError)
+                    qWarning("Two-hop user operation post-action list failed");
+                if (result.complete) users = result.receipt;
+                if (!exported.isEmpty()
+                    && (!result.complete || !TwoHopSshWorker::entryUserExportMatchesCurrentState(*plan, exportAction, users))) {
+                    // No cached profile may escape after a concurrent revoke/
+                    // rotation or an indeterminate final membership read.
+                    exported = {};
+                    applied = false;
+                    if (result.complete) error = ErrorCode::SshRequestDeniedError;
+                }
+            }
+        }
+        if (error != ErrorCode::NoError)
+            qWarning("Two-hop user operation failed at %s (code %d)", stage, static_cast<int>(error));
+        if (!m_stopping->load())
+            QMetaObject::invokeMethod(this, [this, pair, kind, error, users, exported, applied] {
+                if (pair != m_pairId) return;
+                m_usersRefreshPending = error == ErrorCode::NoError && users.isEmpty();
+                if (!users.isEmpty()) m_users = users;
+                if (error == ErrorCode::NoError && kind == "mutate" && applied) {
+                    m_settings->remove("Conf/twoHopUserPending/" + pair);
+                    if (!m_settings->sync()) {
+                        finish(tr("Cannot save the user operation acknowledgement. Retry the saved operation."));
+                        return;
+                    }
+                }
+                if (error == ErrorCode::NoError
+                    && ((kind == "export" && !exported.isEmpty()) || kind == "cancel-export")) {
+                    m_settings->remove("Conf/twoHopUserExportPending/" + pair);
+                    if (!m_settings->sync()) {
+                        finish(tr("Cannot save the private profile export acknowledgement."));
+                        return;
+                    }
+                }
+                finish(error == ErrorCode::NoError ? QString()
+                    : tr("Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled."));
+                if (error == ErrorCode::NoError && !exported.isEmpty()) emit userProfileReady(exported);
+            }, Qt::QueuedConnection);
+    }));
 }

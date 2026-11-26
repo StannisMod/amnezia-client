@@ -220,6 +220,8 @@ void CoreController::initControllers()
     setQmlContextProperty("TwoHopInstallController", m_twoHopInstallUiController);
 
     m_exportUiController = new ExportUiController(m_exportController, this);
+    connect(static_cast<TwoHopInstallUiController *>(m_twoHopInstallUiController), &TwoHopInstallUiController::userProfileReady,
+            m_exportUiController, &ExportUiController::setTwoHopUserProfile);
     setQmlContextProperty("ExportController", m_exportUiController);
 
     m_languageUiController = new LanguageUiController(m_settingsController, m_languageModel, this);

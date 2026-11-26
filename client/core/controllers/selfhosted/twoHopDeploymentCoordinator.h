@@ -29,6 +29,7 @@ private:
 class TwoHopDeploymentCoordinator
 {
 public:
+    static bool retireRemovedPrivateState(const TwoHopDeploymentJournal &journal, SecureQSettings &settings);
     struct Inputs {
         QJsonObject entryProtocolSpec;
         QJsonObject exitProtocolSpec;

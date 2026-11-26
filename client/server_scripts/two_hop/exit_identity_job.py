@@ -55,6 +55,15 @@ class ExitIdentityJob:
         self.docker = docker or Docker()
 
     def run_once(self, request):
+        validate(request)
+        from import_staged import begin_private_effect
+        lifecycle = begin_private_effect(self.directory)
+        try:
+            return self._run_once(request)
+        finally:
+            os.close(lifecycle)
+
+    def _run_once(self, request):
         digest = validate(request)
         # Binding the completed image job prevents adopting a tag, another host
         # role, or a result from a different pending operation/topology.

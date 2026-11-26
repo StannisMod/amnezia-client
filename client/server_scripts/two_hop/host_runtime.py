@@ -293,10 +293,14 @@ class MaterialEntryRuntime(EntryRuntime):
         check_directory(material_directory, os.geteuid())
         material = private_record(material_directory / "material.json")
         public_spec = material_request["protocolSpec"]
-        if public_spec["protocol"] == "amnezia-ssxray":
-            from exit_protocol_data import validate_shadowsocks
+        if public_spec["protocol"] in ("amnezia-ssxray", "amnezia-xray"):
             import ipaddress
-            validate_shadowsocks(public_spec)
+            if public_spec["protocol"] == "amnezia-xray":
+                from xray_material import validate as validate_xray
+                validate_xray(public_spec)
+            else:
+                from exit_protocol_data import validate_shadowsocks
+                validate_shadowsocks(public_spec)
             network = ipaddress.ip_network(public_spec["network"])
             protocol, transport = public_spec["protocol"], public_spec["transport"]
         elif public_spec["protocol"] == "amnezia-openvpn":
@@ -341,6 +345,26 @@ class MaterialEntryRuntime(EntryRuntime):
         }
         self.listener_config = {"version": 1, "pairId": self.pair_id, "binding": binding,
                                 "materialDigest": material_digest}
+        gateway_config = {} if removal_only else private_json(self.gateway_config_path)
+        if "proxyTargets" in gateway_config:
+            self.listener_config["proxyTargets"] = gateway_config["proxyTargets"]
+        # Removal must not require the private gateway/client material. The
+        # published listener record contains only public bindings/targets; its
+        # digest must still match the actual immutable container owner label.
+        listener_path = self.directory / "entry-listener.json"
+        if removal_only and os.path.lexists(listener_path):
+            from exit_protocol_data import private_record
+            from gateway_runtime import proxy_target_rules
+            saved = private_record(listener_path)
+            require(isinstance(saved, dict)
+                    and set(saved) - {"proxyTargets"} == set(self.listener_config)
+                    and all(saved[name] == value for name, value in self.listener_config.items()),
+                    "entry_removal_listener_binding_changed")
+            if "proxyTargets" in saved:
+                require(self.protocol in ("amnezia-ssxray", "amnezia-xray"),
+                        "entry_removal_nonproxy_targets")
+                proxy_target_rules(saved["proxyTargets"])
+            self.listener_config = saved
         self.listener_digest = hashlib.sha256(canonical(self.listener_config)).hexdigest()
         self.listener_path = self.directory / "entry-listener.json"
         self.listener_work = self.directory / "entry-listener-state"
@@ -351,6 +375,54 @@ class MaterialEntryRuntime(EntryRuntime):
             "/material": (str(self.directory / "entry-material"), False),
             "/runtime": (str(self.listener_work), True),
         }
+        self.users_supported = self.protocol in ("amnezia-wireguard", "amnezia-awg2",
+                                                "amnezia-openvpn", "amnezia-xray", "amnezia-ssxray")
+        self.users_directory = self.directory / "entry-users"
+        if self.users_supported:
+            self.listener_command += ["--users-dir", "/users"]
+            self.listener_mounts["/users"] = (str(self.users_directory), False)
+
+    def users_owner(self):
+        require(not self.removal_only and self.users_supported, "entry_users_owner_unavailable")
+        from entry_users import EntryUsers
+        from exit_protocol_data import canonical
+        base = self.listener_material
+        binding = hashlib.sha256(canonical({"spec": base["spec"], "material": base["material"]})).hexdigest()
+        return EntryUsers(self.users_directory, base["spec"], base["material"], binding, self.run_user_crypto)
+
+    def run_user_crypto(self, arguments, data=None):
+        """Use the pinned adapter's tools, not undeclared host WG/AWG packages."""
+        require(isinstance(arguments, list) and arguments and arguments[0] in ("wg", "awg", "openssl"),
+                "invalid_entry_user_crypto_tool")
+        mounts = set()
+        file_options = {"-keyout", "-out", "-in", "-CA", "-CAkey", "-extfile", "-config"}
+        for index, value in enumerate(arguments[1:], 1):
+            if arguments[index - 1] in file_options:
+                require(isinstance(value, str) and value.startswith("/"), "invalid_entry_user_crypto_path")
+                path = Path(value)
+                scratch = path.parent
+                require(scratch.parent == self.users_directory
+                        and re.fullmatch(r"\.entry-(?:user|crl)-[a-z0-9_]{8}", scratch.name)
+                        and scratch == scratch.resolve(), "invalid_entry_user_crypto_path")
+                from import_staged import check_directory
+                check_directory(scratch, os.geteuid())
+                mounts.add(str(scratch))
+        require(len(mounts) <= 1, "multiple_entry_user_crypto_mounts")
+        command = ["docker", "run", "--rm", "--interactive", "--network", "none", "--log-driver", "none",
+                   "--read-only", "--user", "0:0", "--cap-drop", "ALL",
+                   "--security-opt", "no-new-privileges", "--cpus", "1", "--memory", "128m",
+                   "--memory-swap", "128m", "--pids-limit", "32",
+                   "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=4m,mode=1777",
+                   "--label", PAIR_LABEL + "=" + self.pair_id,
+                   "--label", ROLE_LABEL + "=entry-user-crypto", "--entrypoint", "timeout"]
+        for scratch in sorted(mounts):
+            command += ["--mount", "type=bind,source=" + scratch + ",target=" + scratch]
+        command += [self.entry_image, "15", *arguments]
+        result = subprocess.run(command, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=25, check=False)
+        require(result.returncode == 0 and len(result.stdout) <= 4096,
+                "entry_user_crypto_generation_failed")
+        return result.stdout
 
     @classmethod
     def for_removal(cls, request, directory, docker=None, clock=time.monotonic):
@@ -490,8 +562,15 @@ class MaterialEntryRuntime(EntryRuntime):
         try:
             status = private_record(self.listener_work / "status.json")
             observed = status.get("observedMonotonicMs")
-            return set(status) == {"version", "pairId", "binding", "materialDigest", "instanceId",
-                                   "processesRunning", "observedMonotonicMs"} \
+            fields = {"version", "pairId", "binding", "materialDigest", "instanceId",
+                      "processesRunning", "observedMonotonicMs"}
+            if self.users_supported:
+                fields |= {"usersRevision", "usersConfigDigest"}
+                desired = self.users_owner().desired()
+                if status.get("usersRevision") != desired["revision"] \
+                        or status.get("usersConfigDigest") != desired["configDigest"]:
+                    return False
+            return set(status) == fields \
                 and type(status["version"]) is int and status["version"] == 1 \
                 and all(status[name] == self.listener_config[name] for name in ("pairId", "binding", "materialDigest")) \
                 and status["instanceId"] == entry["Config"]["Labels"][self.INSTANCE_LABEL] \
@@ -511,12 +590,38 @@ class MaterialEntryRuntime(EntryRuntime):
             publish_record(self.listener_path, self.listener_config)
         self.listener_work.mkdir(mode=0o700, exist_ok=True)
         check_directory(self.listener_work, os.geteuid())
+        if self.users_supported:
+            self.users_directory.mkdir(mode=0o700, exist_ok=True)
+            check_directory(self.users_directory, os.geteuid())
         # A killed listener may leave only these exact owned private files.
         require(set(path.name for path in self.listener_work.iterdir()) <= {"server.conf", "status.json"},
                 "foreign_entry_listener_state")
         server = self.listener_work / "server.conf"
         if os.path.lexists(server):
-            require(private_bytes(server) == self.listener_material["material"]["serverConfig"].encode(),
+            from entry_runtime import Spec as ListenerSpec
+            listener_spec = ListenerSpec(self.listener_config, self.listener_material)
+            rendered = listener_spec.server_config()
+            if self.protocol == "amnezia-openvpn":
+                from gateway_runtime import ENTRY_INTERFACES
+                rendered = rendered.replace("\ndev exitovpn\n", f"\ndev {ENTRY_INTERFACES[self.protocol]}\n")
+            actual = private_bytes(server)
+            known = actual == rendered.encode()
+            if not known and self.users_supported:
+                raw = actual.decode()
+                if self.protocol == "amnezia-openvpn":
+                    raw = raw.replace(f"\ndev {listener_spec.tunnel}\n", "\ndev exitovpn\n")
+                elif listener_spec.proxy_rules is not None:
+                    value = json.loads(raw)
+                    require(isinstance(value, dict) and isinstance(value.get("outbounds"), list)
+                            and len(value["outbounds"]) == 1 and isinstance(value["outbounds"][0], dict),
+                            "entry_listener_server_file_changed")
+                    outbound = value["outbounds"][0]
+                    require(outbound.get("settings") == {"finalRules": listener_spec.proxy_rules},
+                            "entry_user_staging_proxy_policy_changed")
+                    del outbound["settings"]
+                    raw = canonical(value).decode()
+                known = self.users_owner().recognizes_config(raw)
+            require(known,
                     "entry_listener_server_file_changed")
             server.unlink()
         status = self.listener_work / "status.json"
@@ -556,8 +661,29 @@ class MaterialEntryRuntime(EntryRuntime):
                     self.docker.call(["container", "stop", "--time", "10", self.gateway_name])
                 self.docker.call(["container", "rm", self.gateway_name])
                 require(self.owned(self.gateway_name, "gateway") is None, "gateway_removal_unacknowledged")
+            self.remove_user_crypto()
         finally:
             os.close(fd)
+
+    def remove_user_crypto(self):
+        names = self.docker.call(["container", "ls", "-a", "--filter",
+                                  "label=" + PAIR_LABEL + "=" + self.pair_id, "--filter",
+                                  "label=" + ROLE_LABEL + "=entry-user-crypto", "--format", "{{.Names}}"])
+        for name in names.decode().splitlines():
+            require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name), "invalid_entry_crypto_owner")
+            container = self.docker.inspect(name)
+            if container is None:
+                continue
+            labels = container["Config"].get("Labels") or {}
+            host = container["HostConfig"]
+            require(labels.get(PAIR_LABEL) == self.pair_id and labels.get(ROLE_LABEL) == "entry-user-crypto"
+                    and container["Config"]["Image"] == self.entry_image
+                    and host.get("NetworkMode") == "none" and host.get("Privileged") is False
+                    and host.get("CapDrop") == ["ALL"], "foreign_entry_crypto_container")
+            if container["State"]["Running"]:
+                self.docker.call(["container", "stop", "--time", "1", name])
+            self.docker.call(["container", "rm", name])
+            require(self.docker.inspect(name) is None, "entry_crypto_removal_unacknowledged")
 
     def activation_ready(self, admitted):
         gateway = self.owned(self.gateway_name, "gateway")

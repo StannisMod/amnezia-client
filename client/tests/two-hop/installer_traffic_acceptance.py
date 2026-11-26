@@ -56,7 +56,7 @@ def main():
     protocol = container["container"]
     health = container["twoHopHealth"]
     if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_APP") == "1":
-        assert protocol in ("amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn", "amnezia-ssxray")
+        assert protocol in ("amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn", "amnezia-ssxray", "amnezia-xray")
         app_acceptance(client, exit_host, health, resolver, entry_host)
         return
     assert protocol in ("amnezia-wireguard", "amnezia-awg2")
@@ -175,22 +175,77 @@ def app_acceptance(client, exit_host, health, resolver, entry_host=None):
             " reply+=chunk\n"
             "assert reply==expected",
             target, str(port), source, transport], check=False)
-        if result.returncode and executable != "python3":
+        if result.returncode:
             # Fixed categories only: never print packet bodies or arbitrary errors.
             error = result.stderr or b""
             category = ("source_mismatch" if b"AssertionError" in error else
                         "socket_timeout" if b"TimeoutError" in error else
                         "execution_or_socket_error")
-            key = (transport, category)
+            key = (transport, category, port, executable)
             if key not in reported:
                 reported.add(key)
-                print("per-app probe: " + transport + " " + category, flush=True)
+                print(("per-app" if executable != "python3" else "literal/domain")
+                      + " probe: " + transport + " port=" + str(port) + " " + category, flush=True)
+                if target in ("vpn.fixture.test", "direct.fixture.test"):
+                    # Classify only reserved fixture answers. Never print
+                    # arbitrary resolver errors, addresses, names or payloads.
+                    probe = call(["exec", client, executable, "-c",
+                        "import ipaddress,socket,sys;"
+                        "a={r[4][0] for r in socket.getaddrinfo(sys.argv[1],None,socket.AF_INET)};"
+                        "f=ipaddress.ip_network('198.18.0.0/15');"
+                        "print('fake_ipv4' if a and all(ipaddress.ip_address(x) in f for x in a) "
+                        "else 'controlled_ipv4' if a=={'192.0.2.2'} else 'other_answer')",
+                        target], check=False)
+                    answer = probe.stdout.strip()
+                    category = answer.decode() if probe.returncode == 0 and answer in (
+                        b"fake_ipv4", b"controlled_ipv4", b"other_answer") else "resolution_failed"
+                    print("fixture domain resolution: " + category, flush=True)
         return result.returncode == 0
     targets = [(23000, resolver)]
     direct_targets = [(23001, resolver)]
     if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_DOMAIN") == "1":
         targets.append((23001, "vpn.fixture.test"))
         direct_targets.append((23001, "direct.fixture.test"))
+    def no_reply(port, transport, target):
+        # Reject ANY response, not merely the wrong expected source identity.
+        # In particular, an entry-WAN fallback must not be mistaken for blocking.
+        result = call(["exec", client, "python3", "-c",
+            "import os,socket,sys\n"
+            "s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM if sys.argv[3]=='udp' else socket.SOCK_STREAM)\n"
+            "s.settimeout(2)\n"
+            "try:\n"
+            " s.connect((sys.argv[1],int(sys.argv[2])));s.sendall(os.urandom(16).hex().encode())\n"
+            " reply=s.recv(256)\n"
+            "except OSError: sys.exit(0)\n"
+            "sys.exit(74 if reply else 0)\n",
+            target, str(port), transport], check=False)
+        return result.returncode == 0
+
+    def signal_owned_helper(action, expected=None):
+        code = r"""
+import json,os,signal,subprocess,sys
+service=int(subprocess.check_output(["systemctl","show","AmneziaVPN","--property=MainPID","--value"]))
+assert service>1
+children=set()
+for task in os.listdir(f"/proc/{service}/task"):
+    try:children.update(map(int,open(f"/proc/{service}/task/{task}/children").read().split()))
+    except FileNotFoundError:pass
+matches=[]
+for pid in children:
+    try:
+        if os.readlink(f"/proc/{pid}/exe")!="/opt/AmneziaVPN/bin/amnezia-routing":continue
+        value=open(f"/proc/{pid}/stat").read();fields=value[value.rfind(")")+1:].split()
+        if fields[0]=="Z" or int(fields[1])!=service:continue
+        matches.append({"service":service,"pid":pid,"start":fields[19]})
+    except FileNotFoundError:pass
+assert len(matches)==1
+owner=matches[0];expected=json.loads(sys.argv[2])
+assert expected is None or expected==owner
+os.kill(owner["pid"],{"stop":signal.SIGSTOP,"continue":signal.SIGCONT}[sys.argv[1]])
+print(json.dumps(owner,sort_keys=True))
+"""
+        return json.loads(call(["exec", client, "python3", "-c", code, action,
+                                json.dumps(expected)]).stdout)
     def require_flows(stage):
         for transport in ("udp", "tcp"):
             for port, target in targets:
@@ -205,6 +260,34 @@ def app_acceptance(client, exit_host, health, resolver, entry_host=None):
     wait(lambda: flag("app-connected"), "installed_app_connected_timeout", 120)
     if split:
         require_flows("baseline")
+        if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_LARGE_FLOW") == "1":
+            from installer_large_flow import require_large_flows, require_large_flows_blocked
+            require_large_flows(client, resolver, exit_address)
+        for transport in ("udp", "tcp"):
+            if no_reply(23000, transport, resolver):
+                raise RuntimeError("blocked_probe_positive_control_failed")
+    if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_SERVICE_CRASH") == "1":
+        from installer_service_crash_acceptance import service_crash
+        service_crash(client, lambda transport: no_reply(23000, transport, resolver),
+                      lambda transport: flow(23001, device_address, transport), flag, publish)
+        require_flows("service_crash_recovery")
+        if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_LARGE_FLOW") == "1":
+            require_large_flows(client, resolver, exit_address)
+    if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_HELPER_HANG") == "1":
+        owner = signal_owned_helper("stop")
+        try:
+            publish("helper-stopped")
+            wait(lambda: flag("helper-lost"), "hung_helper_retained_connected", 45)
+            if not all(no_reply(port, transport, target)
+                       for transport in ("udp", "tcp") for port, target in targets):
+                raise RuntimeError("hung_helper_selected_flow_replied")
+        finally:
+            signal_owned_helper("continue", owner)
+        publish("helper-restored")
+        wait(lambda: flag("helper-recovered"), "resumed_helper_fresh_path_timeout", 120)
+        require_flows("helper_recovery")
+        print("PASS: actual installed service-owned helper SIGSTOP revokes signed Connected,"
+              " no selected-flow reply, SIGCONT requires fresh path before recovery", flush=True)
     unit = "amnezia-two-hop-" + health["pairId"] + "-exit.service"
     name = "amnezia-two-hop-" + health["pairId"] + "-exit"
     host_restart = os.environ.get("AMNEZIA_TWO_HOP_INSTALL_HOST_RESTART") == "1"
@@ -223,18 +306,19 @@ def app_acceptance(client, exit_host, health, resolver, entry_host=None):
         # Keep outage assertions within the unchanged production health deadline.
         # Each call uses an independent fresh socket/challenge.
         with ThreadPoolExecutor(max_workers=8) as pool:
-            blocked = [pool.submit(flow, port, source, transport, target)
-                       for transport in ("udp", "tcp") for port, target in targets
-                       for source in (exit_address, device_address)]
+            blocked = [pool.submit(no_reply, port, transport, target)
+                       for transport in ("udp", "tcp") for port, target in targets]
             direct = [pool.submit(flow, port, device_address, transport, target)
                       for transport in ("udp", "tcp") for port, target in direct_targets]
             if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_SCOPE", "none") != "none":
                 direct += [pool.submit(flow, 23000, device_address, transport, resolver,
                                        "/opt/two-hop-fixture/direct-python") for transport in ("udp", "tcp")]
-            if any(result.result() for result in blocked):
+            if not all(result.result() for result in blocked):
                 raise RuntimeError("split_vpn_flow_survived_exit_loss_or_fell_back_direct")
             if not all(result.result() for result in direct):
                 raise RuntimeError("split_direct_flow_lost_during_exit_loss")
+        if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_LARGE_FLOW") == "1":
+            require_large_flows_blocked(client, resolver)
     if host_restart:
         call(["start", restart_host])
         # No manual VPN/supervisor start: persistent enabled units own recovery.
@@ -250,6 +334,10 @@ def app_acceptance(client, exit_host, health, resolver, entry_host=None):
               " (container systemd recovery, not physical OS reboot)", flush=True)
     if split:
         require_flows("recovery")
+        if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_LARGE_FLOW") == "1":
+            require_large_flows(client, resolver, exit_address)
+            print("PASS: installed TCP1MiB and UDP32/1200/4096/8192-byte integrity via exit;"
+                  " large-flow port rejects any reply during exit loss and recovers", flush=True)
         if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_SCOPE", "none") != "none":
             print("PASS: production Qt per-app " + os.environ["AMNEZIA_TWO_HOP_INSTALL_SCOPE"]
                   + " scope preserves normal executable VPN selection and alternate executable DIRECT"

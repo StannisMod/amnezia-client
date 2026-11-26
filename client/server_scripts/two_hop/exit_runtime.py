@@ -38,14 +38,19 @@ class Spec:
                 and material.get("binding") == self.binding, "exit_runtime_material_mismatch")
         self.protocol = material["spec"]["protocol"]
         self.openvpn = self.protocol == "amnezia-openvpn"
-        self.proxy = self.protocol == "amnezia-ssxray"
+        self.proxy = self.protocol in ("amnezia-ssxray", "amnezia-xray")
         if self.proxy:
-            from exit_protocol_data import validate_shadowsocks, _validate_shadowsocks_material
-            validate_shadowsocks(material["spec"])
-            _validate_shadowsocks_material(material["spec"], material["material"])
+            if self.protocol == "amnezia-xray":
+                from xray_material import validate, validate_material
+                validate(material["spec"])
+                validate_material(material["spec"], material["material"])
+            else:
+                from exit_protocol_data import validate_shadowsocks, _validate_shadowsocks_material
+                validate_shadowsocks(material["spec"])
+                _validate_shadowsocks_material(material["spec"], material["material"])
             self.network = ipaddress.ip_network(material["spec"]["network"])
             self.tool, self.binary, self.tunnel = None, "xray", None
-            self.transport = "tcp+udp"
+            self.transport = material["spec"]["transport"]
         elif self.openvpn:
             from openvpn_material import validate, validate_material
             self.network = validate(material["spec"])
@@ -54,6 +59,9 @@ class Spec:
             self.transport = material["spec"]["transport"]
         else:
             self.protocol, _, self.network, _ = validate_wireguard(material["spec"])
+            if material["spec"].get("headerProtection"):
+                from exit_protocol_data import _validate_wireguard_material
+                _validate_wireguard_material(material["spec"], material["material"])
             require(self.protocol in ("amnezia-wireguard", "amnezia-awg2"), "unsupported_exit_runtime_protocol")
             self.tool = "wg" if self.protocol == "amnezia-wireguard" else "awg"
             self.binary = "wireguard-go" if self.tool == "wg" else "amneziawg-go"
@@ -113,6 +121,7 @@ class Spec:
             # tunnel packets. Do not reuse a fabricated ingress TUN or permit
             # private-network SSRF through the unrestricted freedom outbound.
             resolvers = ", ".join(self.health["resolvers"])
+            listener_networks = "tcp, udp" if self.transport == "tcp+udp" else self.transport
             return f"""
 add table inet {TABLE}
 table inet {TABLE} {{
@@ -121,7 +130,7 @@ table inet {TABLE} {{
   ct state established,related accept
   meta nfproto ipv6 drop
   iifname "lo" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
-  iifname "{self.wan}" meta l4proto {{ tcp, udp }} th dport {self.port} accept
+  iifname "{self.wan}" meta l4proto {{ {listener_networks} }} th dport {self.port} accept
  }}
  chain forward {{
   type filter hook forward priority -10; policy drop;

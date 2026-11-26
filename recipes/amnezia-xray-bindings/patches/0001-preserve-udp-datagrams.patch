@@ -1,0 +1,270 @@
+Preserve datagram boundaries independently of the 8 KiB TCP stream buffer.
+UDP buffers remain bounded at 64 KiB; TCP allocation sizes are unchanged.
+Applies to pinned upstream v26.7.28 and Amnezia v1.260728.0.
+
+--- a/common/buf/reader.go
++++ b/common/buf/reader.go
+@@ -8,7 +8,7 @@
+ )
+ 
+ func readOneUDP(r io.Reader) (*Buffer, error) {
+-	b := New()
++	b := NewWithSize(65536)
+ 	for i := 0; i < 64; i++ {
+ 		_, err := b.ReadFrom(r)
+ 		if !b.IsEmpty() {
+--- a/proxy/socks/protocol.go
++++ b/proxy/socks/protocol.go
+@@ -367,7 +367,7 @@
+ }
+ 
+ func EncodeUDPPacket(request *protocol.RequestHeader, data []byte) (*buf.Buffer, error) {
+-	b := buf.New()
++	b := buf.NewWithSize(65536)
+ 	common.Must2(b.Write([]byte{0, 0, 0 /* Fragment */}))
+ 	if err := addrParser.WriteAddressPort(b, request.Address, request.Port); err != nil {
+ 		b.Release()
+@@ -387,7 +387,7 @@
+ }
+ 
+ func (r *UDPReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
+-	buffer := buf.New()
++	buffer := buf.NewWithSize(65536)
+ 	_, err := buffer.ReadFrom(r.Reader)
+ 	if err != nil {
+ 		buffer.Release()
+--- a/proxy/shadowsocks/protocol.go
++++ b/proxy/shadowsocks/protocol.go
+@@ -208,7 +208,7 @@
+ 	user := request.User
+ 	account := user.Account.(*MemoryAccount)
+ 
+-	buffer := buf.New()
++	buffer := buf.NewWithSize(65536)
+ 	ivLen := account.Cipher.IVSize()
+ 	if ivLen > 0 {
+ 		common.Must2(buffer.ReadFullFrom(rand.Reader, ivLen))
+@@ -218,7 +218,18 @@
+ 		return nil, errors.New("failed to write address").Base(err)
+ 	}
+ 
+-	buffer.Write(payload)
++	overhead := int32(0)
++	if account.Cipher.IsAEAD() {
++		overhead = 16
++	}
++	if int32(len(payload))+overhead > buffer.Available() {
++		buffer.Release()
++		return nil, errors.New("UDP payload exceeds datagram capacity")
++	}
++	if _, err := buffer.Write(payload); err != nil {
++		buffer.Release()
++		return nil, err
++	}
+ 
+ 	if err := account.Cipher.EncodePacket(account.Key, buffer); err != nil {
+ 		return nil, errors.New("failed to encrypt UDP payload").Base(err)
+@@ -285,7 +296,7 @@
+ }
+ 
+ func (v *UDPReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
+-	buffer := buf.New()
++	buffer := buf.NewWithSize(65536)
+ 	_, err := buffer.ReadFrom(v.Reader)
+ 	if err != nil {
+ 		buffer.Release()
+--- a/proxy/vless/encoding/addons.go
++++ b/proxy/vless/encoding/addons.go
+@@ -99,10 +99,10 @@
+ 	mb2Write := make(buf.MultiBuffer, 0, len(mb)+1)
+ 	for _, b := range mb {
+ 		length := b.Len()
+-		if length == 0 || length+2 > buf.Size {
++		if length == 0 || length > 65535 {
+ 			continue
+ 		}
+-		eb := buf.New()
++		eb := buf.NewWithSize(length + 2)
+ 		if err := eb.WriteByte(byte(length >> 8)); err != nil {
+ 			eb.Release()
+ 			continue
+@@ -174,18 +174,13 @@
+ 	}
+ 	length := int32(r.cache[0])<<8 | int32(r.cache[1])
+ 	// fmt.Println("Read", length)
+-	mb := make(buf.MultiBuffer, 0, length/buf.Size+1)
+-	for length > 0 {
+-		size := length
+-		if size > buf.Size {
+-			size = buf.Size
+-		}
+-		length -= size
+-		b := buf.New()
+-		if _, err := b.ReadFullFrom(r.Reader, size); err != nil {
+-			return nil, errors.New("failed to read packet payload").Base(err)
+-		}
+-		mb = append(mb, b)
++	if length == 0 {
++		return nil, nil
+ 	}
+-	return mb, nil
++	b := buf.NewWithSize(length)
++	if _, err := b.ReadFullFrom(r.Reader, length); err != nil {
++		b.Release()
++		return nil, errors.New("failed to read packet payload").Base(err)
++	}
++	return buf.MultiBuffer{b}, nil
+ }
+--- a/proxy/freedom/freedom.go
++++ b/proxy/freedom/freedom.go
+@@ -502,8 +502,8 @@
+ }
+ 
+ func (r *PacketReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
+-	b := buf.New()
+-	b.Resize(0, buf.Size)
++	b := buf.NewWithSize(65536)
++	b.Resize(0, 65536)
+ 	for {
+ 		n, d, err := r.PacketConnWrapper.ReadFrom(b.Bytes())
+ 		if err != nil {
+--- a/transport/internet/udp/hub.go
++++ b/transport/internet/udp/hub.go
+@@ -104,10 +104,10 @@
+ 	oobBytes := make([]byte, 256)
+ 
+ 	for {
+-		buffer := buf.New()
++		buffer := buf.NewWithSize(65536)
+ 		var noob int
+ 		var udpAddr *net.UDPAddr
+-		rawBytes := buffer.Extend(buf.Size)
++		rawBytes := buffer.Extend(65536)
+ 
+ 		var n int
+ 		var err error
+--- a/transport/internet/udp/dispatcher.go
++++ b/transport/internet/udp/dispatcher.go
+@@ -217,8 +217,8 @@
+ }
+ 
+ func (c *dispatcherConn) WriteTo(p []byte, addr net.Addr) (int, error) {
+-	buffer := buf.New()
+-	raw := buffer.Extend(buf.Size)
++	buffer := buf.NewWithSize(65536)
++	raw := buffer.Extend(65536)
+ 	n := copy(raw, p)
+ 	buffer.Resize(0, int32(n))
+ 
+--- a/common/xudp/xudp.go
++++ b/common/xudp/xudp.go
+@@ -97,11 +97,11 @@
+ 	mb2Write := make(buf.MultiBuffer, 0, len(mb))
+ 	for _, b := range mb {
+ 		length := b.Len()
+-		if length == 0 || length+666 > buf.Size {
++		if length == 0 || length > 65535 {
+ 			continue
+ 		}
+ 
+-		eb := buf.New()
++		eb := buf.NewWithSize(length + 666)
+ 		eb.Write([]byte{0, 0, 0, 0}) // Meta data length; Mux Session ID
+ 		if w.Dest.Network == net.Network_UDP {
+ 			eb.WriteByte(1) // New
+@@ -156,7 +156,7 @@
+ 		if l < 4 {
+ 			return nil, io.EOF
+ 		}
+-		b := buf.New()
++		b := buf.NewWithSize(65536)
+ 		if _, err := b.ReadFullFrom(r.Reader, l); err != nil {
+ 			b.Release()
+ 			return nil, err
+--- a/common/mux/reader.go
++++ b/common/mux/reader.go
+@@ -37,11 +37,11 @@
+ 		return nil, err
+ 	}
+ 
+-	if size > buf.Size {
++	if size > buf.Size && (r.dest == nil || r.dest.Network != net.Network_UDP) {
+ 		return nil, errors.New("packet size too large: ", size)
+ 	}
+ 
+-	b := buf.New()
++	b := buf.NewWithSize(max(int32(size), buf.Size))
+ 	if _, err := b.ReadFullFrom(r.reader, int32(size)); err != nil {
+ 		b.Release()
+ 		return nil, err
+--- /dev/null
++++ b/proxy/vless/encoding/datagram_integrity_test.go
+@@ -0,0 +1,68 @@
++package encoding
++
++import (
++	"bytes"
++	"testing"
++	"encoding/binary"
++
++	"github.com/xtls/xray-core/common/buf"
++	"github.com/xtls/xray-core/common/net"
++	"github.com/xtls/xray-core/common/protocol"
++	"github.com/xtls/xray-core/common/mux"
++	"github.com/xtls/xray-core/common/xudp"
++	"github.com/xtls/xray-core/proxy/socks"
++)
++
++func TestDatagramIntegrityBeyondStreamBuffer(t *testing.T) {
++	for _, size := range []int{32, 4096, 8192, 12000, 65000} {
++		payload := bytes.Repeat([]byte{0x71}, size)
++		var wire bytes.Buffer
++		writer := NewMultiLengthPacketWriter(buf.NewWriter(&wire))
++		if err := writer.WriteMultiBuffer(buf.MultiBuffer{buf.FromBytes(payload)}); err != nil {
++			t.Fatal(err)
++		}
++		packets, err := NewLengthPacketReader(&wire).ReadMultiBuffer()
++		if err != nil || len(packets) != 1 || !bytes.Equal(packets[0].Bytes(), payload) {
++			t.Fatalf("size %d: VLESS datagram boundary/integrity lost: %v", size, err)
++		}
++		buf.ReleaseMulti(packets)
++		request := &protocol.RequestHeader{Address: net.LocalHostIP, Port: 23002}
++		encoded, err := socks.EncodeUDPPacket(request, payload)
++		if err != nil {
++			t.Fatal(err)
++		}
++		received, err := buf.NewPacketReader(bytes.NewReader(encoded.Bytes())).ReadMultiBuffer()
++		encoded.Release()
++		if err != nil || len(received) != 1 {
++			t.Fatalf("size %d: SOCKS packet read failed: %v", size, err)
++		}
++		_, err = socks.DecodeUDPPacket(received[0])
++		if err != nil || !bytes.Equal(received[0].Bytes(), payload) {
++			t.Fatalf("size %d: SOCKS datagram truncated: %v", size, err)
++		}
++		buf.ReleaseMulti(received)
++		wire.Reset()
++		dest := net.TCPDestination(net.LocalHostIP, 23002)
++		// Keep-frame round trip uses the same XUDP codecs as Vision UDP.
++		packet := buf.FromBytes(payload)
++		packet.UDP = &dest
++		if err := xudp.NewPacketWriter(buf.NewWriter(&wire), dest, [8]byte{}).
++			WriteMultiBuffer(buf.MultiBuffer{packet}); err != nil {
++			t.Fatal(err)
++		}
++		received, err = xudp.NewPacketReader(&wire).ReadMultiBuffer()
++		if err != nil || len(received) != 1 || !bytes.Equal(received[0].Bytes(), payload) {
++			t.Fatalf("size %d: XUDP datagram truncated: %v", size, err)
++		}
++		buf.ReleaseMulti(received)
++		wire.Reset()
++		binary.Write(&wire, binary.BigEndian, uint16(size))
++		wire.Write(payload)
++		udpDest := net.UDPDestination(net.LocalHostIP, 23002)
++		received, err = mux.NewPacketReader(&wire, &udpDest).ReadMultiBuffer()
++		if err != nil || len(received) != 1 || !bytes.Equal(received[0].Bytes(), payload) {
++			t.Fatalf("size %d: Mux UDP datagram truncated: %v", size, err)
++		}
++		buf.ReleaseMulti(received)
++	}
++}

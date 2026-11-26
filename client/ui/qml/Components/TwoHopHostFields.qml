@@ -7,7 +7,10 @@ ColumnLayout {
     id: root
     property string title
     property bool locked: false
-    property string protocol: ["amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn", "amnezia-ssxray"][protocolBox.currentIndex]
+    property bool protocolLocked: false
+    property string protocol: ["amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn", "amnezia-openvpn", "amnezia-ssxray", "amnezia-xray"][protocolBox.currentIndex]
+    readonly property string openVpnTransport: protocolBox.currentIndex === 3 ? "tcp" : "udp"
+    readonly property bool headerProtection: root.protocol === "amnezia-awg2" && headerProtectionBox.checked
     property int vpnPort: Number(vpnPortField.textField.text)
 
     function credentials() {
@@ -15,6 +18,18 @@ ColumnLayout {
                 port: Number(sshPort.textField.text), secretData: secret.textField.text}
     }
     function clearSecret() { secret.textField.text = "" }
+    function restorePublic(review, spec) {
+        if (!review || !spec) return
+        host.textField.text = review.hostName || ""
+        user.textField.text = review.userName || ""
+        sshPort.textField.text = String(review.port || 22)
+        vpnPortField.textField.text = String(spec.port || 51820)
+        protocolBox.currentIndex = spec.protocol === "amnezia-awg2" ? 1
+                                  : spec.protocol === "amnezia-openvpn" ? (spec.transport === "tcp" ? 3 : 2)
+                                  : spec.protocol === "amnezia-ssxray" ? 4
+                                  : spec.protocol === "amnezia-xray" ? 5 : 0
+        headerProtectionBox.checked = spec.headerProtection === true
+    }
 
     spacing: 12
     Label { text: root.title; font.bold: true }
@@ -50,14 +65,23 @@ ColumnLayout {
     Label { text: qsTr("VPN protocol") }
     ComboBox {
         id: protocolBox
+        objectName: "twoHopProtocolSelector"
         Layout.fillWidth: true
-        enabled: !root.locked
-        model: ["WireGuard", "AmneziaWG 2", "OpenVPN (UDP)", "Shadowsocks (Xray, TCP/UDP)"]
+        enabled: !root.locked && !root.protocolLocked
+        model: ["WireGuard", "AmneziaWG 2", "OpenVPN (UDP)", "OpenVPN (TCP)", "Shadowsocks (Xray, TCP/UDP)", "VLESS (Reality, TCP)"]
+    }
+    CheckBox {
+        id: headerProtectionBox
+        objectName: "twoHopHeaderProtection"
+        Layout.fillWidth: true
+        visible: root.protocol === "amnezia-awg2"
+        enabled: !root.locked && !root.protocolLocked
+        text: qsTr("Generate AWG 3 header protection key (compatible clients required)")
     }
     TextFieldType {
         id: vpnPortField
         Layout.fillWidth: true
-        enabled: !root.locked
+        enabled: !root.locked && !root.protocolLocked
         headerText: qsTr("VPN port")
         textField.text: "51820"
         textField.validator: IntValidator { bottom: 1; top: 65535 }

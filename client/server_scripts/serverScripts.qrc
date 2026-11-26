@@ -11,6 +11,9 @@
         <file>two_hop/exit_material_job.py</file>
         <file>two_hop/exit_protocol_data.py</file>
         <file>two_hop/openvpn_material.py</file>
+        <file>two_hop/xray_material.py</file>
+        <file>two_hop/entry_users.py</file>
+        <file>two_hop/entry_user_material.py</file>
         <file>two_hop/exit_runtime.py</file>
         <file>two_hop/host_service.py</file>
         <file>two_hop/entry_material_job.py</file>

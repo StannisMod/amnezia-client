@@ -5,7 +5,9 @@
 #include <QTemporaryDir>
 #include <QFile>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
+#include <QUuid>
 #include <functional>
 #include "secureQSettings.h"
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
@@ -14,7 +16,16 @@
 #include "core/controllers/selfhosted/twoHopPrerequisites.h"
 #include <QElapsedTimer>
 #include "core/controllers/selfhosted/importController.h"
+#include "core/controllers/selfhosted/exportController.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
+#ifdef AMNEZIA_PENDING_INSTALLED_UI
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QScopedPointer>
+#include "amneziaApplication.h"
+#include "utils/testCoreController.h"
+#include "ui/utils/pageEnum.h"
+#endif
 
 using namespace amnezia;
 
@@ -22,6 +33,30 @@ namespace {
 QString digest(const QByteArray &bytes)
 {
     return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+
+QString publicCommandSource(const QString &command)
+{
+    const auto start = command.indexOf("base64.b64decode(");
+    if (start < 0) return command;
+    const auto match = QRegularExpression("[A-Za-z0-9+/]{16,}={0,2}").match(command, start + 17);
+    return match.hasMatch() ? QString::fromUtf8(QByteArray::fromBase64(match.captured().toLatin1())) : QString();
+}
+
+QString removedPairProof(const QString &pair)
+{
+    const QString code = "import os,pathlib,subprocess; p=pathlib.Path('/opt/amnezia/two-hop/" + pair
+        + "/state'); leaves=['entry-material/material.json','exit-material/material.json',"
+          "'exit-identity/identity.json','exit-identity/identity.pending','gateway.json','request.json']; "
+          "assert not any(os.path.lexists(p/x) for x in leaves); "
+          "units=pathlib.Path('/etc/systemd/system'); "
+          "names=['amnezia-two-hop-" + pair + "-'+r+'.service' for r in ('entry','exit')]; "
+          "assert not any(os.path.lexists(units/n) or os.path.lexists(units/'multi-user.target.wants'/n) for n in names); "
+          "r=subprocess.run(['docker','container','ls','-aq','--filter',"
+          "'label=org.amnezia.two-hop.pair=" + pair
+        + "'],capture_output=True,check=True,timeout=5); assert not r.stdout.strip()";
+    return "sudo -n python3 -I -c 'import base64;exec(base64.b64decode(\""
+        + QString::fromLatin1(code.toUtf8().toBase64()) + "\"))'";
 }
 
 TwoHopOperation operation()
@@ -65,6 +100,7 @@ public:
     bool complete = false;
     bool buildFailed = false;
     std::function<void()> onCommand;
+    std::function<void(const QString &)> onUpload;
     ErrorCode uploadError = ErrorCode::NoError;
     QString directory() const { return "/tmp/amnezia-two-hop-1000-" + plan.requestDigest(); }
     QJsonArray existing;
@@ -81,6 +117,7 @@ public:
 
     ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) override
     {
+        if (onUpload) onUpload(path);
         if (uploadError != ErrorCode::NoError)
             return uploadError;
         uploads.insert(path, payload);
@@ -211,6 +248,89 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void sharedRotationBusyMembershipRemainsPendingWithoutExportAuthority()
+    {
+        ErrorCode error = ErrorCode::SshInternalError;
+        QVERIFY(!TwoHopInstallUiController::sharedRotationMembershipReady(
+            {ErrorCode::NoError, false, {}}, error));
+        QCOMPARE(error, ErrorCode::NoError);
+        QVERIFY(!TwoHopInstallUiController::sharedRotationMembershipReady(
+            {ErrorCode::SshInternalError, false, {}}, error));
+        QCOMPARE(error, ErrorCode::SshInternalError);
+        QVERIFY(!TwoHopInstallUiController::sharedRotationMembershipReady(
+            {ErrorCode::SshRequestDeniedError, true, {}}, error));
+        QCOMPARE(error, ErrorCode::SshRequestDeniedError);
+        QVERIFY(TwoHopInstallUiController::sharedRotationMembershipReady(
+            {ErrorCode::NoError, true, {}}, error));
+        QCOMPARE(error, ErrorCode::NoError);
+    }
+    void xrayRealityPublicSpecAndRuntimeAreExact()
+    {
+        QJsonObject spec {{"protocol", "amnezia-xray"}, {"endpoint", "192.0.2.2"},
+            {"network", "10.201.0.0/24"}, {"port", 443}, {"mtu", 1280}, {"transport", "tcp"},
+            {"serverName", "www.googletagmanager.com"}, {"realityTarget", "www.googletagmanager.com"}};
+        QVERIFY(TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-xray"));
+        for (const auto &name : {"https://example.com", "*.example.com", "127.0.0.1", "UPPER.example", "example.com:443"}) {
+            auto changed = spec;
+            changed.insert("realityTarget", name);
+            QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(changed, "amnezia-xray"));
+        }
+        spec.insert("privateKey", "not-public");
+        QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-xray"));
+        auto op = operation();
+        op.topology.entryProtocol = DockerContainer::Xray;
+        auto config = gateway();
+        config.insert("entryProtocol", "amnezia-xray");
+        auto owner = runtime();
+        owner.insert("entryProtocol", "amnezia-xray");
+        owner.insert("entryTransport", "tcp");
+        QVERIFY(TwoHopEntryPlan::create(op, config, owner));
+        for (const auto &transport : {"udp", "tcp+udp"}) {
+            owner.insert("entryTransport", transport);
+            QVERIFY(!TwoHopEntryPlan::create(op, config, owner));
+        }
+    }
+
+    void xrayPrivateDeviceCompositionRejectsSocketAndListenerOverrides()
+    {
+        SecureQSettings settings("TwoHopWorkerTest", "xray-device-compose", nullptr, false);
+        SecureServersRepository servers(&settings);
+        SecureAppSettingsRepository app(&settings);
+        ImportController importer(&servers, &app);
+        auto topology = operation().topology;
+        topology.entryProtocol = DockerContainer::Xray;
+        TwoHopHealthEndpoint health {topology.id, "10.202.0.1", 18081, QByteArray(32, 'k')};
+        const QJsonObject user {{"id", "a1223344-5566-4788-9900-aabbccddeeff"},
+            {"encryption", "none"}, {"flow", "xtls-rprx-vision"}};
+        const QJsonObject server {{"address", "192.0.2.2"}, {"port", 443}, {"users", QJsonArray{user}}};
+        const QJsonObject reality {{"serverName", "www.googletagmanager.com"}, {"fingerprint", "chrome"},
+            {"publicKey", QString::fromLatin1(QByteArray(32, 'k').toBase64(
+                QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals))}, {"shortId", "0123456789abcdef"}};
+        QJsonObject stream {{"network", "tcp"}, {"security", "reality"}, {"realitySettings", reality}};
+        QJsonObject outbound {{"protocol", "vless"}, {"settings", QJsonObject{{"vnext", QJsonArray{server}}}},
+            {"streamSettings", stream}};
+        const QJsonObject native {{"outbounds", QJsonArray{outbound}}};
+        const auto compose = [&](const QJsonObject &profile) {
+            const QJsonObject snapshot {{"version", 1}, {"pairId", topology.id}, {"protocol", "amnezia-xray"},
+                {"materialDigest", QString(64, 'a')}, {"planDigest", QString(64, 'b')},
+                {"requestDigest", QString(64, 'c')},
+                {"nativeProfile", QString::fromUtf8(QJsonDocument(profile).toJson())}};
+            return importer.composeTwoHopDevice(QJsonDocument(snapshot).toJson(), topology, health);
+        };
+        const auto config = compose(native);
+        QVERIFY(!config.isEmpty());
+        QCOMPARE(config.value("defaultContainer").toString(), QString("amnezia-xray"));
+        for (const auto &field : {"routing", "inbounds", "dns"}) {
+            auto changed = native;
+            changed.insert(field, QJsonObject{});
+            QVERIFY(compose(changed).isEmpty());
+        }
+        stream.insert("sockopt", QJsonObject{{"mark", 123}});
+        outbound.insert("streamSettings", stream);
+        QVERIFY(compose(QJsonObject{{"outbounds", QJsonArray{outbound}}}).isEmpty());
+        QCOMPARE(servers.serversCount(), 0);
+    }
+
     void shadowsocksEntryRuntimeRequiresDualTransport()
     {
         auto op = operation();
@@ -255,6 +375,21 @@ private slots:
         QVERIFY(!config.isEmpty());
         QCOMPARE(config.value("defaultContainer").toString(), QString("amnezia-ssxray"));
         QCOMPARE(config.value("containers").toArray().first().toObject().value("twoHopHealth").toObject(), health.toJson());
+        ExportController exporter(&servers, &app);
+        const auto shared = exporter.generateIssuedTwoHopConfig(config);
+        QCOMPARE(shared.errorCode, ErrorCode::NoError);
+        QVERIFY(shared.config.startsWith("vpn://"));
+        const auto decoded = QJsonDocument::fromJson(qUncompress(QByteArray::fromBase64(
+            shared.config.mid(6).toLatin1(), QByteArray::Base64UrlEncoding))).object();
+        QCOMPARE(decoded, config);
+        QVERIFY(!shared.qrCodes.isEmpty());
+        auto unpinned = config;
+        auto unpinnedContainers = unpinned.value("containers").toArray();
+        auto unpinnedContainer = unpinnedContainers.first().toObject();
+        unpinnedContainer.remove("twoHopHealth");
+        unpinnedContainers.replace(0, unpinnedContainer);
+        unpinned.insert("containers", unpinnedContainers);
+        QVERIFY(exporter.generateIssuedTwoHopConfig(unpinned).errorCode != ErrorCode::NoError);
         for (const auto &field : {"routing", "inbounds", "dns"}) {
             auto changed = native;
             changed.insert(field, QJsonObject {});
@@ -263,6 +398,132 @@ private slots:
         outbound.insert("streamSettings", QJsonObject {{"sockopt", QJsonObject {{"mark", 123}}}});
         QVERIFY(compose(QJsonObject {{"outbounds", QJsonArray {outbound}}}).isEmpty());
         QCOMPARE(servers.serversCount(), 0);
+    }
+
+    void privateTransferIntentPrecedesUploadAndSurvivesInterruptedImport()
+    {
+        SecureQSettings settings("TwoHopWorkerTest", "private-transfer-intent", nullptr, false);
+        settings.clearSettings();
+        const auto op = operation();
+        const auto plan = TwoHopEntryPlan::create(op, gateway(), runtime());
+        QVERIFY(plan);
+        Transport<TwoHopEntryPlan> transport(*plan);
+        const auto key = "Conf/twoHopStagedTransfers/" + plan->pairId() + "/entry";
+        bool durableBeforePrivateUpload = false;
+        transport.onUpload = [&](const QString &path) {
+            if (!path.endsWith("/gateway.pending")) return;
+            const auto records = QJsonDocument::fromJson(settings.value(key).toByteArray()).object();
+            const auto record = records.value(plan->requestDigest()).toObject();
+            durableBeforePrivateUpload = record.value("uid").toString() == "1000"
+                && record.value("manifest").toObject().contains("gateway.pending") && settings.sync();
+            transport.uploadError = ErrorCode::SshInternalError;
+        };
+        const auto result = TwoHopSshWorker::prepareEntryPersisted(op, *plan, settings, transport);
+        QVERIFY(result.error != ErrorCode::NoError);
+        QVERIFY(durableBeforePrivateUpload);
+        QVERIFY(!settings.backupAppConfig().contains("twoHopStagedTransfers"));
+        const auto bundle = TwoHopWorkerBundle::packaged();
+        QVERIFY(bundle);
+        const auto before = transport.commands.size();
+        QCOMPARE(bundle->cleanRoleTransfers(plan->pairId(), "exit", settings, transport), ErrorCode::NoError);
+        QCOMPARE(transport.commands.size(), before);
+        QCOMPARE(bundle->cleanRoleTransfers(plan->pairId(), "entry", settings, transport), ErrorCode::NoError);
+        QVERIFY(transport.commands.last().contains("--clean-transfer"));
+        QVERIFY(QJsonDocument::fromJson(settings.value(key).toByteArray()).object().isEmpty());
+        settings.setValue(key, QByteArray("corrupt receipt"));
+        const auto after = transport.commands.size();
+        QVERIFY(bundle->cleanRoleTransfers(plan->pairId(), "entry", settings, transport) != ErrorCode::NoError);
+        QCOMPARE(transport.commands.size(), after);
+        // An upgrade may add public modules after this transfer was journaled.
+        // Retirement must use the old bound manifest, not require new modules.
+        settings.remove(key);
+        const auto oldRequest = plan->requestDigest();
+        QJsonObject oldManifest;
+        for (const auto &module : {"gateway_runtime.py", "host_runtime.py", "host_job.py", "import_staged.py"})
+            oldManifest.insert(module, QString(64, 'e'));
+        oldManifest.insert("gateway.pending", QString(64, 'f'));
+        oldManifest.insert("request.pending", QString(64, 'a'));
+        settings.setValue(key, QJsonDocument(QJsonObject {{oldRequest,
+            QJsonObject {{"uid", "1000"}, {"manifest", oldManifest}}}}).toJson());
+        QVERIFY(settings.sync());
+        QCOMPARE(bundle->cleanRoleTransfers(plan->pairId(), "entry", settings, transport), ErrorCode::NoError);
+        QVERIFY(QJsonDocument::fromJson(settings.value(key).toByteArray()).object().isEmpty());
+        // Cancellation can bootstrap public workers before a role has any
+        // private/runtime payload. Retained staging must also clean on replay.
+        oldManifest.remove("gateway.pending");
+        oldManifest.remove("request.pending");
+        const auto savePublic = [&] {
+            settings.setValue(key, QJsonDocument(QJsonObject {{oldRequest,
+                QJsonObject {{"uid", "1000"}, {"manifest", oldManifest}}}}).toJson());
+            return settings.sync();
+        };
+        QVERIFY(savePublic());
+        QCOMPARE(bundle->cleanRoleTransfers(plan->pairId(), "entry", settings, transport), ErrorCode::NoError);
+        QVERIFY(QJsonDocument::fromJson(settings.value(key).toByteArray()).object().isEmpty());
+        oldManifest.insert("foreign.pending", QString(64, 'e'));
+        QVERIFY(savePublic());
+        const auto commandsBeforeForeign = transport.commands.size();
+        QVERIFY(bundle->cleanRoleTransfers(plan->pairId(), "entry", settings, transport) != ErrorCode::NoError);
+        QCOMPARE(transport.commands.size(), commandsBeforeForeign);
+        settings.clearSettings();
+    }
+
+    void sharedCredentialReplacementIsDurablePinnedAndCompareBeforeWrite()
+    {
+        SecureQSettings settings("TwoHopWorkerTest", "shared-device-replace", nullptr, false);
+        settings.clearSettings();
+        SecureServersRepository servers(&settings);
+        SecureAppSettingsRepository app(&settings);
+        ImportController importer(&servers, &app);
+        auto topology = operation().topology;
+        topology.entryProtocol = DockerContainer::SSXray;
+        TwoHopHealthEndpoint health {topology.id, "10.202.0.1", 18081, QByteArray(32, 'k')};
+        const auto snapshot = [&](char value, int port = 443) {
+            const QJsonObject server {{"address", "192.0.2.2"}, {"port", port}, {"method", "aes-256-gcm"},
+                {"password", QString::fromLatin1(QByteArray(32, value).toBase64())}};
+            const QJsonObject outbound {{"protocol", "shadowsocks"},
+                {"settings", QJsonObject {{"servers", QJsonArray {server}}}}};
+            const QJsonObject native {{"outbounds", QJsonArray {outbound}}};
+            return QJsonDocument(QJsonObject {{"version", 1}, {"pairId", topology.id}, {"protocol", "amnezia-ssxray"},
+                {"materialDigest", QString(64, 'a')}, {"planDigest", QString(64, 'b')},
+                {"requestDigest", QString(64, 'c')},
+                {"nativeProfile", QString::fromUtf8(QJsonDocument(native).toJson())}}).toJson();
+        };
+        QCOMPARE(importer.saveTwoHopDevice(snapshot('s'), topology, health), ErrorCode::NoError);
+        const auto original = importer.twoHopDeviceSnapshot(topology.id);
+        QVERIFY(!original.isEmpty());
+        QCOMPARE(importer.replaceTwoHopSharedDevice(snapshot('t'), topology, health, original), ErrorCode::NoError);
+        const auto updated = importer.twoHopDeviceSnapshot(topology.id);
+        QVERIFY(updated != original);
+        QCOMPARE(updated.value("description"), original.value("description"));
+        SecureServersRepository reopened(&settings);
+        QCOMPARE(*reopened.serverJsonById(topology.id), updated);
+        QCOMPARE(importer.replaceTwoHopSharedDevice(snapshot('t'), topology, health, original), ErrorCode::NoError);
+        QVERIFY(importer.replaceTwoHopSharedDevice(snapshot('u', 8443), topology, health, updated) != ErrorCode::NoError);
+        QVERIFY(importer.replaceTwoHopSharedDevice(snapshot('u'), topology, health, original) != ErrorCode::NoError);
+        auto wrongHealth = health;
+        wrongHealth.publicKey = QByteArray(32, 'x');
+        QVERIFY(importer.replaceTwoHopSharedDevice(snapshot('u'), topology, wrongHealth, updated) != ErrorCode::NoError);
+        QCOMPARE(importer.twoHopDeviceSnapshot(topology.id), updated);
+        QVERIFY(!ImportController::canRebaseTwoHopLocalSettings(updated, updated));
+        auto edited = updated;
+        edited.insert(configKey::description, "Edited local name");
+        edited.insert(configKey::dns1, "9.9.9.9");
+        QVERIFY(ImportController::canRebaseTwoHopLocalSettings(updated, edited));
+        for (const auto &key : {"hostName", "defaultContainer", "containers"}) {
+            auto foreign = edited;
+            foreign.insert(key, "changed identity");
+            QVERIFY(!ImportController::canRebaseTwoHopLocalSettings(updated, foreign));
+        }
+        QVERIFY(!ImportController::canRebaseTwoHopLocalSettings({}, edited));
+        servers.editServer(topology.id, edited, serverConfigUtils::Native);
+        QVERIFY(importer.replaceTwoHopSharedDevice(snapshot('u'), topology, health, updated) != ErrorCode::NoError);
+        QCOMPARE(importer.twoHopDeviceSnapshot(topology.id), edited);
+        QCOMPARE(importer.replaceTwoHopSharedDevice(snapshot('u'), topology, health, edited), ErrorCode::NoError);
+        const auto rebased = importer.twoHopDeviceSnapshot(topology.id);
+        QCOMPARE(rebased.value(configKey::description), edited.value(configKey::description));
+        QCOMPARE(rebased.value(configKey::dns1), edited.value(configKey::dns1));
+        settings.clearSettings();
     }
 
     void shadowsocksPublicSpecRequiresExactDualTransport()
@@ -280,6 +541,321 @@ private slots:
         QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-ssxray"));
     }
 
+    void userActionsAreDurableBeforeSshAndPrivateDuringTransfer()
+    {
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        SecureQSettings settings("TwoHopWorkerTest", "user-actions-private", nullptr, false);
+        settings.clearSettings();
+        const QJsonObject action {{"version", 1}, {"pairId", plan->pairId()},
+            {"planDigest", plan->requestDigest()}, {"operationId", "b1223344-5566-4788-9900-aabbccddeeff"},
+            {"userId", "c1223344-5566-4788-9900-aabbccddeeff"}, {"action", "issue"},
+            {"expectedRevision", "0"}, {"name", QString::fromUtf8("Закрытая метка пользователя")}};
+        const auto bytes = QJsonDocument(action).toJson(QJsonDocument::Compact);
+        const auto key = "Conf/twoHopUserActions/" + plan->pairId() + "/"
+            + action.value("operationId").toString();
+        class UserTransport : public TwoHopSshTransport {
+        public:
+            SecureQSettings *settings;
+            QString key;
+            QJsonObject action;
+            QByteArray payload;
+            QStringList commands;
+            bool durable = true, applied = false, corrupt = false;
+            int uploads = 0;
+            ErrorCode uploadPrivate(const QString &, const QByteArray &value) override
+            {
+                const auto transfers = QJsonDocument::fromJson(settings->value(
+                    "Conf/twoHopStagedUserActions/" + action.value("pairId").toString()).toByteArray()).object();
+                durable &= transfers.contains(digest(value) + "-1000") && settings->sync();
+                payload = value;
+                ++uploads;
+                return ErrorCode::NoError;
+            }
+            ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
+            {
+                if (command.contains('\n') || command.contains('\r')) return ErrorCode::SshInternalError;
+                commands.append(command);
+                durable &= settings->value(key + "/request").toByteArray()
+                    == QJsonDocument(action).toJson(QJsonDocument::Compact);
+                if (command == "id -u") output = "1000\n";
+                else if (command.contains("--manage-user")) {
+                    const QJsonObject committed {{"version", 1}, {"baseDigest", QString(64, 'a')},
+                        {"requestDigest", QString(64, 'b')}, {"revision", "1"},
+                        {"operationId", action.value("operationId")}, {"userId", action.value("userId")},
+                        {"action", "issue"}};
+                    output = QJsonDocument(QJsonObject {{"version", 1}, {"pairId", action.value("pairId")},
+                        {"planDigest", action.value("planDigest")}, {"committed", true}, {"applied", applied},
+                        {"currentRevision", "1"}, {"receipt", committed},
+                        {"actionDigest", corrupt ? QString(64, '0') : digest(payload)}}).toJson();
+                } else if (publicCommandSource(command).contains("p.unlink();d.rmdir()")) {
+                    output = "cleaned\n";
+                    payload.clear();
+                } else output = payload.isEmpty() ? "empty\n" : "present\n";
+                return ErrorCode::NoError;
+            }
+        } transport;
+        transport.settings = &settings;
+        transport.key = key;
+        transport.action = action;
+        auto result = TwoHopSshWorker::manageEntryUserPersisted(*plan, action, settings, transport);
+        QCOMPARE(result.error, ErrorCode::NoError);
+        QVERIFY(!result.complete); // Committed is not yet a fresh applied observation.
+        QVERIFY(transport.durable);
+        QCOMPARE(transport.uploads, 1);
+        QVERIFY(settings.value(key + "/receipt").isValid());
+        QVERIFY(transport.payload.isEmpty());
+        transport.applied = true;
+        result = TwoHopSshWorker::manageEntryUserPersisted(*plan, action, settings, transport);
+        QCOMPARE(result.error, ErrorCode::NoError);
+        QVERIFY(result.complete);
+        for (const auto &command : transport.commands)
+            QVERIFY(!command.contains(action.value("name").toString()));
+        auto changed = action;
+        changed.insert("name", "different replay");
+        const auto count = transport.commands.size();
+        QVERIFY(TwoHopSshWorker::manageEntryUserPersisted(*plan, changed, settings, transport).error != ErrorCode::NoError);
+        QCOMPARE(transport.commands.size(), count);
+        transport.corrupt = true;
+        QVERIFY(TwoHopSshWorker::manageEntryUserPersisted(*plan, action, settings, transport).error != ErrorCode::NoError);
+        QVERIFY(!transport.payload.isEmpty()); // Unknown reply retains private retry input.
+        QVERIFY(!settings.backupAppConfig().contains("twoHopUserActions"));
+        QVERIFY(!settings.backupAppConfig().contains("twoHopStagedUserActions"));
+        QCOMPARE(TwoHopSshWorker::cleanEntryUserTransfersPersisted(plan->pairId(), settings, transport),
+                 ErrorCode::NoError);
+        QVERIFY(transport.payload.isEmpty());
+        QVERIFY(QJsonDocument::fromJson(settings.value(
+            "Conf/twoHopStagedUserActions/" + plan->pairId()).toByteArray()).object().isEmpty());
+        settings.clearSettings();
+    }
+
+    void privateJournalGroupRemovalInvalidatesCachedChildrenOnlyWithinThatGroup()
+    {
+        SecureQSettings settings("TwoHopWorkerTest", "journal-group-cache", nullptr, false);
+        settings.clearSettings();
+        const auto key = QString("Conf/twoHopUserExportPending/pair");
+        settings.setValue(key, QByteArray("private fixture intent"));
+        settings.setValue(key + "/cancel", true);
+        settings.setValue(key + "-other/cancel", true);
+        QVERIFY(settings.value(key + "/cancel").toBool());
+        settings.remove(key);
+        QVERIFY(settings.sync());
+        QVERIFY(!settings.value(key).isValid());
+        QVERIFY(!settings.value(key + "/cancel").isValid());
+        QVERIFY(settings.value(key + "-other/cancel").toBool());
+        settings.clearSettings();
+    }
+
+    void privateJournalUsesExistingEnabledPlatformEncryption()
+    {
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+        QSKIP("Linux intentionally disables the existing QtKeychain settings encryption policy");
+#else
+        const auto name = "private-journal-encryption-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        SecureQSettings settings("TwoHopWorkerTest", name, nullptr, true);
+        const auto key = QString("Conf/twoHopUserProfiles/fixture/private");
+        const QByteArray privateBytes("SYNTHETIC-PRIVATE-PROFILE-ENCRYPTION-FIXTURE");
+        settings.setValue(key, privateBytes);
+        QVERIFY(settings.sync());
+        QCOMPARE(settings.value(key).toByteArray(), privateBytes);
+        QSettings raw("TwoHopWorkerTest", name);
+        const auto stored = raw.value(key).toByteArray();
+        QVERIFY(stored.startsWith("EncData"));
+        QVERIFY(!stored.contains(privateBytes));
+        SecureQSettings reopened("TwoHopWorkerTest", name, nullptr, true);
+        QCOMPARE(reopened.value(key).toByteArray(), privateBytes);
+        QVERIFY(!settings.backupAppConfig().contains("twoHopUserProfiles"));
+        settings.clearSettings();
+#endif
+    }
+
+    void userExportRequiresFinalMatchingMembershipNotRevokedOrBusyState()
+    {
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        const auto id = QString("c1223344-5566-4788-9900-aabbccddeeff");
+        const QJsonObject action {{"version", 1}, {"pairId", plan->pairId()}, {"planDigest", plan->requestDigest()},
+            {"userId", id}, {"usersRevision", "1"}, {"usersConfigDigest", QString(64, 'b')}};
+        const QJsonObject member {{"id", id}, {"name", "private fixture"}, {"revoked", false}};
+        QJsonObject users {{"version", 1}, {"pairId", plan->pairId()}, {"planDigest", plan->requestDigest()},
+            {"baseDigest", QString(64, 'a')}, {"revision", "1"}, {"usersConfigDigest", QString(64, 'b')},
+            {"users", QJsonArray {member}}};
+        QVERIFY(TwoHopSshWorker::entryUserExportMatchesCurrentState(*plan, action, users));
+        for (const auto &field : {"revision", "usersConfigDigest", "planDigest"}) {
+            auto changed = users;
+            changed.insert(field, "changed");
+            QVERIFY(!TwoHopSshWorker::entryUserExportMatchesCurrentState(*plan, action, changed));
+        }
+        users.insert("users", QJsonArray {QJsonObject {{"id", id}, {"name", "private fixture"}, {"revoked", true}}});
+        QVERIFY(!TwoHopSshWorker::entryUserExportMatchesCurrentState(*plan, action, users));
+        users.insert("users", QJsonArray {member, member});
+        QVERIFY(!TwoHopSshWorker::entryUserExportMatchesCurrentState(*plan, action, users));
+        users.insert("users", QJsonArray {});
+        QVERIFY(!TwoHopSshWorker::entryUserExportMatchesCurrentState(*plan, action, users));
+        QVERIFY(!TwoHopSshWorker::entryUserExportMatchesCurrentState(*plan, action,
+            QJsonObject {{"version", 1}, {"pairId", plan->pairId()},
+                         {"planDigest", plan->requestDigest()}, {"busy", true}}));
+    }
+
+    void userProfileTransferPersistsBeforeCleanupAndRejectsCorruption()
+    {
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        SecureQSettings settings("TwoHopWorkerTest", "user-profile-private", nullptr, false);
+        settings.clearSettings();
+        const QJsonObject action {{"version", 1}, {"pairId", plan->pairId()},
+            {"planDigest", plan->requestDigest()}, {"userId", "c1223344-5566-4788-9900-aabbccddeeff"},
+            {"usersRevision", "1"}, {"usersConfigDigest", QString(64, 'b')}};
+        const auto actionBytes = QJsonDocument(action).toJson(QJsonDocument::Compact);
+        const auto requestDigest = digest(actionBytes);
+        const auto material = QString(64, 'a');
+        const auto key = "Conf/twoHopUserProfiles/" + plan->pairId() + "/" + requestDigest;
+        const auto snapshot = QJsonDocument(QJsonObject {{"version", 1}, {"pairId", plan->pairId()},
+            {"requestDigest", requestDigest}, {"planDigest", plan->requestDigest()}, {"materialDigest", material},
+            {"protocol", "amnezia-wireguard"}, {"nativeProfile", "private fixture profile"}})
+            .toJson(QJsonDocument::Compact);
+        class ProfileTransport : public TwoHopSshTransport {
+        public:
+            SecureQSettings *settings;
+            QString key, pair, requestDigest, material, path;
+            QByteArray snapshot, staged;
+            bool corrupt = false, cleanupFails = false, busy = false, discarding = false;
+            int cleanups = 0, downloads = 0, uid = 1000, inspections = 0;
+            bool missingSnapshot = false;
+            ErrorCode uploadPrivate(const QString &, const QByteArray &bytes) override
+            {
+                staged = bytes;
+                return ErrorCode::NoError;
+            }
+            ErrorCode downloadPrivate(const QString &remote, qint64 size, const QByteArray &sha,
+                                      QByteArray &bytes) override
+            {
+                ++downloads;
+                if (remote != path || size != snapshot.size() || sha != digest(snapshot).toLatin1())
+                    return ErrorCode::SshInternalError;
+                bytes = corrupt ? snapshot + "corrupt" : snapshot;
+                return ErrorCode::NoError;
+            }
+            ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
+            {
+                if (command.contains('\n') || command.contains('\r')) return ErrorCode::SshInternalError;
+                if (command == "id -u") output = QByteArray::number(uid) + "\n";
+                else if (command.contains("--clean-user-export")) {
+                    ++cleanups;
+                    const auto saved = QJsonDocument::fromJson(settings->value(key + "/export").toByteArray()).object();
+                    if ((!discarding && settings->value(key + "/private").toByteArray() != snapshot)
+                        || saved.value("sha256").toString() != digest(snapshot) || cleanupFails)
+                        return ErrorCode::SshInternalError;
+                    output = QJsonDocument(QJsonObject {{"version", 1}, {"pairId", pair},
+                        {"requestDigest", requestDigest}, {"uid", 1000}, {"cleaned", true}}).toJson();
+                } else if (command.contains("--export-user") || command.contains("--inspect-user-export")) {
+                    if (command.contains("--inspect-user-export")) ++inspections;
+                    if (command.contains("--inspect-user-export") && missingSnapshot) {
+                        output = QJsonDocument(QJsonObject {{"version", 1}, {"pairId", pair},
+                            {"requestDigest", requestDigest}, {"uid", uid}, {"missing", true}}).toJson();
+                    } else if (busy) {
+                        const auto request = QJsonDocument::fromJson(
+                            settings->value(key + "/request").toByteArray()).object();
+                        output = QJsonDocument(QJsonObject {{"version", 1}, {"pairId", pair},
+                            {"planDigest", request.value("action").toObject().value("planDigest")},
+                            {"busy", true}}).toJson();
+                    } else output = QJsonDocument(QJsonObject {{"version", 1}, {"pairId", pair},
+                        {"requestDigest", requestDigest}, {"materialDigest", material}, {"uid", 1000},
+                        {"path", path}, {"bytes", snapshot.size()}, {"sha256", digest(snapshot)}}).toJson();
+                } else if (publicCommandSource(command).contains("p.unlink();d.rmdir()")) {
+                    staged.clear();
+                    output = "cleaned\n";
+                } else output = staged.isEmpty() ? "empty\n" : "present\n";
+                return ErrorCode::NoError;
+            }
+        } transport;
+        transport.settings = &settings;
+        transport.key = key;
+        transport.pair = plan->pairId();
+        transport.requestDigest = requestDigest;
+        transport.material = material;
+        transport.snapshot = snapshot;
+        transport.path = "/var/lib/amnezia-two-hop-user-exports/1000-" + requestDigest + "/device-profile.json";
+        QByteArray payload;
+        bool pending = false;
+        transport.busy = true;
+        QCOMPARE(TwoHopSshWorker::fetchEntryUserProfilePersisted(
+            *plan, action, material, settings, transport, payload, &pending), ErrorCode::NoError);
+        QVERIFY(pending);
+        QVERIFY(payload.isEmpty());
+        QCOMPARE(transport.downloads, 0);
+        transport.busy = false;
+        transport.corrupt = true;
+        QVERIFY(TwoHopSshWorker::fetchEntryUserProfilePersisted(
+            *plan, action, material, settings, transport, payload) != ErrorCode::NoError);
+        QVERIFY(payload.isEmpty());
+        QVERIFY(!settings.value(key + "/private").isValid());
+        QCOMPARE(transport.cleanups, 0);
+        transport.corrupt = false;
+        QCOMPARE(TwoHopSshWorker::fetchEntryUserProfilePersisted(
+            *plan, action, material, settings, transport, payload), ErrorCode::NoError);
+        QCOMPARE(payload, snapshot);
+        QCOMPARE(settings.value(key + "/private").toByteArray(), snapshot);
+        QCOMPARE(transport.cleanups, 0);
+        transport.cleanupFails = true;
+        QVERIFY(TwoHopSshWorker::cleanEntryUserProfilePersisted(
+            *plan, action, material, settings, transport) != ErrorCode::NoError);
+        QVERIFY(!settings.value(key + "/cleaned").toBool());
+        QCOMPARE(settings.value(key + "/private").toByteArray(), snapshot);
+        transport.cleanupFails = false;
+        QCOMPARE(TwoHopSshWorker::cleanEntryUserProfilePersisted(
+            *plan, action, material, settings, transport), ErrorCode::NoError);
+        QVERIFY(settings.value(key + "/cleaned").toBool());
+        QVERIFY(!settings.backupAppConfig().contains("twoHopUserProfiles"));
+        // Cancellation after a lost export reply recovers only the public
+        // receipt. No private profile download is required or allowed.
+        settings.remove(key + "/export");
+        settings.remove(key + "/private");
+        settings.setValue(key + "/converted", QByteArray("cached private fixture"));
+        QVERIFY(settings.sync());
+        const auto downloads = transport.downloads;
+        transport.discarding = true;
+        QCOMPARE(TwoHopSshWorker::discardEntryUserProfilePersisted(
+            *plan, action, material, settings, transport), ErrorCode::NoError);
+        QCOMPARE(transport.downloads, downloads);
+        QVERIFY(!settings.value(key + "/private").isValid());
+        QVERIFY(!settings.value(key + "/converted").isValid());
+        settings.setValue(key + "/converted", QByteArray("must survive changed UID"));
+        QVERIFY(settings.sync());
+        const auto inspections = transport.inspections;
+        transport.uid = 1001;
+        transport.missingSnapshot = true;
+        QVERIFY(TwoHopSshWorker::discardEntryUserProfilePersisted(
+            *plan, action, material, settings, transport) != ErrorCode::NoError);
+        QCOMPARE(transport.inspections, inspections);
+        QCOMPARE(settings.value(key + "/converted").toByteArray(), QByteArray("must survive changed UID"));
+        transport.uid = 1000;
+        QCOMPARE(TwoHopSshWorker::discardEntryUserProfilePersisted(
+            *plan, action, material, settings, transport), ErrorCode::NoError);
+        QVERIFY(!settings.value(key + "/converted").isValid());
+        settings.clearSettings();
+    }
+
+    void generatedAwgProtectionPolicyNeverAcceptsAPublicSecret()
+    {
+        QJsonObject spec {{"protocol", "amnezia-awg2"}, {"endpoint", "192.0.2.100"},
+            {"port", 51820}, {"network", "10.200.0.0/24"}, {"mtu", 1280},
+            {"awg", QJsonObject {}}, {"headerProtection", true}};
+        QVERIFY(TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-awg2"));
+        spec.insert("headerProtection", false);
+        QVERIFY(TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-awg2"));
+        for (const auto &invalid : {QJsonValue(1), QJsonValue("true"), QJsonValue(QJsonValue::Null)}) {
+            spec.insert("headerProtection", invalid);
+            QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-awg2"));
+        }
+        spec.insert("headerProtection", true);
+        spec.insert("awg", QJsonObject {{"HeaderProtectionKey", "must-not-enter-public-argv"}});
+        QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-awg2"));
+        spec.insert("awg", QJsonObject {});
+        spec.insert("protocol", "amnezia-wireguard");
+        QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-wireguard"));
+    }
+
     void validatesPublicOpenVpnExitSpecWithoutPrivateOptions()
     {
         QJsonObject spec {{"protocol", "amnezia-openvpn"}, {"endpoint", "192.0.2.100"},
@@ -293,6 +869,227 @@ private slots:
         QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-wireguard"));
         spec.insert("caPrivateKey", "SYNTHETIC-SECRET");
         QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-openvpn"));
+    }
+
+    void partialRollbackThroughReviewedSsh_data()
+    {
+        QTest::addColumn<QString>("boundary");
+        QTest::newRow("exit-image") << QStringLiteral("/image_job.py");
+        QTest::newRow("exit-identity") << QStringLiteral("/exit_identity_job.py");
+        QTest::newRow("exit-material") << QStringLiteral("/exit_material_job.py");
+        QTest::newRow("entry-material") << QStringLiteral("/entry_material_job.py");
+#ifdef AMNEZIA_PENDING_INSTALLED_UI
+        QTest::newRow("busy-pending-retry") << QStringLiteral("@busy-pending-retry");
+#endif
+    }
+
+    void partialRollbackThroughReviewedSsh()
+    {
+        const auto entryHost = qEnvironmentVariable("AMNEZIA_TWO_HOP_ROLLBACK_ENTRY");
+        const auto exitHost = qEnvironmentVariable("AMNEZIA_TWO_HOP_ROLLBACK_EXIT");
+        const auto password = qEnvironmentVariable("AMNEZIA_TWO_HOP_ROLLBACK_PASSWORD");
+        if (entryHost.isEmpty() || exitHost.isEmpty() || password.isEmpty())
+            QSKIP("Explicit disposable paired SSH rollback fixture required");
+        QFETCH(QString, boundary);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        SecureQSettings settings("TwoHopWorkerTest", "paired-ssh-" + QUuid::createUuid().toString(), nullptr, false);
+#ifdef AMNEZIA_PENDING_INSTALLED_UI
+        QVERIFY(amnApp->networkManager());
+        QVERIFY(QFile::exists("/opt/AmneziaVPN/bin/AmneziaVPN"));
+        QVERIFY(QFile::exists("/var/run/amneziavpn/daemon.socket"));
+        QQmlApplicationEngine engine;
+        engine.addImportPath("qrc:/ui/qml/Modules");
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        auto &servers = *core.m_serversRepository;
+        auto *controller = core.findChild<TwoHopInstallUiController *>();
+        QVERIFY(controller);
+        auto &wizard = *controller;
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        auto *stop = page->findChild<QObject *>("twoHopStopPairButton");
+        QVERIFY(stop);
+#else
+        SecureServersRepository servers(&settings);
+        SecureAppSettingsRepository app(&settings);
+        ImportController importer(&servers, &app);
+        TwoHopInstallUiController wizard(&settings, &importer);
+#endif
+        const auto credentials = [&](const QString &host) {
+            return QJsonObject {{"hostName", host}, {"port", 22}, {"userName", "root"}, {"secretData", password}};
+        };
+        wizard.discover(credentials(entryHost), credentials(exitHost));
+        QTRY_VERIFY_WITH_TIMEOUT(!wizard.busy(), 30000);
+        QVERIFY(wizard.error().isEmpty());
+        QVERIFY(wizard.approveNative("amnezia-wireguard", "amnezia-wireguard", 51820, 51820, "eth0"));
+        QElapsedTimer prerequisitesDeadline;
+        prerequisitesDeadline.start();
+        while (wizard.phase() == "preflight" && prerequisitesDeadline.elapsed() < 600000) {
+            wizard.advance();
+            QTRY_VERIFY_WITH_TIMEOUT(!wizard.busy(), 120000);
+            QVERIFY(wizard.error().isEmpty());
+            if (wizard.phase() == "preflight") QTest::qWait(250);
+        }
+        QCOMPARE(wizard.phase(), QStringLiteral("prepare-exit"));
+        auto journal = TwoHopDeploymentJournal::load(wizard.pairId(), settings);
+        QVERIFY(journal);
+        const auto inputs = TwoHopDeploymentCoordinator::loadInputs(*journal, settings);
+        QVERIFY(inputs);
+        const ServerCredentials entry {entryHost, "root", password, 22}, exit {exitHost, "root", password, 22};
+#ifdef AMNEZIA_PENDING_INSTALLED_UI
+        if (boundary == "@busy-pending-retry") {
+            // A recovered pending installation is retried by the real worker.
+            // Click synchronously while its UI owner is busy, not only after
+            // an RPC error returns. Either dispatch/cancel ordering must seal.
+            QVERIFY(journal->begin(settings));
+            const auto original = journal->operation();
+            wizard.advance();
+            QVERIFY(wizard.busy());
+            QVERIFY(stop->property("enabled").toBool());
+            QVERIFY(QMetaObject::invokeMethod(stop, "click"));
+            QTRY_COMPARE_WITH_TIMEOUT(wizard.phase(), QStringLiteral("removed"), 120000);
+            QVERIFY(wizard.error().isEmpty());
+            QCOMPARE(servers.serversCount(), 0);
+            const auto removed = TwoHopDeploymentJournal::load(original.topology.id, settings);
+            QVERIFY(removed && removed->interruptedOperation());
+            QCOMPARE(removed->interruptedOperation()->toJson(), original.toJson());
+            auto proof = TwoHopReviewedSessions::open(*removed, entry, exit);
+            QVERIFY(proof);
+            QByteArray output;
+            for (auto *transport : {&proof->entry(), &proof->exit()})
+                QCOMPARE(transport->runPublicCommand(removedPairProof(original.topology.id), output), ErrorCode::NoError);
+            qInfo("PASS: installed QML stop during busy pending retry preserves identity and cleans both reviewed hosts");
+            return;
+        }
+#endif
+        auto sessions = TwoHopReviewedSessions::open(*journal, entry, exit);
+        QVERIFY(sessions);
+        struct LoseReply final : TwoHopSshTransport {
+            TwoHopSshTransport &real;
+            QString boundary;
+            bool lost = false;
+            LoseReply(TwoHopSshTransport &real, const QString &boundary) : real(real), boundary(boundary) {}
+            ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
+            {
+                const auto result = real.runPublicCommand(command, output);
+                if (result == ErrorCode::NoError && !lost && command.contains(boundary)) {
+                    lost = true; // Real remote effect completed, only its reply is lost.
+                    output.clear();
+                    return ErrorCode::SshInternalError;
+                }
+                return result;
+            }
+            ErrorCode uploadPrivate(const QString &path, const QByteArray &bytes) override
+            { return real.uploadPrivate(path, bytes); }
+            ErrorCode downloadPrivate(const QString &path, qint64 uid, const QByteArray &sha, QByteArray &bytes) override
+            { return real.downloadPrivate(path, uid, sha, bytes); }
+        };
+        const bool entryBoundary = boundary.contains("entry_material");
+        const bool imageBoundary = boundary == "/image_job.py";
+        LoseReply interrupted(entryBoundary ? sessions->entry() : sessions->exit(), boundary);
+        QElapsedTimer deadline;
+        deadline.start();
+        while (!interrupted.lost && deadline.elapsed() < 600000) {
+            const auto result = journal->operation().step == TwoHopOperation::Step::PrepareExit
+                ? TwoHopDeploymentCoordinator::prepareExit(*journal, inputs->exitProtocolSpec, inputs->exitHealth,
+                    settings, entryBoundary ? static_cast<TwoHopSshTransport &>(sessions->exit()) : interrupted)
+                : TwoHopDeploymentCoordinator::prepareEntry(*journal, inputs->entryProtocolSpec, inputs->entryNetwork,
+                    inputs->entryRuntime, settings, interrupted, sessions->exit());
+            if (interrupted.lost) {
+                QVERIFY(result.error != ErrorCode::NoError);
+                break;
+            }
+            QCOMPARE(result.error, ErrorCode::NoError);
+            QVERIFY(journal->operation().step == TwoHopOperation::Step::PrepareExit
+                    || (entryBoundary && journal->operation().step == TwoHopOperation::Step::PrepareEntry));
+            QTest::qWait(250);
+        }
+        QVERIFY(interrupted.lost);
+        const auto original = journal->operation();
+        QVERIFY(original.pending);
+        const auto base = "/opt/amnezia/two-hop/" + original.topology.id + "/state/";
+        const auto leaf = imageBoundary ? "runtime-context.tar.gz" : entryBoundary ? "entry-material/material.json"
+            : boundary.contains("exit_material") ? "exit-material/material.json" : "exit-identity/identity.json";
+        QByteArray output;
+        QCOMPARE((entryBoundary ? sessions->entry() : sessions->exit()).runPublicCommand(
+            "sudo -n test -f " + base + leaf, output), ErrorCode::NoError);
+#ifdef AMNEZIA_PENDING_INSTALLED_UI
+        sessions.reset(); // The production QML handler now owns both sessions.
+        QVERIFY(stop->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(stop, "click"));
+        QTRY_COMPARE_WITH_TIMEOUT(wizard.phase(), QStringLiteral("removed"), 120000);
+        QVERIFY(wizard.error().isEmpty());
+#else
+        QVERIFY(wizard.requestRemoval());
+        journal = TwoHopDeploymentJournal::load(wizard.pairId(), settings);
+        QVERIFY(journal && journal->interruptedOperation());
+        QCOMPARE(journal->interruptedOperation()->toJson(), original.toJson());
+        LoseReply removalReply(sessions->entry(), " --rollback ");
+        const auto removedButLost = TwoHopDeploymentCoordinator::removeNext(
+            *journal, settings, removalReply, sessions->exit());
+        QVERIFY(removalReply.lost);
+        QVERIFY(removedButLost.error != ErrorCode::NoError);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::RemoveEntry);
+        QVERIFY(journal->operation().pending);
+        sessions.reset(); // At most the two reviewed authenticated sessions.
+        // Reopen from the durable journal, not from the previous in-memory step.
+        wizard.advance();
+        QTRY_VERIFY_WITH_TIMEOUT(!wizard.busy(), 120000);
+        QVERIFY(wizard.error().isEmpty());
+        QCOMPARE(wizard.phase(), QStringLiteral("remove-exit"));
+        QElapsedTimer rollbackDeadline;
+        rollbackDeadline.start();
+        while (wizard.phase() == "remove-exit" && rollbackDeadline.elapsed() < 120000) {
+            wizard.advance();
+            QTRY_VERIFY_WITH_TIMEOUT(!wizard.busy(), 120000);
+            QVERIFY(wizard.error().isEmpty());
+            if (wizard.phase() == "remove-exit") QTest::qWait(250);
+        }
+        QCOMPARE(wizard.phase(), QStringLiteral("removed"));
+#endif
+        QCOMPARE(servers.serversCount(), 0);
+        journal = TwoHopDeploymentJournal::load(original.topology.id, settings);
+        QVERIFY(journal && journal->interruptedOperation());
+        QCOMPARE(journal->interruptedOperation()->toJson(), original.toJson());
+        sessions = TwoHopReviewedSessions::open(*journal, entry, exit);
+        QVERIFY(sessions);
+        const auto workerBase = "/opt/amnezia/two-hop/" + original.topology.id + "/workers/";
+        if (imageBoundary) {
+            const auto plan = TwoHopSshWorker::pendingImage(original.topology.id, "exit", settings);
+            QVERIFY(plan);
+            QVERIFY(sessions->exit().runPublicCommand(
+                "sudo -n python3 -B -E -s " + workerBase + plan->bundleDigest()
+                + "/image_job.py --state-dir " + base + " --run", output) != ErrorCode::NoError);
+        } else {
+            QJsonObject oldRequest;
+            if (entryBoundary) {
+                const auto plan = TwoHopSshWorker::pendingEntryMaterial(original.topology.id, settings);
+                QVERIFY(plan);
+                oldRequest = plan->request();
+            } else if (boundary.contains("exit_material")) {
+                const auto plan = TwoHopSshWorker::pendingExitMaterial(original.topology.id, settings);
+                QVERIFY(plan);
+                oldRequest = plan->request();
+            } else {
+                const auto plan = TwoHopSshWorker::pendingExitIdentity(original.topology.id, settings);
+                QVERIFY(plan);
+                oldRequest = plan->request();
+            }
+            const auto replay = "sudo -n python3 -B -E -s " + workerBase
+                + oldRequest.value("workerBundle").toString() + boundary + " --state-dir " + base
+                + " --request-base64 " + QString::fromLatin1(
+                    QJsonDocument(oldRequest).toJson(QJsonDocument::Compact).toBase64());
+            QVERIFY((entryBoundary ? sessions->entry() : sessions->exit()).runPublicCommand(replay, output)
+                    != ErrorCode::NoError);
+        }
+        for (auto *transport : {&sessions->entry(), &sessions->exit()}) {
+            QCOMPARE(transport->runPublicCommand(removedPairProof(original.topology.id), output), ErrorCode::NoError);
+        }
+        qInfo("PASS: real reviewed SSH partial-role rollback, lost-effect/removal replies, UI retry and no imported profile");
     }
 
     void prerequisiteJobThroughReviewedSsh()
@@ -413,6 +1210,8 @@ private slots:
         SecureAppSettingsRepository app(&settings);
         ImportController importer(&servers, &app);
         TwoHopInstallUiController wizard(&settings, &importer);
+        QVERIFY(!wizard.sharedRotationLocalConflict());
+        QVERIFY(!wizard.retrySharedRotationWithCurrentSettings());
         QVERIFY(!wizard.approve({}, {}));
         QVERIFY(!wizard.recover("unknown", {}, {}));
         wizard.discover({}, {});
@@ -484,6 +1283,101 @@ private slots:
         QVERIFY(compose().isEmpty());
     }
 
+    void unpreparedRemovalRequiresDurableActualAbsenceAndRejectsCorruptParents()
+    {
+        SecureQSettings settings("TwoHopWorkerTest", "unprepared-removal", nullptr, false);
+        settings.clearSettings();
+        const ServerCredentials entry {"entry.test", "root", "SYNTHETIC-SSH-SECRET", 22};
+        const ServerCredentials exit {"exit.test", "root", "SYNTHETIC-SSH-SECRET", 22};
+        const SshIdentity entryPin {"192.0.2.2",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        const SshIdentity exitPin {"192.0.2.100",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'b').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        auto journal = TwoHopDeploymentJournal::create(operation().topology, entry, entryPin, exit, exitPin);
+        QVERIFY(journal);
+        QVERIFY(journal->persistInitial(settings));
+        QVERIFY(journal->requestRemoval(settings));
+        class AbsenceTransport : public TwoHopSshTransport {
+        public:
+            SecureQSettings *settings;
+            QString pair, role;
+            bool present = true, durable = false;
+            int calls = 0;
+            ErrorCode uploadPrivate(const QString &, const QByteArray &) override
+            {
+                return ErrorCode::SshInternalError; // Absence proof must never upload.
+            }
+            ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
+            {
+                ++calls;
+                if (command.contains('\n') || command.contains('\r')
+                    || !publicCommandSource(command).contains("two_hop_unprepared_role_absence_v1"))
+                    return ErrorCode::SshInternalError;
+                const auto saved = QJsonDocument::fromJson(settings->value(
+                    "Conf/twoHopPendingRemoval/" + pair + "/" + role + "-absence").toByteArray()).object();
+                const auto request = saved.value("request").toObject();
+                durable = !request.isEmpty() && settings->sync();
+                if (present) return ErrorCode::SshInternalError;
+                QJsonObject receipt;
+                for (const auto &key : {"version", "pairId", "operationId", "revision", "step"})
+                    receipt.insert(key, request.value(key));
+                receipt.insert("requestDigest", digest(QJsonDocument(request).toJson(QJsonDocument::Compact)));
+                receipt.insert("complete", true);
+                receipt.insert("absent", true);
+                output = QJsonDocument(receipt).toJson();
+                return ErrorCode::NoError;
+            }
+        } first, second;
+        first.settings = second.settings = &settings;
+        first.pair = second.pair = journal->operation().topology.id;
+        first.role = "entry";
+        second.role = "exit";
+        const auto privateKey = "Conf/twoHopUserProfiles/" + first.pair + "/fixture/private";
+        const auto otherKey = "Conf/twoHopUserProfiles/" + first.pair + "-other/fixture/private";
+        settings.setValue(privateKey, QByteArray("private fixture cache"));
+        settings.setValue(otherKey, QByteArray("preserve unrelated pair"));
+        QVERIFY(settings.sync());
+        auto result = TwoHopDeploymentCoordinator::removeNext(*journal, settings, first, second);
+        QVERIFY(result.error != ErrorCode::NoError);
+        QVERIFY(first.durable);
+        QVERIFY(journal->operation().pending);
+        const auto interrupted = TwoHopDeploymentJournal::load(first.pair, settings);
+        QVERIFY(interrupted);
+        QCOMPARE(interrupted->operation().toJson(), journal->operation().toJson());
+        QCOMPARE(second.calls, 0);
+        first.present = second.present = false;
+        result = TwoHopDeploymentCoordinator::removeNext(*journal, settings, first, second);
+        QCOMPARE(result.error, ErrorCode::NoError);
+        QVERIFY(result.complete);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::RemoveExit);
+        QVERIFY(settings.value(privateKey).isValid());
+        settings.setValue("Conf/twoHopPendingExitService/" + first.pair, QByteArray("corrupt parent"));
+        QVERIFY(settings.sync());
+        result = TwoHopDeploymentCoordinator::removeNext(*journal, settings, first, second);
+        QVERIFY(result.error != ErrorCode::NoError);
+        QCOMPARE(second.calls, 0); // Corrupt is not absent.
+        settings.remove("Conf/twoHopPendingExitService/" + first.pair);
+        result = TwoHopDeploymentCoordinator::removeNext(*journal, settings, first, second);
+        QCOMPARE(result.error, ErrorCode::NoError);
+        QVERIFY(result.complete && second.durable);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::Removed);
+        const auto removed = TwoHopDeploymentJournal::load(first.pair, settings);
+        QVERIFY(removed);
+        QCOMPARE(removed->operation().step, TwoHopOperation::Step::Removed);
+        QVERIFY(!settings.value(privateKey).isValid());
+        QCOMPARE(settings.value(otherKey).toByteArray(), QByteArray("preserve unrelated pair"));
+        settings.setValue(privateKey, QByteArray("simulate cache left after crash"));
+        settings.setValue("Conf/twoHopLastPair", first.pair);
+        QVERIFY(settings.sync());
+        SecureServersRepository servers(&settings);
+        SecureAppSettingsRepository app(&settings);
+        ImportController importer(&servers, &app);
+        TwoHopInstallUiController recoveredUi(&settings, &importer);
+        QVERIFY(!settings.value(privateKey).isValid());
+        QCOMPARE(settings.value(otherKey).toByteArray(), QByteArray("preserve unrelated pair"));
+        settings.clearSettings();
+    }
+
     void durablePublicCrossHostJournalPinsReviewsAndRejectsStaleTransitions()
     {
         QTemporaryDir directory;
@@ -534,7 +1428,8 @@ private slots:
         QVERIFY(journal->operation().pending);
         QCOMPARE(journal->operation().revision, quint64(1));
         QVERIFY(!stale.begin(settings));
-        QVERIFY(!journal->requestRemoval(settings));
+        auto pendingOperation = journal->operation();
+        QVERIFY(!pendingOperation.requestRemoval()); // plain model removal still cannot discard a pending action
         auto recovered = TwoHopDeploymentJournal::load(operation().topology.id, settings);
         QVERIFY(recovered);
         QCOMPARE(recovered->operation().toJson(), journal->operation().toJson());
@@ -574,6 +1469,69 @@ private slots:
         QVERIFY(recovered->acknowledge(recovered->operation(), QString(64, 'a'), QString(64, 'b'), settings));
         QCOMPARE(recovered->operation().step, TwoHopOperation::Step::Removed);
         QVERIFY(TwoHopDeploymentJournal::load(operation().topology.id, settings));
+    }
+
+    void pendingCancellationPreservesOriginalIdentityAndRequiresBothRemovalReceipts()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        const ServerCredentials entry {"entry.test", "root", "synthetic", 22};
+        const ServerCredentials exit {"exit.test", "root", "synthetic", 22};
+        const SshIdentity entryPin {"192.0.2.2",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        const SshIdentity exitPin {"192.0.2.100",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'b').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        for (int phase = 0; phase < 5; ++phase) {
+            SecureQSettings settings("TwoHopWorkerTest", "pending-cancel-" + QString::number(phase), nullptr, false);
+            auto journal = TwoHopDeploymentJournal::create(operation().topology, entry, entryPin, exit, exitPin);
+            QVERIFY(journal);
+            QVERIFY(journal->persistInitial(settings));
+            for (int completed = 0; completed < phase; ++completed) {
+                QVERIFY(journal->begin(settings));
+                QVERIFY(journal->acknowledge(journal->operation(), QString(64, 'a'), QString(64, 'b'), settings));
+            }
+            QVERIFY(journal->begin(settings));
+            const auto original = journal->operation();
+            auto stale = *journal;
+            QVERIFY(journal->requestRemoval(settings));
+            QCOMPARE(journal->operation().step, TwoHopOperation::Step::RemoveEntry);
+            QCOMPARE(journal->operation().revision, original.revision);
+            QCOMPARE(journal->operation().id, original.id);
+            QVERIFY(!journal->operation().pending);
+            QVERIFY(!journal->operation().canIssueProfiles());
+            QVERIFY(journal->interruptedOperation());
+            QCOMPARE(journal->interruptedOperation()->toJson(), original.toJson());
+            QVERIFY(!stale.acknowledge(original, QString(64, 'a'), QString(64, 'b'), settings));
+            auto loaded = TwoHopDeploymentJournal::load(original.topology.id, settings);
+            QVERIFY(loaded);
+            QCOMPARE(loaded->toJson(), journal->toJson());
+            auto missing = journal->toJson();
+            missing.remove("interrupted");
+            QVERIFY(!TwoHopDeploymentJournal::fromJson(missing));
+            auto changed = journal->toJson();
+            auto wrong = original;
+            ++wrong.revision;
+            changed.insert("interrupted", wrong.toJson());
+            QVERIFY(!TwoHopDeploymentJournal::fromJson(changed));
+            const auto privateKey = "Conf/twoHopUserProfiles/" + original.topology.id + "/synthetic";
+            settings.setValue(privateKey, "private-test-sentinel");
+            QVERIFY(settings.sync());
+            QVERIFY(!TwoHopDeploymentCoordinator::retireRemovedPrivateState(*loaded, settings));
+            QVERIFY(loaded->begin(settings));
+            QVERIFY(loaded->acknowledge(loaded->operation(), QString(64, 'c'), QString(64, 'd'), settings));
+            QCOMPARE(loaded->operation().step, TwoHopOperation::Step::RemoveExit);
+            QVERIFY(settings.value(privateKey).isValid());
+            auto firstReceipt = TwoHopDeploymentJournal::load(original.topology.id, settings);
+            QVERIFY(firstReceipt);
+            QCOMPARE(firstReceipt->interruptedOperation()->toJson(), original.toJson());
+            QVERIFY(firstReceipt->begin(settings));
+            QVERIFY(firstReceipt->acknowledge(firstReceipt->operation(), QString(64, 'e'), QString(64, 'f'), settings));
+            QCOMPARE(firstReceipt->operation().step, TwoHopOperation::Step::Removed);
+            QVERIFY(TwoHopDeploymentCoordinator::retireRemovedPrivateState(*firstReceipt, settings));
+            QVERIFY(!settings.value(privateKey).isValid());
+            QVERIFY(TwoHopDeploymentJournal::load(original.topology.id, settings));
+        }
     }
 
     void persistsEntryMaterialAndInstallsServiceWithoutManualStaging()
@@ -1277,7 +2235,8 @@ private slots:
             const auto result = TwoHopSshWorker::prepareImagePersisted(op, *plan, settings, transport);
             QCOMPARE(result.error, ErrorCode::NoError);
             QVERIFY(!result.complete);
-            QCOMPARE(transport.uploads.size(), 17);
+            QCOMPARE(transport.uploads.size(), 20);
+            QVERIFY(transport.uploads.contains(transport.directory() + "/xray_material.py"));
             QVERIFY(transport.uploads.contains(transport.directory() + "/openvpn_material.py"));
             QVERIFY(transport.uploads.value(transport.directory() + "/runtime-context.pending")
                         .startsWith(QByteArray::fromHex("1f8b")));
@@ -1414,7 +2373,8 @@ private slots:
             if (file.key().endsWith(".py"))
                 retry.existing.append(file.key().section('/', -1));
         }
-        QCOMPARE(retry.existing.size(), 16);
+        QCOMPARE(retry.existing.size(), 19);
+        QVERIFY(retry.existing.contains("xray_material.py"));
         QVERIFY(retry.existing.contains("openvpn_material.py"));
         QCOMPARE(TwoHopSshWorker::prepareEntry(*plan, retry).error, ErrorCode::NoError);
         QCOMPARE(retry.uploads.size(), 2);
@@ -1456,7 +2416,8 @@ private slots:
         const auto result = TwoHopSshWorker::prepareEntry(*plan, transport);
         QCOMPARE(result.error, ErrorCode::NoError);
         QVERIFY(!result.complete);
-        QCOMPARE(transport.uploads.size(), 18);
+        QCOMPARE(transport.uploads.size(), 21);
+        QVERIFY(transport.uploads.contains(transport.directory() + "/xray_material.py"));
         QVERIFY(transport.uploads.contains(transport.directory() + "/openvpn_material.py"));
         QVERIFY(transport.uploads.value(transport.directory() + "/gateway.pending").contains("SYNTHETIC-ADMIN-KEY"));
         for (const auto &command : transport.commands) {
@@ -1522,5 +2483,16 @@ private slots:
     }
 };
 
+#ifdef AMNEZIA_PENDING_INSTALLED_UI
+int main(int argc, char **argv)
+{
+    QStandardPaths::setTestModeEnabled(true);
+    AmneziaApplication app(argc, argv);
+    PageLoader::declareQmlPageEnum();
+    TwoHopSshWorkerTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+#else
 QTEST_GUILESS_MAIN(TwoHopSshWorkerTest)
+#endif
 #include "testTwoHopSshWorker.moc"

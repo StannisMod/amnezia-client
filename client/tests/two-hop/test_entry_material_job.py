@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two
 from entry_material_job import EntryMaterialJob, validate
 from exit_protocol_data import initialize_wireguard, private_record
 from image_job import REQUEST_FIELDS, SOURCE_LABEL
+from gateway_runtime import save_private
 from openvpn_material import initialize as initialize_openvpn
 from test_exit_protocol_data import spec
 
@@ -54,7 +55,13 @@ class EntryMaterialJobTest(unittest.TestCase):
                 def key(*_args):
                     count.append(1)
                     return base64.b64encode(bytes([len(count)]) * 32) + b"\n"
-                if test.request["protocolSpec"]["protocol"] == "amnezia-ssxray":
+                if test.request["protocolSpec"]["protocol"] == "amnezia-xray":
+                    from xray_material import initialize as initialize_xray
+                    assert any("from xray_material import initialize as initialize_protocol;" in arg
+                               for arg in arguments)
+                    result = initialize_xray(test.directory / "entry-material",
+                        test.request["protocolSpec"], validate(test.request)[0])
+                elif test.request["protocolSpec"]["protocol"] == "amnezia-ssxray":
                     from exit_protocol_data import initialize_shadowsocks
                     result = initialize_shadowsocks(test.directory / "entry-material",
                         test.request["protocolSpec"], validate(test.request)[0])
@@ -71,6 +78,55 @@ class EntryMaterialJobTest(unittest.TestCase):
                 return json.dumps(result).encode()
         self.docker = Docker()
         self.job = EntryMaterialJob(self.directory, self.docker)
+
+    def test_generated_awg_header_secret_never_enters_public_request_or_receipt(self):
+        self.request["protocolSpec"] = spec("amnezia-awg2") | {"headerProtection": True}
+        receipt = self.job.run_once(self.request)
+        before = (self.directory / "entry-material/material.json").read_bytes()
+        record = private_record(self.directory / "entry-material/material.json")
+        secret = next(line.split(" = ", 1)[1] for line in record["material"]["nativeProfile"].splitlines()
+                      if line.startswith("HeaderProtectionKey = "))
+        self.assertNotIn(secret, json.dumps(self.request))
+        self.assertNotIn(secret, json.dumps(receipt))
+        self.assertNotIn(secret, " ".join(self.docker.arguments))
+        self.assertNotIn(secret, json.dumps(private_record(self.directory / "entry-material-job.json")))
+        self.assertEqual(self.job.run_once(self.request), receipt)
+        self.assertEqual(before, (self.directory / "entry-material/material.json").read_bytes())
+        with self.assertRaises(ValueError):
+            self.job.export_client(self.request, 0)
+
+    def test_stopped_entry_cannot_regenerate_material_from_old_request(self):
+        save_private(self.directory / "private-export-removal.json",
+                     {"version": 1, "pairId": self.request["pairId"]})
+        with self.assertRaisesRegex(ValueError, "private_inputs_already_stopped"):
+            self.job.run_once(self.request)
+        self.assertEqual(self.docker.runs, 0)
+        self.assertFalse((self.directory / "entry-material").exists())
+
+    def test_private_cleanup_lock_blocks_material_effects_without_changing_journal(self):
+        from import_staged import begin_private_effect
+        fd = begin_private_effect(self.directory)
+        try:
+            with self.assertRaises(BlockingIOError):
+                self.job.run_once(self.request)
+            self.assertEqual(self.docker.runs, 0)
+            self.assertFalse((self.directory / "entry-material-job.json").exists())
+        finally:
+            os.close(fd)
+
+    def test_xray_private_entry_replay_without_export_authority(self):
+        from test_xray_material import spec as xray_spec
+        self.request["protocolSpec"] = xray_spec()
+        receipt = self.job.run_once(self.request)
+        before = (self.directory / "entry-material/material.json").read_bytes()
+        self.assertEqual(receipt, self.job.run_once(self.request))
+        self.assertEqual(before, (self.directory / "entry-material/material.json").read_bytes())
+        private = json.loads(private_record(self.directory / "entry-material/material.json")
+                             ["material"]["serverConfig"])["inbounds"][0]["streamSettings"]["realitySettings"]["privateKey"]
+        self.assertNotIn(private, json.dumps(receipt))
+        self.assertNotIn(private, " ".join(self.docker.arguments))
+        with self.assertRaises(ValueError):
+            self.job.export_client(self.request, 0)
 
     def test_shadowsocks_private_entry_replay_without_export_authority(self):
         self.request["protocolSpec"] = {

@@ -35,8 +35,20 @@ Session transport(const QString &host, int port)
     const auto address = host.toUtf8(); long timeout = 15;
     if (ssh_options_set(session.get(), SSH_OPTIONS_HOST, address.constData()) != SSH_OK
         || ssh_options_set(session.get(), SSH_OPTIONS_PORT, &port) != SSH_OK
-        || ssh_options_set(session.get(), SSH_OPTIONS_TIMEOUT, &timeout) != SSH_OK
-        || ssh_connect(session.get()) != SSH_OK) return {};
+        || ssh_options_set(session.get(), SSH_OPTIONS_TIMEOUT, &timeout) != SSH_OK) return {};
+    if (ssh_connect(session.get()) != SSH_OK) {
+        // libssh text can contain addresses/server-controlled material. Emit
+        // only fixed diagnostic classes, never the original string.
+        const auto message = QString::fromUtf8(ssh_get_error(session.get())).toLower();
+        const char *category = "handshake-or-transport";
+        if (message.contains("refused")) category = "connection-refused";
+        else if (message.contains("timeout") || message.contains("timed out")) category = "timeout";
+        else if (message.contains("reset")) category = "connection-reset";
+        else if (message.contains("no route") || message.contains("unreachable")) category = "unreachable";
+        else if (message.contains("eof") || message.contains("closed")) category = "peer-closed";
+        qWarning("Reviewed SSH transport failed: %s", category);
+        return {};
+    }
     return session;
 }
 SshIdentity identity(ssh_session session)

@@ -11,6 +11,15 @@ PageType {
     readonly property bool hasPair: TwoHopInstallController.pairId.length > 0
     readonly property bool terminal: TwoHopInstallController.phase === "complete"
                                      || TwoHopInstallController.phase === "removed"
+    function restorePublicPair() {
+        if (root.hasPair && !TwoHopInstallController.hasCredentials) {
+            const saved = TwoHopInstallController.publicPair
+            entry.restorePublic(saved.entry, saved.entrySpec)
+            exit.restorePublic(saved.exit, saved.exitSpec)
+            if (saved.resolvers) exitReadiness.textField.text = saved.resolvers.join(", ")
+        }
+    }
+    Component.onCompleted: restorePublicPair()
 
     Component.onDestruction: {
         entry.clearSecret()
@@ -23,6 +32,23 @@ PageType {
                  && !TwoHopInstallController.busy && TwoHopInstallController.error.length === 0
         repeat: true
         onTriggered: TwoHopInstallController.advance()
+    }
+    Timer {
+        interval: 1500
+        running: TwoHopInstallController.usersPending && !TwoHopInstallController.busy
+                 && !TwoHopInstallController.sharedRotationLocalConflict
+                 && TwoHopInstallController.error.length === 0
+                 && TwoHopInstallController.hasCredentials
+        repeat: true
+        onTriggered: TwoHopInstallController.retryUserAction()
+    }
+    Connections {
+        target: TwoHopInstallController
+        function onChanged() { root.restorePublicPair() }
+        function onUserProfileReady(profile) {
+            PageController.goToShareConnectionPage(qsTr("Two-hop connection"), qsTr("Private two-hop profile"),
+                                                   qsTr("Save AmneziaVPN config"), ".vpn", "amnezia_two_hop")
+        }
     }
     FlickableType {
         anchors.fill: parent
@@ -39,22 +65,34 @@ PageType {
             NotificationType {
                 Layout.fillWidth: true
                 Layout.margins: 16
-                text: qsTr("In development: deployment currently supports WireGuard and AmneziaWG 2 on prepared Linux servers. Automatic prerequisite installation and other protocols are not yet available.")
+                text: qsTr("In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.")
             }
             TwoHopHostFields {
                 id: entry
                 Layout.fillWidth: true
                 Layout.margins: 16
                 title: qsTr("Entry server")
-                locked: TwoHopInstallController.busy || root.hasPair
-                        || TwoHopInstallController.review.length > 0
+                protocolLocked: root.hasPair
+                locked: TwoHopInstallController.busy || (root.hasPair && TwoHopInstallController.hasCredentials)
+                        || (!root.hasPair && TwoHopInstallController.review.length > 0)
             }
             TwoHopHostFields {
                 id: exit
                 Layout.fillWidth: true
                 Layout.margins: 16
                 title: qsTr("Exit server")
+                protocolLocked: root.hasPair
                 locked: entry.locked
+            }
+            TextFieldType {
+                id: exitReadiness
+                Layout.fillWidth: true
+                Layout.margins: 16
+                enabled: !TwoHopInstallController.busy && !root.hasPair
+                headerText: qsTr("Exit readiness DNS servers (1–4 IPv4 addresses)")
+                helperText: qsTr("Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.")
+                textField.text: "1.1.1.1, 8.8.8.8"
+                textField.maximumLength: 128
             }
             ButtonType {
                 Layout.fillWidth: true
@@ -81,8 +119,17 @@ PageType {
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Approve both keys and install")
                 onClicked: {
+                    const resolvers = exitReadiness.textField.text.split(",").map(function(value) {
+                        return value.trim()
+                    }).filter(function(value) { return value.length > 0 })
+                    if (resolvers.length < 1 || resolvers.length > 4) {
+                        root.localError = qsTr("Enter one to four exit readiness DNS IPv4 addresses.")
+                        return
+                    }
                     if (TwoHopInstallController.approveNative(entry.protocol, exit.protocol,
-                                                              entry.vpnPort, exit.vpnPort, "eth0")) {
+                                                              entry.vpnPort, exit.vpnPort, "eth0",
+                                                              entry.openVpnTransport, exit.openVpnTransport,
+                                                              entry.headerProtection, exit.headerProtection, resolvers)) {
                         root.automatic = true
                         entry.clearSecret()
                         exit.clearSecret()
@@ -94,16 +141,20 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
-                visible: !root.hasPair && TwoHopInstallController.resumePairId.length > 0
+                visible: (!root.hasPair || !TwoHopInstallController.hasCredentials)
+                         && TwoHopInstallController.resumePairId.length > 0
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Resume saved pair with these SSH logins")
                 onClicked: {
-                    if (TwoHopInstallController.recover(TwoHopInstallController.resumePairId,
+                    if (TwoHopInstallController.recover(root.hasPair ? TwoHopInstallController.pairId
+                                                                   : TwoHopInstallController.resumePairId,
                                                        entry.credentials(), exit.credentials())) {
                         root.localError = ""
                         root.automatic = true
                         entry.clearSecret()
                         exit.clearSecret()
+                        if (TwoHopInstallController.phase === "complete")
+                            TwoHopInstallController.refreshUsers()
                     } else {
                         root.localError = qsTr("The logins do not match the saved pair.")
                     }
@@ -124,6 +175,88 @@ PageType {
                 visible: root.localError.length > 0 || TwoHopInstallController.error.length > 0
                 text: root.localError || TwoHopInstallController.error
             }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: TwoHopInstallController.phase === "complete" && TwoHopInstallController.hasCredentials
+                enabled: !TwoHopInstallController.busy
+                Label { text: qsTr("Entry users"); font.bold: true }
+                ButtonType {
+                    Layout.fillWidth: true
+                    text: qsTr("Refresh users")
+                    onClicked: TwoHopInstallController.refreshUsers()
+                }
+                NotificationType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.sharedUsers
+                    text: qsTr("Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.")
+                }
+                TextFieldType {
+                    id: userName
+                    Layout.fillWidth: true
+                    visible: !TwoHopInstallController.sharedUsers
+                    headerText: qsTr("User name")
+                    textField.maximumLength: 128
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: !TwoHopInstallController.sharedUsers
+                    enabled: !TwoHopInstallController.usersPending && userName.textField.text.trim().length > 0
+                    text: qsTr("Add user")
+                    onClicked: TwoHopInstallController.createUser(userName.textField.text.trim())
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.sharedUsers
+                    enabled: !TwoHopInstallController.usersPending && TwoHopInstallController.users.length > 0
+                    text: qsTr("Rotate shared password and revoke all old profiles")
+                    onClicked: sharedRotation.open()
+                }
+                Repeater {
+                    model: TwoHopInstallController.users
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            text: modelData.name + (modelData.revoked ? qsTr(" (revoked)") : "")
+                        }
+                        Button {
+                            enabled: !modelData.revoked && !TwoHopInstallController.usersPending
+                            text: qsTr("Share")
+                            onClicked: TwoHopInstallController.exportUser(modelData.id)
+                        }
+                        Button {
+                            visible: !TwoHopInstallController.sharedUsers
+                            enabled: !modelData.revoked && !TwoHopInstallController.usersPending
+                            text: qsTr("Revoke")
+                            onClicked: TwoHopInstallController.revokeUser(modelData.id)
+                        }
+                    }
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.usersPending
+                    text: qsTr("Retry saved user operation")
+                    onClicked: TwoHopInstallController.retryUserAction()
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.userExportPending
+                    enabled: !TwoHopInstallController.busy
+                    text: qsTr("Cancel saved profile export")
+                    onClicked: TwoHopInstallController.cancelUserExport()
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.sharedRotationLocalConflict
+                    enabled: !TwoHopInstallController.busy
+                    text: qsTr("Keep edited local settings and retry rotation")
+                    onClicked: sharedRotationRebase.open()
+                }
+            }
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
@@ -139,17 +272,46 @@ PageType {
                 Layout.fillWidth: true
                 Layout.margins: 16
                 visible: root.hasPair && TwoHopInstallController.phase !== "removed"
-                enabled: !TwoHopInstallController.busy
+                objectName: "twoHopStopPairButton"
+                enabled: TwoHopInstallController.phase !== "remove-entry"
+                         && TwoHopInstallController.phase !== "remove-exit"
+                         && (!TwoHopInstallController.busy || TwoHopInstallController.phase !== "complete")
                 text: qsTr("Stop pair: entry first, then exit")
                 onClicked: {
                     if (TwoHopInstallController.requestRemoval()) {
                         root.automatic = true
                         TwoHopInstallController.advance()
                     } else {
-                        root.localError = qsTr("Reconcile the pending step before stopping the pair.")
+                        root.localError = qsTr("Cannot save the stop request. Retry after the current action returns.")
                     }
                 }
             }
         }
+    }
+    Dialog {
+        id: sharedRotationRebase
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Keep your local changes?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label {
+            width: Math.min(root.width - 64, 480)
+            wrapMode: Text.Wrap
+            text: qsTr("Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.")
+        }
+        onAccepted: TwoHopInstallController.retrySharedRotationWithCurrentSettings()
+    }
+    Dialog {
+        id: sharedRotation
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Revoke every shared profile?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label {
+            width: Math.min(root.width - 64, 480)
+            wrapMode: Text.Wrap
+            text: qsTr("Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.")
+        }
+        onAccepted: TwoHopInstallController.rotateSharedIdentity()
     }
 }

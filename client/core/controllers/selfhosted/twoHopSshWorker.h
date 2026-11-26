@@ -207,10 +207,29 @@ class TwoHopSshWorker
 {
 public:
     static bool validPublicProtocolSpec(const QJsonObject &spec, const QString &expectedProtocol);
+    static TwoHopWorkerResult listEntryUsers(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
+    static bool entryUserExportMatchesCurrentState(const TwoHopEntryPlan &plan, const QJsonObject &action,
+        const QJsonObject &users);
+    static ErrorCode cleanEntryUserTransfersPersisted(const QString &pairId, SecureQSettings &settings,
+        TwoHopSshTransport &transport);
+    static TwoHopWorkerResult manageEntryUserPersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,
+        SecureQSettings &settings, TwoHopSshTransport &transport);
+    // Private payload is committed to secure settings before cleanup is allowed.
+    static ErrorCode fetchEntryUserProfilePersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,
+        const QString &materialDigest, SecureQSettings &settings, TwoHopSshTransport &transport, QByteArray &payload,
+        bool *pending = nullptr);
+    static ErrorCode cleanEntryUserProfilePersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,
+        const QString &materialDigest, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static ErrorCode discardEntryUserProfilePersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,
+        const QString &materialDigest, SecureQSettings &settings, TwoHopSshTransport &transport);
     static TwoHopWorkerResult verifyEntryClosedPersisted(const TwoHopOperation &operation,
         const TwoHopEntryPlan &prepared, SecureQSettings &settings, TwoHopSshTransport &transport);
     static TwoHopWorkerResult removeServicePersisted(const TwoHopOperation &operation,
         const TwoHopServiceRemovalPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    static TwoHopWorkerResult verifyUnpreparedRoleAbsentPersisted(const TwoHopOperation &operation,
+        SecureQSettings &settings, TwoHopSshTransport &transport);
+    static TwoHopWorkerResult rollbackPartialRolePersisted(const TwoHopOperation &operation,
+        SecureQSettings &settings, TwoHopSshTransport &transport);
     static TwoHopWorkerResult activateEntryPersisted(const TwoHopOperation &operation,
         const TwoHopEntryActivationPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static std::optional<TwoHopEntryActivationPlan> pendingEntryActivation(const QString &pairId,
@@ -236,7 +255,8 @@ public:
     static TwoHopWorkerResult pollExitService(const TwoHopExitServicePlan &plan, TwoHopSshTransport &transport);
     // Only closed prepare-entry of ALREADY staged images/volumes is supported.
     // No activation, profile issuance or operation acknowledgement is implicit.
-    static TwoHopWorkerResult prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
+    static TwoHopWorkerResult prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport,
+        SecureQSettings *settings = nullptr);
     // Persist only the public operation/request before any SSH effects. Exact
     // retries are allowed; conflicting pending work requires reconciliation.
     static TwoHopWorkerResult prepareEntryPersisted(const TwoHopOperation &operation,
@@ -264,12 +284,14 @@ public:
     static std::optional<TwoHopEntryPlan> entryFromServiceClient(
         const TwoHopOperation &entryOperation, const TwoHopOperation &exitOperation,
         const TwoHopExitMaterialPlan &materialPlan, const QJsonObject &completedMaterialReceipt,
-        const QByteArray &privateSnapshot, const QJsonObject &network, const QJsonObject &runtime);
+        const QByteArray &privateSnapshot, const QJsonObject &network, const QJsonObject &runtime,
+        const QJsonObject &proxyTargets = {});
     static ErrorCode cleanExitServiceClient(const TwoHopOperation &operation,
         const TwoHopExitMaterialPlan &plan, const QJsonObject &completedMaterialReceipt,
         const QByteArray &privateSnapshot, TwoHopSshTransport &transport);
 private:
-    static TwoHopWorkerResult stageEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
+    static TwoHopWorkerResult stageEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport,
+        SecureQSettings *settings = nullptr);
 };
 }
 #endif

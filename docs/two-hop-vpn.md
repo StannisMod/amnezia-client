@@ -14,6 +14,260 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Candidate package
+  `0a540d9b1c9d26fb0f6ccf6e4f338c8ebb22d3ce1fdccb424179a03a3c9c3ba3`
+  passed standalone SS→OpenVPN TCP users/rotation/traffic/removal and the first
+  31/49 whole matrix lanes, then failed OpenVPN TCP→UDP on explicit stop of a
+  revoked profile (`Reconnecting` instead of `Disconnected`). A focused Qt
+  regression reproduced late reconnect overriding stop on the old code.
+  The two-hop stop-latch fix passed SshWorker/VpnConnection CTest (2/2) and
+  installed QML cancellation (7/7, no skips, 70.452s) in package
+  `86a4aa91a6479d69de178082b35d42d4a7310c6ceaece321f4044e40ace7e141`.
+  Its standalone OpenVPN TCP→UDP whole lane passed, followed by all
+  49/49 ordered matrix lanes across two runs (first 20 plus resumed 29).
+  Every completed lane passed Qt 3/3 without skips and post-removal checks;
+  the ordered list was checked for Cartesian completeness and duplicates.
+  Protected-AWG2→VLESS initially failed UDP8192 with a
+  previously generic probe error; health continued returning signed replies.
+  Fixed-only probe diagnostics now distinguish timeout/socket errors from
+  length/integrity mismatch, with the same ten-second deadline. A same-package
+  resume from that lane passed without a production fix or package rebuild.
+  The initial failure's cause remains unknown; diagnostics are not a UDP fix.
+  These controlled results do not establish Internet, cold-bootstrap,
+  cross-platform or OS/physical reboot acceptance.
+
+- The subsequent test-target build and general CTest passed 36/36.
+  Candidate UI tests reported 6 passed and 2 fixture-dependent skips.
+  Additional installed domain-routing acceptance failed UDP to
+  `vpn.fixture.test`, including without per-app selection, on that package.
+  Both WG→WG and protected-AWG2→VLESS reproduced it without per-app routing.
+  A separate fixture bug (valid EDNS0 queries dropped) was reproduced and fixed;
+  it did not resolve the installed failure. A deterministic regression then
+  reproduced domain metadata loss in the VPN lease's `net.PacketConn` wrapper.
+  Preserving the extended packet interface fixed the regression without exposing
+  an ownership bypass; packet reads and writes still fail after lease revocation.
+  Current root Python tests passed 290/290 in 23.582s; focused engine FakeIP UDP
+  DIRECT/VPN echo passed. Latest race-instrumented engine/desktop/mobile tests
+  passed in 5.503/2.138/1.199s.
+
+- Separate IFW candidate
+  `f9ab4a6b9e34c974d0acad8ed6d5bd88a191b49fdc8ec4cbc17f3dab76df0071`
+  passed installed WG→WG domain routing/lifecycle/users/large-flow/removal
+  (Qt 3/3, no skips, 113.317s), then protected-AWG2→VLESS with domain routing,
+  per-app include and actual service MainPID SIGKILL/DIRECT survival/fresh
+  reconnect (Qt 3/3, no skips, 116.601s, plus removal). The old matrix package
+  and original frozen artifacts were hash-checked unchanged. These are focused
+  controlled-fixture results, not a 49-lane matrix on this new package.
+  OpenVPN TCP→VLESS also passed domain routing/per-app exclude, actual service
+  SIGKILL and exact OpenVPN child death, DIRECT survival, reconnect and removal
+  (Qt 3/3, no skips, 105.136s). SS→WG shared-profile baseline subsequently failed
+  UDP before rotation/process-crash/reload; those gates remain open.
+  Latest Python suite passed 291/291 in 24.130s, including safe package selection.
+  The SS baseline regression was isolated against unchanged `86a4` and reproduced
+  in the authenticated SOCKS test: the extended lease wrapper hid framing
+  headroom. It now forwards front/rear headroom and reader overhead, still without
+  an unwrap bypass. Actual packet API/FQDN/payload and race engine/desktop/mobile
+  tests passed (5.509/2.148/1.217s).
+  New IFW `d4e41d59680efc68b0e06eb912a09b0652bcfa080f88999fbe304cc242b90004`
+  passed focused installed SS→WG and VLESS→OpenVPN UDP acceptance:
+  shared rotation/both-old-copy rejection/admin recovery for SS, user revocation
+  for VLESS, domain TCP/UDP, per-app include/exclude, large-flow, exit-loss/DIRECT
+  survival/reconnect, forced connected-UI termination/relaunch and durable reload,
+  plus removal. Parent Qt 3/3 without skips in 123.205/105.635s; final reload
+  Qt 3/3 without skips in 2.679/2.737s. No inherited 49-lane matrix pass,
+  OS-crash, Internet, cross-platform or physical reboot evidence.
+  Consolidated CTest passed 36/36 in 69.45s; production build-source comparison
+  found no mismatches across 875 application/runtime files and 65 Go files.
+  Offline Windows helper cross-compilation succeeded, but is not Windows runtime
+  acceptance. The unchanged-runner matrix on `d4e41…` passed all 49/49
+  ordered whole lanes across two runs (38 + 11), each with Qt 3/3 without skips
+  and removal. A parser checked exact Cartesian completeness, unique pairs and
+  the same package SHA in every lane. The first run stopped at SS→OpenVPN UDP
+  with shared rotation pending after 30 retries; that pair and the remaining
+  lanes passed on resume without a production fix/rebuild. The initial failure's
+  cause remains unresolved. This does not close Internet/platform/reboot or
+  other outstanding acceptance requirements.
+
+- The accepted Linux package
+  `74f1651c12387b310c1084a77674c45d143ea1966e451f5459e2bf00bb35c7ae`
+  completed the first 39/49 ordered installed matrix lanes: all seven exit
+  variants for WireGuard, AWG2, protected AWG2 and OpenVPN UDP/TCP entry,
+  then SS entry to WireGuard, AWG2, protected AWG2 and OpenVPN UDP. The run
+  stopped at SS→OpenVPN TCP on post-rotation membership, not protocol traffic.
+  That lane and all subsequent lanes are not credited. Recent lanes reused the public
+  installation and persistent BuildKit state with fresh private roles. Each
+  completed lane passed Qt 3/3 without skips and post-removal checks.
+  These are controlled-fixture results, not Internet, cold-bootstrap, reboot or
+  cross-platform acceptance. Remaining lanes are not implied to pass.
+
+- Installed preflight-only cancellation passed both reviewed-host absence proofs
+  and independent checks for paired service units, containers and known private
+  credential files (Qt 3/3 without skips in 5.093s). This does not establish
+  cancellation during pending effects or rollback of partially generated private
+  material.
+
+  Pending cancellation now has an explicit interrupted-operation journal and
+  bound partial-role rollback implementation. The C++ worker target compiled
+  with offline Conan and its CTest passed (1/1, 7.10s); root Python tests passed
+  287/287 in 24.183s, including partial-resource cleanup and replay/ownership failures.
+  The real UI-controller/paired-SSH regression passed lost successful replies
+  during image preparation and after exit identity, exit material and entry
+  material generation, then a lost successful entry-rollback reply and controller
+  retry (Qt 6/6, no skips, 92.693s). Original operation identity survived; no device
+  profile was imported, both reviewed hosts had no known private leaves, units or
+  pair containers, and old public worker requests could not recreate credentials.
+  A separate IFW package
+  `c9a8ce11e40f6bbab385e95506cec98bad694545781806fcc0f4e22aed8ea588`
+  passed the same selected boundaries through the production QML stop button
+  with the real installed service, plus cancellation while a pending retry's
+  UI owner was busy (Qt 7/7, no skips, 64.736s). The package image was reused
+  without repacking/reinstalling for the second test iteration. This establishes
+  selected Linux/WG pending-cancellation acceptance, not every adapter, arbitrary
+  crash timing or the remaining platform/Internet/reboot gates.
+
+- OpenVPN→WG's instrumented whole installed rerun passed native-child death
+  after MainPID SIGKILL, selected blocking, DIRECT survival, signed reconnect,
+  large payloads, exit loss/recovery and removal (Qt 3/3, no skips, 943.801s).
+  An earlier unclassified negative-probe failure did not recur; its cause was
+  not established. This remains controlled Linux fixture evidence.
+
+- SS→WG USERS3 passed both old-copy rejection after live password rotation and
+  cached-administrator recovery, DIRECT survival, TCP1MiB/UDP through8192-byte
+  integrity, exit loss/recovery and removal (Qt 3/3, no skips, 956.769s).
+  Package `13aa17a9b8561eeef2da947b4ded441f564bdb35d05da07fd1ce5ea54a55549d`
+  passed CTest 37/37 in 74.84s. An earlier user-action failure did not recur;
+  this does not prove its cause or establish the full SS pairing matrix.
+
+- Linux WG→WG installed MainPID SIGKILL passed selected TCP/UDP blocking,
+  DIRECT survival, fresh signed reconnect and post-removal checks with package
+  `dc446ad0cd514ba09d3984e64b17937918d22e57c567f567e24b1599ac752849`.
+  CTest was 37/37 in 75.67s and installed Qt was 3/3 without skips in 694.648s.
+  Protected AWG2→WG and OpenVPN UDP/TCP→WG issued-user lanes also passed,
+  including known-credential removal. The installed
+  classifier now survives owner loss with an irrevocably revoked VPN socket
+  lease; root-only orphan recovery cannot reauthorize that runtime. This is not
+  other-protocol, OS/physical reboot or other-platform crash acceptance.
+
+- VLESS→WG issued-user acceptance then failed UDP8192 integrity. An independent
+  pinned-Xray SOCKS loopback experiment reproduced truncation to 8182 bytes.
+  A shared native-binding/server-runtime patch now uses bounded datagram-sized
+  buffers without enlarging TCP buffers and preserves VLESS packet boundaries.
+  Focused upstream/fork tests and patched loopback integrity passed; this initial
+  fix did not yet establish installed VLESS/SS acceptance. The patched package
+  `7515ee0e6f4d551f10ee1e91bbd1cc8c75dae6853422dd0b54538a5a241eaf4a`
+  passed CTest 37/37 in 72.40s. This is not full protocol-matrix acceptance.
+
+- With the additional Vision XUDP/Mux fix, VLESS→WG whole USERS2 acceptance
+  passed UDP8192/TCP1MiB integrity, user revocation, DIRECT survival, exit
+  loss/recovery and removal (Qt 3/3, no skips, 1043.982s), using package
+  `13aa17a9b8561eeef2da947b4ded441f564bdb35d05da07fd1ce5ea54a55549d`.
+  The following full-matrix WG→WG lane failed at removal after traffic passed;
+  the pre-dispatch failure stage remains under investigation. The full matrix
+  is not established by the individual VLESS/SS/OpenVPN results.
+
+- Literal-endpoint routed WG/AWG teardown now waits for the privileged
+  `deactivated` acknowledgement instead of publishing synthetic Disconnected
+  while capture is still being removed. Delayed/missing-ack Unix IPC regression
+  and CTest 37/37 passed in 73.96s. Package
+  `74f1651c12387b310c1084a77674c45d143ea1966e451f5459e2bf00bb35c7ae`
+  then passed the formerly failing WG→OpenVPN TCP whole removal lane
+  (877.787s) and WG→WG (1602.618s), each Qt 3/3 without skips. The next matrix
+  lane stalled on external runtime dependency/BuildKit downloads before traffic;
+  full-matrix acceptance remains incomplete.
+
+- An earlier WG→WG large-flow revocation run failed: after the terminal signed-health
+  timeout, automatic protocol teardown released capture and a selected UDP probe
+  received a reply. Package
+  `756f57155881cfe59262b50b15db3b3edb270188ed14593add07d1d5c2b2678c`
+  passed CTest 37/37, but **did not pass installed acceptance**. The latest fix
+  retains capture with a latched error until explicit disconnect/reconnect;
+  timeout validation is unchanged. Subsequent installed issued-user/large-flow
+  revocation stages passed; the newest whole regression is still running.
+
+- Installed WG→WG issued-user acceptance passed with package
+  `fa125097a818e7889969f8119806fa20fbba461e0a749d357c7f9a8906668646`:
+  CTest 37/37 in 56.16s; installed Qt 3/3 without skips in 689.970s.
+  A normally imported issued profile carried TCP/UDP via exit; revocation
+  produced zero replies while DIRECT survived, and the administrator recovered.
+  Split/loss/reconnect and removal of known credentials and registered exports
+  also passed. This is controlled fixture evidence, not Internet, other ingress
+  protocols, service/OS crash or cross-platform acceptance.
+
+- Six further installed lanes passed with the same IFW package
+  `efd36d8cb2d10c384691a7b2f5ea8daadb44f3ae15fea8d699ba275d2b4382ce`:
+  SS→WG domain/per-app include (696.795s) and exclude (718.164s),
+  WG→VLESS (677.257s), VLESS→WG with actual helper hang (693.456s),
+  protected AWG2→WG (725.894s), and WG→protected AWG2 (1818.599s).
+  Each reported Qt 3/3 with no skips; package CTest was 37/37 in 55.23s.
+  These are controlled TCP/UDP split/loss/recovery/removal results, not Internet,
+  issued-user management, service/OS crash or cross-platform acceptance.
+
+- Entry membership now has a private durable desired-state store, revision/CAS
+  actions and distinct committed versus freshly applied observations. WG,
+  protected AWG2, OpenVPN UDP/TCP and VLESS have independent user identities;
+  SS explicitly rotates its shared password rather than claiming individual
+  revocation. Normal pinned profile export saves private bytes and converted
+  configuration before exact-hash remote cleanup. SS rotation updates the
+  administrator's cached profile with compare-before-write and unchanged exit
+  health pin. Installed issued-user traffic has passed for WG→WG as recorded
+  above; other ingress protocols still require their own installed acceptance.
+   A newer explicit conflict-recovery confirmation preserves intervening name/DNS
+   edits without creating another rotation; identity changes remain refused.
+   Replacement also checks parsed native configuration with only the password
+   excluded, so a port/cipher/routing change is not treated as password rotation.
+   These C++/QML paths passed the latest CTest run; full installed SS rotation
+   and conflict-recovery acceptance remain outstanding.
+
+- Export cancellation can recover a public cleanup receipt after a lost SSH
+  response or revocation, without reissuing/downloading a stale private profile.
+  Stopped-role cleanup removes explicit credential-bearing leaves only after
+  owned processes are gone; public replay journals and unknown files survive.
+   WG→WG installed acceptance covers export cancellation and known credential
+   cleanup; other protocols and interrupted phases remain open. Full removal tracks
+  private snapshot publication with durable public hashes, so loss of a client
+  receipt does not justify guessing directories or recursive deletion.
+   For roles without a service plan, a durable read-only SSH absence proof now
+   rejects existing private state, units, pair containers and inspection errors;
+   corrupt local plans are not absence. Dedicated embedded Python tests passed;
+   Qt integration passed CTest. Bound partial-install cleanup now has selected
+   real controller/SSH evidence above; do not treat removal of an activated pair as proof
+   that every interrupted installation can be removed.
+   Latest source additionally persists pair/role-bound bundle transfer manifests
+   and user-action UID/size/hash before private SFTP uploads. Removal stops
+   prepared services before cleaning these intents and does not acknowledge
+   cleanup failures. Actual embedded user-staging cleanup tests cover missing
+   inputs and preservation of changed/foreign/unsafe files; Qt orchestration
+   passed CTest. Selected installed QML pending-cancellation cases passed as
+   above; exhaustive adapter/crash-timing partial-role acceptance remains open.
+   Identity/material workers now reject the removal seal under a shared
+   nonblocking lifecycle lock, preventing old public requests from recreating
+   private files after stop. Actual isolated worker CLI replay checks passed;
+   installed replay checks are included in the running regression.
+   A newer coordinator change retires this pair's transient private
+   mutation/export/transfer caches only after both durable removal receipts.
+   Public history, unrelated pair caches and ordinary saved server profiles
+   remain intact. Its Qt regression is written and awaits the next build.
+
+- Actual installed SS→WG helper-hang acceptance passed: Qt 3/3, zero
+  failures/skips, 747.305s; CTest 37/37 in 53.17s. The service-owned routing
+  helper was identified by executable, parent and start time and stopped with
+  SIGSTOP. Signed Connected expired and selected TCP/UDP flows received no
+  response; SIGCONT of the same helper restored a freshly authenticated path.
+  Ordinary exit-loss/DIRECT-survival/reconnect and ordered removal also passed.
+  This covers the token-bound helper health path, not SS domain/per-app,
+  VLESS, service/OS crashes or Internet acceptance. Package SHA256:
+  `8539775fcf65ebd52ae38dafc8c45b1d0402feffa6605838eb6dd11ced91cfff`.
+
+- Installed SS→WG passed the complete frozen-launcher run: Qt 3/3,
+  zero failures/skips, 1096.436s; Linux CTest 37/37 in 55.34s.
+  Evidence covers reviewed SSH installation, production service IPC and signed
+  Connected, selected versus DIRECT TCP/UDP, exit-loss revocation, explicit
+  reconnect and ordered removal. It does not cover SS domain/per-app policy,
+  helper hangs, public Internet or other platforms. The package SHA256 was
+  `e0d4fe3a90e11f3acfbde59bd00b16cf2119bc5ced12c21557fe218dd7d93487`.
+  Newer helper-bound health and route-ownership changes require fresh installed
+  acceptance; this result must not be transferred to them.
+
 - Reverse Qt-prepared AWG2→WG desktop/core/native/lifecycle passed (762.3s;
   3 passed, zero failed/skipped), including signed ready/lost/recovered checks
   with zero DIRECT calls. Both mixed Qt-prepared transport paths are verified;
@@ -1185,6 +1439,37 @@ This remains controlled-network evidence, not public Internet acceptance.
 The corresponding installed WG→Shadowsocks domain + per-app exclude run passed
 3/3, no skips, 744464ms (`sh_21376419c001i0LZwpyl13ar5I`), including
 TCP/UDP VPN/DIRECT identities, exit-loss revocation and reconnect/removal.
+The reverse SS→WG installed attempt reached gateway admission but timed out
+waiting for signed device Connected (`sh_213a00dc5001EZ3ExiTJ3BFvzq`).
+SS entry now receives exact health/DNS targets from the persisted exit-service
+plan, bound into gateway/listener configuration digests; no blanket private-IP
+allow or socket-mark bypass is added. A real Xray 26.7.28 differential namespace
+experiment reproduced the original private client-health denial and passed
+after the narrow exception. The reproducible entry fixture's
+`AMNEZIA_SS_ENTRY_PRIVATE_HEALTH_TEST=1` mode also passed exact-address/port
+negative controls, lease expiry and hop-loss blocking with a reachable WAN decoy.
+These local checks do not establish installed SS ingress or Internet acceptance.
+The subsequent installed SS→WG run (`sh_213dda8de001wg9swQ95LuiiDZ`)
+passed signed Connected, selected/DIRECT TCP+UDP identities, exit-loss blocking,
+DIRECT survival and explicit reconnect. Its final entry removal failed, so the
+overall run was **2 passed / 1 failed**, 694675ms, not full acceptance.
+Removal now reconstructs the listener digest from its validated public binding
+record without requiring private gateway/key material; a complete rerun is pending.
+
+Linux two-hop proxy ingress now uses the shared routing engine through a typed
+authenticated loopback SOCKS adapter, instead of legacy destination routes plus
+another tun2socks capture owner. DIRECT sockets remain independent. The installed
+service owns Xray in-process and passes its own PID to the helper; the helper
+checks actual listener inode/process lifetime and rejects listener replacement.
+Only the service supplies the fixed encrypted-outer mark and live SOCKS
+credentials. Owner-token replacement stops the matching capture first.
+The OpenVPN sibling-owned TUN path and ordinary non-two-hop Xray path are unchanged.
+
+VLESS/Reality now has durable private material, strict public spec/device import,
+and shared proxy runtime branches under development. Generated configurations
+passed real Xray 26.7.28 TCP/UDP checks against an isolated concurrent TLS1.3+h2
+target, including forbidden private-port and wrong-client rejection. This is
+not installed VLESS, full matrix, platform or Internet acceptance.
 An offline install smoke passed on a disposable Ubuntu 24.04 host with the
 desktop runtime libraries used by the existing service fixture:
 `active/running`, `ExecMainStatus=0`, `NRestarts=0`, packaged

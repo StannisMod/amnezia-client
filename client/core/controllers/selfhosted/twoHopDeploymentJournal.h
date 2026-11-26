@@ -24,6 +24,7 @@ public:
     static std::optional<TwoHopDeploymentJournal> load(const QString &pairId, SecureQSettings &settings);
     QJsonObject toJson() const;
     TwoHopOperation operation() const { return m_operation; }
+    std::optional<TwoHopOperation> interruptedOperation() const { return m_interrupted; }
     SshIdentity reviewedIdentity(bool exit, const ServerCredentials &credentials) const;
     bool begin(SecureQSettings &settings);
     bool acknowledge(const TwoHopOperation &expected, const QString &requestDigest,
@@ -37,6 +38,7 @@ private:
     QJsonObject m_entry;
     QJsonObject m_exit;
     QJsonArray m_history;
+    std::optional<TwoHopOperation> m_interrupted;
 };
 }
 #endif

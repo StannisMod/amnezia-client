@@ -1,11 +1,14 @@
 #include "twoHopSshWorker.h"
 
 #include <QCryptographicHash>
+#include <QDebug>
 #include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSet>
+#include <QUuid>
 #include "core/utils/selfhosted/sshSession.h"
 #include "core/utils/selfhosted/pinnedSshSession.h"
 #include "secureQSettings.h"
@@ -21,6 +24,14 @@ QString quote(QString text)
 {
     text.replace('\'', QStringLiteral("'\\''"));
     return "'" + text + "'";
+}
+
+QString publicPython(const QString &script)
+{
+    // executeBoundedPublic deliberately rejects literal CR/LF. Encode PUBLIC
+    // source only; private action/profile bytes still travel exclusively SFTP.
+    return "python3 -I -c " + quote("import base64;exec(base64.b64decode('"
+        + QString::fromLatin1(script.toUtf8().toBase64()) + "'))");
 }
 
 QJsonObject object(const QByteArray &bytes)
@@ -49,6 +60,8 @@ bool validRuntime(const TwoHopOperation &operation, const QJsonObject &runtime)
         return false;
     if (operation.topology.entryProtocol == DockerContainer::SSXray)
         return runtime.value("entryTransport").toString() == "tcp+udp";
+    if (operation.topology.entryProtocol == DockerContainer::Xray)
+        return runtime.value("entryTransport").toString() == "tcp";
     if (runtime.value("entryTransport").toString() == "tcp+udp")
         return false;
     return (operation.topology.entryProtocol != DockerContainer::WireGuard
@@ -158,7 +171,7 @@ TwoHopWorkerResult TwoHopSshWorker::prepareEntryPersisted(const TwoHopOperation 
         return {};
     // Completion is a historical prepare receipt, not permission to discard the
     // pending record or activate admission. Reconciliation owns that transition.
-    return prepareEntry(plan, transport);
+    return prepareEntry(plan, transport, &settings);
 }
 
 std::optional<TwoHopEntryPlan> TwoHopSshWorker::pendingEntry(const QString &pairId,
@@ -307,7 +320,7 @@ TwoHopWorkerResult TwoHopSshWorker::prepareImagePersisted(const TwoHopOperation 
     if (!persistPending(settings, key, operation, plan.request()))
         return failed();
     const auto staging = plan.m_bundle.stage(plan.pairId(), plan.requestDigest(),
-        {{"runtime-context.pending", plan.m_context}}, transport);
+        {{"runtime-context.pending", plan.m_context}}, transport, &settings, plan.role());
     if (staging.error != ErrorCode::NoError)
         return failed(staging.error);
     QByteArray output;
@@ -458,19 +471,48 @@ bool TwoHopSshWorker::validPublicProtocolSpec(const QJsonObject &spec, const QSt
     const auto protocol = spec.value("protocol").toString();
     const bool openVpn = protocol == "amnezia-openvpn";
     const bool shadowsocks = protocol == "amnezia-ssxray";
+    const bool xray = protocol == "amnezia-xray";
+    const bool generatedProtection = spec.contains("headerProtection");
     static const QRegularExpression ipv4(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\z"));
     static const QRegularExpression subnet(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}\\z"));
-    if (spec.size() != 6 || protocol != expectedProtocol
-        || (protocol != "amnezia-wireguard" && protocol != "amnezia-awg2" && !openVpn && !shadowsocks)
+    if (spec.size() != (xray ? 8 : 6) + (generatedProtection ? 1 : 0) || protocol != expectedProtocol
+        || (generatedProtection && (protocol != "amnezia-awg2" || !spec.value("headerProtection").isBool()))
+        || (protocol != "amnezia-wireguard" && protocol != "amnezia-awg2" && !openVpn && !shadowsocks && !xray)
         || !ipv4.match(spec.value("endpoint").toString()).hasMatch()
         || !subnet.match(spec.value("network").toString()).hasMatch()
         || !spec.value("port").isDouble() || spec.value("port").toDouble() != spec.value("port").toInt()
         || spec.value("port").toInt() < 1 || spec.value("port").toInt() > 65535
         || !spec.value("mtu").isDouble() || spec.value("mtu").toDouble() != spec.value("mtu").toInt()
         || spec.value("mtu").toInt() < 576 || spec.value("mtu").toInt() > 1420
-        || (!openVpn && !shadowsocks && !spec.value("awg").isObject())
+        || (!openVpn && !shadowsocks && !xray && !spec.value("awg").isObject())
         || QJsonDocument(spec).toJson(QJsonDocument::Compact).size() > 16384)
         return false;
+    if (xray) {
+        static const QRegularExpression label(QStringLiteral("\\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\z"));
+        if (spec.keys() != QStringList({"endpoint", "mtu", "network", "port", "protocol",
+                                       "realityTarget", "serverName", "transport"})
+            || spec.value("transport").toString() != "tcp")
+            return false;
+        for (const auto &key : {"serverName", "realityTarget"}) {
+            const auto name = spec.value(key).toString();
+            const QHostAddress address(name);
+            if (QString::fromLatin1(key) == "realityTarget" && !address.isNull()) {
+                if (address.protocol() != QAbstractSocket::IPv4Protocol || address.toString() != name)
+                    return false;
+                for (const auto &prefix : {"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+                        "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+                        "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
+                        "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4"})
+                    if (address.isInSubnet(QHostAddress::parseSubnet(QString::fromLatin1(prefix)))) return false;
+                continue;
+            }
+            if (name.size() > 253 || !name.contains('.') || !address.isNull())
+                return false;
+            for (const auto &part : name.split('.'))
+                if (!label.match(part).hasMatch()) return false;
+        }
+        return true;
+    }
     if (shadowsocks)
         return spec.value("transport").isString() && spec.value("transport").toString() == "tcp+udp";
     if (openVpn)
@@ -727,7 +769,10 @@ TwoHopWorkerResult TwoHopSshWorker::removeServicePersisted(const TwoHopOperation
     if (!validated || validated->request() != plan.request()
         || !persistPending(settings, "Conf/twoHopPendingRemoval/" + plan.pairId()
             + (plan.isEntry() ? "/entry" : "/exit"), operation, plan.request()))
+    {
+        qWarning("Two-hop removal failed at durable-request");
         return failed();
+    }
     const auto request = plan.request();
     const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
     QByteArray output;
@@ -736,17 +781,179 @@ TwoHopWorkerResult TwoHopSshWorker::removeServicePersisted(const TwoHopOperation
             + "/host_service.py") + (plan.isEntry() ? " --entry" : "")
         + " --stop --state-dir " + quote(base + "/state") + " --request-base64 "
         + quote(QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())), output);
-    if (error != ErrorCode::NoError)
+    if (error != ErrorCode::NoError) {
+        qWarning("Two-hop removal failed at reviewed-host-stop");
+        const auto failure = object(output);
+        static const QSet<QString> categories {
+            "invalid_exit_service_removal", "exit_service_removal_revision_conflict",
+            "entry_removal_public_binding_changed", "entry_removal_listener_binding_changed",
+            "entry_listener_owner_changed", "entry_listener_container_changed",
+            "entry_listener_security_changed", "entry_listener_namespace_changed",
+            "entry_listener_mounts_changed", "private_input_cleanup_conflict",
+            "private_input_cleanup_changed", "unsafe_private_input_cleanup",
+            "unsafe_private_cleanup_file", "unsafe_private_cleanup_directory",
+            "two_hop_systemd_command_failed", "invalid_systemd_reply",
+            "foreign_or_overridden_exit_service_unit", "missing_exit_service_unit"};
+        if (failure.keys() == QStringList({"category", "failed", "version"}) && versionOne(failure)
+            && failure.value("failed").isBool() && failure.value("failed").toBool()
+            && categories.contains(failure.value("category").toString()))
+            qWarning().noquote() << "Two-hop removal public category:" << failure.value("category").toString();
         return failed(error);
+    }
     const auto receipt = object(output);
     if (receipt.size() != 7 || !receipt.value("complete").isBool()
         || receipt.value("requestDigest").toString() != plan.requestDigest())
+    {
+        qWarning("Two-hop removal failed at stop-receipt");
         return failed();
+    }
     for (const auto &field : {"version", "pairId", "operationId", "revision", "step"}) {
         if (receipt.value(field) != request.value(field))
             return failed();
     }
     return {ErrorCode::NoError, receipt.value("complete").toBool(), receipt};
+}
+
+TwoHopWorkerResult TwoHopSshWorker::rollbackPartialRolePersisted(const TwoHopOperation &operation,
+    SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    const bool entry = operation.step == TwoHopOperation::Step::RemoveEntry;
+    if (!operation.isValid() || !operation.pending
+        || (!entry && operation.step != TwoHopOperation::Step::RemoveExit))
+        return failed();
+    const auto bundle = TwoHopWorkerBundle::packaged();
+    if (!bundle) return failed();
+    const QString pair = operation.topology.id, role = entry ? "entry" : "exit";
+    QJsonObject plans;
+    const auto add = [&](const QString &kind, const QString &key, const auto &load) {
+        if (!settings.value(key).isValid()) return true;
+        TwoHopOperation original;
+        const auto plan = load(&original);
+        if (!plan || !original.pending || original.id != operation.id
+            || original.topology.toJson() != operation.topology.toJson()
+            || original.step != (entry ? TwoHopOperation::Step::PrepareEntry : TwoHopOperation::Step::PrepareExit)
+            || original.revision >= operation.revision || plan->bundleDigest() != bundle->digest())
+            return false;
+        plans.insert(kind, plan->request());
+        return true;
+    };
+    if (!add("image", "Conf/twoHopPendingImage/" + pair + "/" + role,
+             [&](TwoHopOperation *op) { return pendingImage(pair, role, settings, op); }))
+        return failed();
+    if (entry) {
+        // The entry material type deliberately cannot export an exit client.
+        if (!add("material", "Conf/twoHopPendingEntryMaterial/" + pair,
+                 [&](TwoHopOperation *op) { return pendingEntryMaterial(pair, settings, op); })
+            || !add("service", "Conf/twoHopPendingEntry/" + pair,
+                 [&](TwoHopOperation *op) { return pendingEntry(pair, settings, op); }))
+            return failed();
+    } else if (!add("material", "Conf/twoHopPendingExitMaterial/" + pair,
+                   [&](TwoHopOperation *op) { return pendingExitMaterial(pair, settings, op); })
+               || !add("identity", "Conf/twoHopPendingExitIdentity/" + pair,
+                   [&](TwoHopOperation *op) { return pendingExitIdentity(pair, settings, op); })
+               || !add("service", "Conf/twoHopPendingExitService/" + pair,
+                   [&](TwoHopOperation *op) { return pendingExitService(pair, settings, op); })) {
+        return failed();
+    }
+    const QJsonObject request {{"version", 1}, {"pairId", pair}, {"operationId", operation.id},
+        {"revision", QString::number(operation.revision)}, {"step", TwoHopOperation::stepName(operation.step)},
+        {"workerBundle", bundle->digest()},
+        {"topologyDigest", hash(QJsonDocument(operation.topology.toJson()).toJson(QJsonDocument::Compact))},
+        {"plans", plans}};
+    const auto bytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    const auto digest = hash(bytes);
+    if (!persistPending(settings, "Conf/twoHopPendingRemoval/" + pair + "/" + role + "-rollback",
+                        operation, request))
+        return failed();
+    // Public-only bootstrap also covers cancellation before the first worker
+    // upload. No key, profile or dummy runtime context is installed to cancel.
+    const auto staged = bundle->stage(pair, digest, {}, transport, &settings, role);
+    if (staged.error != ErrorCode::NoError) return failed(staged.error);
+    // Keep the manifest-addressed public transfer while rollback is pending.
+    // Repeated polls verify/reuse its files instead of uploading the modules
+    // again. The coordinator cleans all role transfers before its durable ack.
+    QByteArray output;
+    const auto error = transport.runPublicCommand(
+        "sudo -n python3 -B -E -s " + quote(staged.workers + "/host_service.py")
+        + " --rollback --state-dir " + quote(staged.state) + " --request-base64 "
+        + quote(QString::fromLatin1(bytes.toBase64())), output);
+    if (error != ErrorCode::NoError) return failed(error);
+    const auto receipt = object(output);
+    if (receipt.size() != 7 || !receipt.value("complete").isBool()
+        || receipt.value("requestDigest").toString() != digest)
+        return failed();
+    for (const auto &field : {"version", "pairId", "operationId", "revision", "step"})
+        if (receipt.value(field) != request.value(field)) return failed();
+    return {ErrorCode::NoError, receipt.value("complete").toBool(), receipt};
+}
+
+TwoHopWorkerResult TwoHopSshWorker::verifyUnpreparedRoleAbsentPersisted(const TwoHopOperation &operation,
+    SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    const bool entry = operation.step == TwoHopOperation::Step::RemoveEntry;
+    if (!operation.isValid() || !operation.pending
+        || (!entry && operation.step != TwoHopOperation::Step::RemoveExit)
+        || settings.value((entry ? "Conf/twoHopPendingEntry/" : "Conf/twoHopPendingExitService/")
+                          + operation.topology.id).isValid())
+        return failed();
+    const QJsonObject request {{"version", 1}, {"pairId", operation.topology.id}, {"operationId", operation.id},
+        {"revision", QString::number(operation.revision)}, {"step", TwoHopOperation::stepName(operation.step)},
+        {"topologyDigest", hash(QJsonDocument(operation.topology.toJson()).toJson(QJsonDocument::Compact))},
+        {"check", "unprepared-role-absent"}};
+    if (!persistPending(settings, "Conf/twoHopPendingRemoval/" + operation.topology.id
+                        + (entry ? "/entry-absence" : "/exit-absence"), operation, request))
+        return failed();
+    // Real read-only absence proof, never a synthetic successful deletion.
+    const auto script = QStringLiteral(
+        "# two_hop_unprepared_role_absence_v1\n"
+        "import base64,hashlib,json,os,pathlib,re,stat,subprocess,sys,uuid\n"
+        "assert os.geteuid()==0\n"
+        "raw=base64.b64decode(sys.argv[1],validate=True);q=json.loads(raw)\n"
+        "assert set(q)=={'version','pairId','operationId','revision','step','topologyDigest','check'}\n"
+        "assert type(q['version']) is int and q['version']==1 and q['check']=='unprepared-role-absent'\n"
+        "assert all(str(uuid.UUID(q[k]))==q[k] and uuid.UUID(q[k]).int for k in ('pairId','operationId'))\n"
+        "assert re.fullmatch('[1-9][0-9]{0,19}',q['revision']) and re.fullmatch('[0-9a-f]{64}',q['topologyDigest'])\n"
+        "assert q['step'] in ('remove-entry','remove-exit')\n"
+        "role=q['step'][7:];base=pathlib.Path('/opt/amnezia/two-hop')/q['pairId'];state=base/'state'\n"
+        "assert base.resolve()==base and state.resolve()==state\n"
+        "for p in base.parents:\n"
+        " if os.path.lexists(p):\n"
+        "  s=p.lstat();assert stat.S_ISDIR(s.st_mode) and s.st_uid==0 and s.st_mode&0o022==0\n"
+        "for p in (base,state):\n"
+        " if os.path.lexists(p):\n"
+        "  s=p.lstat();assert stat.S_ISDIR(s.st_mode) and s.st_uid==0 and s.st_mode&0o077==0\n"
+        "leaves=([ 'gateway.json','gateway.pending','request.json','request.pending',\n"
+        " 'entry-material','entry-material-job.json','entry-users','entry-listener-state','gateway-runtime-state']\n"
+        " if role=='entry' else ['exit-material','exit-material-job.json','exit-identity',\n"
+        " 'exit-identity-job.json','exit-runtime-state'])\n"
+        "leaves += [role+'-service.json',role+'-service-job.json',role+'-service-control.json',\n"
+        " 'private-export-receipts.json','private-export-removal.json','private-input-receipts.json']\n"
+        "assert not any(os.path.lexists(state/p) for p in leaves)\n"
+        "unit='amnezia-two-hop-'+q['pairId']+'-'+role+'.service'\n"
+        "assert not any(os.path.lexists(pathlib.Path(p)/unit) for p in (\n"
+        " '/etc/systemd/system','/etc/systemd/system/multi-user.target.wants'))\n"
+        "s=subprocess.run(['systemctl','show',unit,'--property=LoadState','--property=ActiveState'],\n"
+        " stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5)\n"
+        "properties=dict(line.split('=',1) for line in s.stdout.decode().splitlines() if '=' in line)\n"
+        "assert s.returncode in (0,1) and properties.get('LoadState')=='not-found' and properties.get('ActiveState')=='inactive'\n"
+        "s=subprocess.run(['docker','container','ls','-aq','--filter','label=org.amnezia.two-hop.pair='+q['pairId']],\n"
+        " stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5)\n"
+        "assert s.returncode==0 and not s.stdout.strip()\n"
+        "out={k:q[k] for k in ('version','pairId','operationId','revision','step')}\n"
+        "out.update(requestDigest=hashlib.sha256(raw).hexdigest(),complete=True,absent=True)\n"
+        "print(json.dumps(out,sort_keys=True,separators=(',',':')))\n");
+    QByteArray output;
+    const auto bytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    const auto error = transport.runPublicCommand("sudo -n " + publicPython(script) + " "
+        + quote(QString::fromLatin1(bytes.toBase64())), output);
+    if (error != ErrorCode::NoError) return failed(error);
+    const auto receipt = object(output);
+    if (receipt.size() != 8 || !receipt.value("complete").isBool() || !receipt.value("complete").toBool()
+        || !receipt.value("absent").isBool() || !receipt.value("absent").toBool()
+        || receipt.value("requestDigest").toString() != hash(bytes)) return failed();
+    for (const auto &field : {"version", "pairId", "operationId", "revision", "step"})
+        if (receipt.value(field) != request.value(field)) return failed();
+    return {ErrorCode::NoError, true, receipt};
 }
 
 std::optional<TwoHopEntryActivationPlan> TwoHopEntryActivationPlan::create(
@@ -824,6 +1031,484 @@ std::optional<TwoHopEntryActivationPlan> TwoHopSshWorker::pendingEntryActivation
     if (plan && operation)
         *operation = op;
     return plan;
+}
+
+namespace {
+bool userUuid(const QString &value)
+{
+    static const QRegularExpression pattern(QStringLiteral(
+        "\\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\z"));
+    return pattern.match(value).hasMatch();
+}
+
+bool userRevision(const QJsonValue &value)
+{
+    static const QRegularExpression pattern(QStringLiteral("\\A(?:0|[1-9][0-9]{0,17})\\z"));
+    return value.isString() && pattern.match(value.toString()).hasMatch();
+}
+
+bool userDigest(const QJsonValue &value)
+{
+    static const QRegularExpression pattern(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    return value.isString() && pattern.match(value.toString()).hasMatch();
+}
+
+QString usersCommand(const TwoHopEntryPlan &plan, const QString &mode)
+{
+    const auto base = "/opt/amnezia/two-hop/" + plan.pairId();
+    return "sudo -n python3 -B -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/host_service.py")
+        + " --entry --" + mode + " --state-dir " + quote(base + "/state");
+}
+
+bool validUsersPlan(const TwoHopEntryPlan &plan)
+{
+    const auto request = plan.request();
+    const QUuid pair(plan.pairId());
+    return !pair.isNull() && pair.toString(QUuid::WithoutBraces) == plan.pairId()
+        && userDigest(plan.bundleDigest()) && request.size() == 9
+        && versionOne(request) && request.value("step").toString() == "prepare-entry";
+}
+
+bool usersBusy(const TwoHopEntryPlan &plan, const QJsonObject &receipt)
+{
+    return receipt.keys() == QStringList({"busy", "pairId", "planDigest", "version"}) && versionOne(receipt)
+        && receipt.value("pairId").toString() == plan.pairId()
+        && receipt.value("planDigest").toString() == plan.requestDigest()
+        && receipt.value("busy").isBool() && receipt.value("busy").toBool();
+}
+
+bool validUserName(const QJsonValue &name)
+{
+    if (!name.isString() || name.toString().size() > 128) return false;
+    for (const auto character : name.toString())
+        if (character.unicode() < 32 || character.unicode() == 127) return false;
+    return true;
+}
+
+ErrorCode stageUserAction(const QByteArray &bytes, TwoHopSshTransport &transport, QString &path,
+    SecureQSettings &settings, const QString &pairId, quint64 *owner = nullptr)
+{
+    path.clear();
+    QByteArray output;
+    auto error = transport.runPublicCommand("id -u", output);
+    if (error != ErrorCode::NoError) return error;
+    const auto uid = output.trimmed();
+    bool parsed = false;
+    const auto number = uid.toULongLong(&parsed);
+    if (!parsed || number >= 4294967295ULL || QByteArray::number(number) != uid)
+        return ErrorCode::SshInternalError;
+    if (owner) *owner = number;
+    const auto key = "Conf/twoHopStagedUserActions/" + pairId;
+    const auto previous = settings.value(key);
+    const auto document = QJsonDocument::fromJson(previous.toByteArray());
+    if (previous.isValid() && !document.isObject()) return ErrorCode::SshInternalError;
+    auto records = document.object();
+    const QJsonObject record {{"uid", QString::fromLatin1(uid)}, {"bytes", bytes.size()}};
+    const auto transferId = hash(bytes) + "-" + QString::fromLatin1(uid);
+    if ((records.contains(transferId) && records.value(transferId) != record)
+        || (!records.contains(transferId) && records.size() >= 1024))
+        return ErrorCode::SshInternalError;
+    records.insert(transferId, record);
+    const auto saved = QJsonDocument(records).toJson(QJsonDocument::Compact);
+    settings.setValue(key, saved);
+    if (!settings.sync() || settings.value(key).toByteArray() != saved) return ErrorCode::SshInternalError;
+    const auto directory = "/var/tmp/amnezia-two-hop-user-" + QString::fromLatin1(uid) + "-" + hash(bytes);
+    // Only path, size and digest enter argv. The private label/action stays in SFTP.
+    const auto script = QStringLiteral(
+        "import hashlib,os,pathlib,stat,sys\n"
+        "p=pathlib.Path(sys.argv[1]);uid=int(sys.argv[2]);assert os.geteuid()==uid\n"
+        "try:p.mkdir(mode=0o700)\n"
+        "except FileExistsError:pass\n"
+        "s=p.lstat();assert p.resolve()==p and stat.S_ISDIR(s.st_mode) and s.st_uid==uid and s.st_mode&0o7777==0o700\n"
+        "f=p/'request.json'\n"
+        "try:fd=os.open(f,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)\n"
+        "except FileNotFoundError:print('empty');sys.exit(0)\n"
+        "with os.fdopen(fd,'rb') as source:\n"
+        " a=os.fstat(source.fileno());assert stat.S_ISREG(a.st_mode) and a.st_uid==uid and a.st_nlink==1 and a.st_mode&0o7777==0o600 and a.st_size==int(sys.argv[3])\n"
+        " raw=source.read(8193);b=os.fstat(source.fileno())\n"
+        " assert len(raw)==a.st_size and (a.st_ino,a.st_dev,a.st_mtime_ns,a.st_ctime_ns,a.st_size)==(b.st_ino,b.st_dev,b.st_mtime_ns,b.st_ctime_ns,b.st_size)\n"
+        " assert hashlib.sha256(raw).hexdigest()==sys.argv[4]\n"
+        "print('present')\n");
+    error = transport.runPublicCommand(publicPython(script) + " " + quote(directory)
+        + " " + QString::fromLatin1(uid) + " " + QString::number(bytes.size()) + " " + hash(bytes), output);
+    if (error != ErrorCode::NoError) return error;
+    if (output.trimmed() != "empty" && output.trimmed() != "present") return ErrorCode::SshInternalError;
+    path = directory + "/request.json";
+    return output.trimmed() == "present" ? ErrorCode::NoError : transport.uploadPrivate(path, bytes);
+}
+
+ErrorCode cleanStagedUserActionMetadata(const QString &path, qint64 size, const QString &digest,
+    TwoHopSshTransport &transport, const QString &owner = {})
+{
+    const auto script = QStringLiteral(
+        "import hashlib,os,pathlib,stat,sys\n"
+        "p=pathlib.Path(sys.argv[1]);d=p.parent;uid=int(sys.argv[4]) if len(sys.argv)>4 else os.geteuid()\n"
+        "assert os.geteuid() in (0,uid)\n"
+        "if not os.path.lexists(d):print('cleaned');sys.exit(0)\n"
+        "s=d.lstat()\n"
+        "assert d.resolve()==d and stat.S_ISDIR(s.st_mode) and s.st_uid==uid and s.st_mode&0o7777==0o700\n"
+        "assert set(x.name for x in d.iterdir())<={'request.json'}\n"
+        "if not os.path.lexists(p):d.rmdir();print('cleaned');sys.exit(0)\n"
+        "fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)\n"
+        "with os.fdopen(fd,'rb') as f:\n"
+        " s=os.fstat(f.fileno());assert stat.S_ISREG(s.st_mode) and s.st_uid==uid and s.st_nlink==1 and s.st_mode&0o7777==0o600 and s.st_size==int(sys.argv[2])\n"
+        " raw=f.read(8193);after=os.fstat(f.fileno())\n"
+        " fields=('st_dev','st_ino','st_uid','st_mode','st_nlink','st_size','st_mtime_ns','st_ctime_ns')\n"
+        " assert all(getattr(s,k)==getattr(after,k) for k in fields) and hashlib.sha256(raw).hexdigest()==sys.argv[3]\n"
+        "current=p.lstat();assert all(getattr(after,k)==getattr(current,k) for k in fields)\n"
+        "p.unlink();d.rmdir();print('cleaned')\n");
+    QByteArray output;
+    const auto error = transport.runPublicCommand((owner.isEmpty() ? QString() : QString("sudo -n "))
+        + publicPython(script) + " " + quote(path)
+        + " " + QString::number(size) + " " + digest + (owner.isEmpty() ? QString() : " " + owner), output);
+    return error != ErrorCode::NoError ? error
+        : output.trimmed() == "cleaned" ? ErrorCode::NoError : ErrorCode::SshInternalError;
+}
+
+ErrorCode cleanStagedUserAction(const QString &path, const QByteArray &bytes, TwoHopSshTransport &transport,
+    SecureQSettings &settings, const QString &pairId)
+{
+    const auto error = cleanStagedUserActionMetadata(path, bytes.size(), hash(bytes), transport);
+    if (error != ErrorCode::NoError) return error;
+    const auto key = "Conf/twoHopStagedUserActions/" + pairId;
+    const auto document = QJsonDocument::fromJson(settings.value(key).toByteArray());
+    if (!document.isObject()) return ErrorCode::SshInternalError;
+    auto records = document.object();
+    const auto owner = path.section("amnezia-two-hop-user-", 1).section('-', 0, 0);
+    records.remove(hash(bytes) + "-" + owner);
+    settings.setValue(key, QJsonDocument(records).toJson(QJsonDocument::Compact));
+    return settings.sync() ? ErrorCode::NoError : ErrorCode::SshInternalError;
+}
+
+bool validUserExportAction(const TwoHopEntryPlan &plan, const QJsonObject &action)
+{
+    return validUsersPlan(plan) && action.keys() == QStringList({
+        "pairId", "planDigest", "userId", "usersConfigDigest", "usersRevision", "version"})
+        && versionOne(action) && action.value("pairId").toString() == plan.pairId()
+        && action.value("planDigest").toString() == plan.requestDigest()
+        && userUuid(action.value("userId").toString()) && userRevision(action.value("usersRevision"))
+        && userDigest(action.value("usersConfigDigest"));
+}
+
+bool validUserSnapshot(const TwoHopEntryPlan &plan, const QJsonObject &action,
+                       const QString &materialDigest, const QByteArray &bytes)
+{
+    const auto snapshot = object(bytes);
+    return !bytes.isEmpty() && bytes.size() <= 131072 && snapshot.size() == 7 && versionOne(snapshot)
+        && snapshot.value("pairId").toString() == plan.pairId()
+        && snapshot.value("requestDigest").toString() == hash(QJsonDocument(action).toJson(QJsonDocument::Compact))
+        && snapshot.value("planDigest").toString() == plan.requestDigest()
+        && snapshot.value("materialDigest").toString() == materialDigest
+        && snapshot.value("protocol") == plan.request().value("runtime").toObject().value("entryProtocol")
+        && snapshot.value("nativeProfile").isString() && !snapshot.value("nativeProfile").toString().isEmpty();
+}
+}
+
+TwoHopWorkerResult TwoHopSshWorker::listEntryUsers(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
+{
+    if (!validUsersPlan(plan)) return failed();
+    QByteArray output;
+    const auto error = transport.runPublicCommand(usersCommand(plan, "list-users"), output);
+    if (error != ErrorCode::NoError) return failed(error);
+    if (output.size() > 262144) return failed();
+    const auto receipt = object(output);
+    if (usersBusy(plan, receipt)) return {ErrorCode::NoError, false, receipt};
+    if (receipt.keys() != QStringList({"baseDigest", "pairId", "planDigest", "revision", "users",
+                                      "usersConfigDigest", "version"})
+        || !versionOne(receipt) || receipt.value("pairId").toString() != plan.pairId()
+        || receipt.value("planDigest").toString() != plan.requestDigest()
+        || !userDigest(receipt.value("baseDigest")) || !userDigest(receipt.value("usersConfigDigest"))
+        || !userRevision(receipt.value("revision")) || !receipt.value("users").isArray())
+        return failed();
+    const auto users = receipt.value("users").toArray();
+    if (users.size() > 1024) return failed();
+    QSet<QString> identifiers;
+    for (const auto &value : users) {
+        const auto user = value.toObject();
+        const auto id = user.value("id").toString();
+        if (!value.isObject() || user.keys() != QStringList({"id", "name", "revoked"})
+            || !userUuid(id) || identifiers.contains(id) || !validUserName(user.value("name"))
+            || !user.value("revoked").isBool()) return failed();
+        identifiers.insert(id);
+    }
+    return {ErrorCode::NoError, true, receipt};
+}
+
+ErrorCode TwoHopSshWorker::cleanEntryUserTransfersPersisted(const QString &pairId,
+    SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    const QUuid pair(pairId);
+    if (pair.isNull() || pair.toString(QUuid::WithoutBraces) != pairId) return ErrorCode::SshInternalError;
+    const auto key = "Conf/twoHopStagedUserActions/" + pairId;
+    const auto saved = settings.value(key);
+    if (!saved.isValid()) return ErrorCode::NoError;
+    const auto document = QJsonDocument::fromJson(saved.toByteArray());
+    if (!document.isObject() || document.object().size() > 1024) return ErrorCode::SshInternalError;
+    const auto records = document.object();
+    static const QRegularExpression uid(QStringLiteral("\\A(?:0|[1-9][0-9]{0,9})\\z"));
+    for (auto it = records.begin(); it != records.end(); ++it) {
+        const auto record = it.value().toObject();
+        const auto owner = record.value("uid").toString();
+        const auto size = record.value("bytes");
+        if (it.key() != it.key().left(64) + "-" + owner || !userDigest(it.key().left(64)) || !it.value().isObject()
+            || record.keys() != QStringList({"bytes", "uid"}) || !uid.match(owner).hasMatch()
+            || owner.toULongLong() >= 4294967295ULL || !size.isDouble()
+            || size.toDouble() != size.toInt() || size.toInt() < 1 || size.toInt() > 8192)
+            return ErrorCode::SshInternalError;
+    }
+    auto remaining = records;
+    for (auto it = records.begin(); it != records.end(); ++it) {
+        const auto record = it.value().toObject();
+        const auto path = "/var/tmp/amnezia-two-hop-user-" + record.value("uid").toString()
+            + "-" + it.key().left(64) + "/request.json";
+        const auto error = cleanStagedUserActionMetadata(path, record.value("bytes").toInt(),
+            it.key().left(64), transport, record.value("uid").toString());
+        if (error != ErrorCode::NoError) return error;
+        remaining.remove(it.key());
+        settings.setValue(key, QJsonDocument(remaining).toJson(QJsonDocument::Compact));
+        if (!settings.sync()) return ErrorCode::SshInternalError;
+    }
+    return ErrorCode::NoError;
+}
+
+bool TwoHopSshWorker::entryUserExportMatchesCurrentState(const TwoHopEntryPlan &plan,
+    const QJsonObject &action, const QJsonObject &users)
+{
+    if (!validUserExportAction(plan, action) || !versionOne(users)
+        || users.keys() != QStringList({"baseDigest", "pairId", "planDigest", "revision", "users",
+                                       "usersConfigDigest", "version"})
+        || users.value("pairId") != action.value("pairId") || users.value("planDigest") != action.value("planDigest")
+        || !userDigest(users.value("baseDigest")) || !users.value("users").isArray()
+        || users.value("revision") != action.value("usersRevision")
+        || users.value("usersConfigDigest") != action.value("usersConfigDigest")) return false;
+    int matches = 0;
+    for (const auto &value : users.value("users").toArray()) {
+        const auto user = value.toObject();
+        if (user.value("id") == action.value("userId")) {
+            if (!user.value("revoked").isBool() || user.value("revoked").toBool()) return false;
+            ++matches;
+        }
+    }
+    return matches == 1;
+}
+
+TwoHopWorkerResult TwoHopSshWorker::manageEntryUserPersisted(const TwoHopEntryPlan &plan,
+    const QJsonObject &action, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    const auto failure = [](const char *stage, ErrorCode error = ErrorCode::SshInternalError) {
+        qWarning("Two-hop user mutation failed at %s (code %d)", stage, static_cast<int>(error));
+        return failed(error);
+    };
+    if (!validUsersPlan(plan) || action.keys() != QStringList({"action", "expectedRevision", "name", "operationId", "pairId",
+                                     "planDigest", "userId", "version"})
+        || !versionOne(action) || action.value("pairId").toString() != plan.pairId()
+        || action.value("planDigest").toString() != plan.requestDigest()
+        || !userUuid(action.value("operationId").toString()) || !userUuid(action.value("userId").toString())
+        || !userRevision(action.value("expectedRevision")) || !validUserName(action.value("name"))
+        || (action.value("action").toString() != "issue" && action.value("action").toString() != "revoke"
+            && action.value("action").toString() != "rotate-shared"))
+        return failure("validation");
+    const auto bytes = QJsonDocument(action).toJson(QJsonDocument::Compact);
+    if (bytes.size() > 8192) return failure("request-size");
+    const auto key = "Conf/twoHopUserActions/" + plan.pairId() + "/" + action.value("operationId").toString();
+    const auto old = settings.value(key + "/request");
+    if (old.isValid() && old.toByteArray() != bytes) return failure("request-conflict");
+    settings.setValue(key + "/request", bytes);
+    if (!settings.sync() || settings.value(key + "/request").toByteArray() != bytes) return failure("durable-request");
+    QString path;
+    auto error = stageUserAction(bytes, transport, path, settings, plan.pairId());
+    if (error != ErrorCode::NoError) return failure("private-staging", error);
+    QByteArray output;
+    error = transport.runPublicCommand(usersCommand(plan, "manage-user") + " --user-request " + quote(path)
+        + " --user-request-sha256 " + hash(bytes), output);
+    if (error != ErrorCode::NoError) return failure("remote-mutation", error);
+    const auto receipt = object(output);
+    if (usersBusy(plan, receipt)) return {ErrorCode::NoError, false, receipt};
+    const auto committed = receipt.value("receipt").toObject();
+    if (receipt.size() != 8 || !versionOne(receipt) || receipt.value("pairId").toString() != plan.pairId()
+        || receipt.value("planDigest").toString() != plan.requestDigest()
+        || receipt.value("actionDigest").toString() != hash(bytes)
+        || !receipt.value("committed").isBool() || !receipt.value("committed").toBool()
+        || !receipt.value("applied").isBool() || !userRevision(receipt.value("currentRevision"))
+        || committed.keys() != QStringList({"action", "baseDigest", "operationId", "requestDigest",
+                                           "revision", "userId", "version"})
+        || !versionOne(committed) || !userDigest(committed.value("baseDigest"))
+        || !userDigest(committed.value("requestDigest")) || !userRevision(committed.value("revision"))
+        || committed.value("operationId") != action.value("operationId")
+        || committed.value("userId") != action.value("userId") || committed.value("action") != action.value("action")
+        || receipt.value("currentRevision").toString().toULongLong() < committed.value("revision").toString().toULongLong())
+        return failure("receipt");
+    settings.setValue(key + "/receipt", QJsonDocument(receipt).toJson(QJsonDocument::Compact));
+    if (!settings.sync()) return failure("durable-receipt");
+    error = cleanStagedUserAction(path, bytes, transport, settings, plan.pairId());
+    if (error != ErrorCode::NoError) return failure("private-staging-cleanup", error);
+    return {ErrorCode::NoError, receipt.value("applied").toBool(), receipt};
+}
+
+ErrorCode TwoHopSshWorker::fetchEntryUserProfilePersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,
+    const QString &materialDigest, SecureQSettings &settings, TwoHopSshTransport &transport, QByteArray &payload,
+    bool *pending)
+{
+    const auto failure = [](const char *stage, ErrorCode error = ErrorCode::SshInternalError) {
+        qWarning("Two-hop user export failed at %s (code %d)", stage, static_cast<int>(error));
+        return error;
+    };
+    payload.clear();
+    if (pending) *pending = false;
+    if (!validUserExportAction(plan, action) || !userDigest(materialDigest)) return failure("validation");
+    const auto bytes = QJsonDocument(action).toJson(QJsonDocument::Compact);
+    const auto digest = hash(bytes);
+    const auto key = "Conf/twoHopUserProfiles/" + plan.pairId() + "/" + digest;
+    const auto intent = QJsonDocument(QJsonObject{{"version", 1}, {"plan", plan.request()},
+        {"action", action}, {"materialDigest", materialDigest}}).toJson(QJsonDocument::Compact);
+    const auto previous = settings.value(key + "/request");
+    if (previous.isValid() && previous.toByteArray() != intent) return failure("request-conflict");
+    settings.setValue(key + "/request", intent);
+    if (!settings.sync()) return failure("durable-request");
+    QString staging;
+    quint64 uid = 0;
+    auto error = stageUserAction(bytes, transport, staging, settings, plan.pairId(), &uid);
+    if (error != ErrorCode::NoError) return failure("private-staging", error);
+    const auto old = object(settings.value(key + "/export").toByteArray());
+    if (!old.isEmpty() && old.value("uid").toDouble(-1) != static_cast<double>(uid)
+        && !settings.value(key + "/cleaned").toBool()) return failure("export-owner");
+    QByteArray output;
+    error = transport.runPublicCommand(usersCommand(plan, "export-user") + " --uid " + QString::number(uid)
+        + " --user-request " + quote(staging) + " --user-request-sha256 " + digest, output);
+    if (error != ErrorCode::NoError) return failure("remote-export", error);
+    const auto receipt = object(output);
+    if (usersBusy(plan, receipt)) {
+        if (!pending) return failure("pending-without-retry");
+        *pending = true;
+        return ErrorCode::NoError;
+    }
+    const auto path = "/var/lib/amnezia-two-hop-user-exports/" + QString::number(uid) + "-" + digest + "/device-profile.json";
+    const double size = receipt.value("bytes").toDouble(-1);
+    if (receipt.size() != 8 || !versionOne(receipt) || receipt.value("pairId").toString() != plan.pairId()
+        || receipt.value("requestDigest").toString() != digest
+        || receipt.value("materialDigest").toString() != materialDigest
+        || !receipt.value("uid").isDouble() || receipt.value("uid").toDouble() != static_cast<double>(uid)
+        || receipt.value("path").toString() != path || size < 1 || size > 131072
+        || size != static_cast<qint64>(size) || !userDigest(receipt.value("sha256")))
+        return failure("receipt");
+    if (!old.isEmpty() && old != receipt && !settings.value(key + "/cleaned").toBool())
+        return failure("export-conflict");
+    settings.setValue(key + "/export", QJsonDocument(receipt).toJson(QJsonDocument::Compact));
+    settings.setValue(key + "/cleaned", false);
+    if (!settings.sync()) return failure("durable-export");
+    QByteArray candidate;
+    error = transport.downloadPrivate(path, static_cast<qint64>(size),
+                                      receipt.value("sha256").toString().toLatin1(), candidate);
+    if (error != ErrorCode::NoError) return failure("private-download", error);
+    if (candidate.size() != static_cast<qint64>(size) || hash(candidate) != receipt.value("sha256").toString()
+        || !validUserSnapshot(plan, action, materialDigest, candidate)) return failure("private-snapshot");
+    settings.setValue(key + "/private", candidate);
+    if (!settings.sync() || settings.value(key + "/private").toByteArray() != candidate)
+        return failure("durable-private-snapshot");
+    error = cleanStagedUserAction(staging, bytes, transport, settings, plan.pairId());
+    if (error != ErrorCode::NoError) return failure("private-staging-cleanup", error);
+    payload = candidate;
+    return ErrorCode::NoError;
+}
+
+ErrorCode TwoHopSshWorker::cleanEntryUserProfilePersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,
+    const QString &materialDigest, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    if (!validUserExportAction(plan, action) || !userDigest(materialDigest)) return ErrorCode::SshInternalError;
+    const auto bytes = QJsonDocument(action).toJson(QJsonDocument::Compact);
+    const auto digest = hash(bytes);
+    const auto key = "Conf/twoHopUserProfiles/" + plan.pairId() + "/" + digest;
+    const auto payload = settings.value(key + "/private").toByteArray();
+    const auto receipt = object(settings.value(key + "/export").toByteArray());
+    if (!validUserSnapshot(plan, action, materialDigest, payload)
+        || receipt.value("sha256").toString() != hash(payload)) return ErrorCode::SshInternalError;
+    QString staging;
+    quint64 uid = 0;
+    auto error = stageUserAction(bytes, transport, staging, settings, plan.pairId(), &uid);
+    if (error != ErrorCode::NoError) return error;
+    if (receipt.value("uid").toDouble(-1) != static_cast<double>(uid)) return ErrorCode::SshInternalError;
+    QByteArray output;
+    error = transport.runPublicCommand(usersCommand(plan, "clean-user-export") + " --uid " + QString::number(uid)
+        + " --sha256 " + hash(payload) + " --user-request " + quote(staging)
+        + " --user-request-sha256 " + digest, output);
+    if (error != ErrorCode::NoError) return error;
+    const auto cleaned = object(output);
+    if (cleaned.size() != 5 || !versionOne(cleaned) || cleaned.value("pairId").toString() != plan.pairId()
+        || cleaned.value("requestDigest").toString() != digest || !cleaned.value("uid").isDouble()
+        || cleaned.value("uid").toDouble() != static_cast<double>(uid)
+        || !cleaned.value("cleaned").isBool() || !cleaned.value("cleaned").toBool()) return ErrorCode::SshInternalError;
+    settings.setValue(key + "/cleaned", true);
+    if (!settings.sync()) return ErrorCode::SshInternalError;
+    return cleanStagedUserAction(staging, bytes, transport, settings, plan.pairId());
+}
+
+ErrorCode TwoHopSshWorker::discardEntryUserProfilePersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,
+    const QString &materialDigest, SecureQSettings &settings, TwoHopSshTransport &transport)
+{
+    const auto failure = [](const char *stage) {
+        qWarning("Two-hop private export cancellation failed at %s", stage);
+        return ErrorCode::SshInternalError;
+    };
+    if (!validUserExportAction(plan, action) || !userDigest(materialDigest)) return failure("validation");
+    const auto bytes = QJsonDocument(action).toJson(QJsonDocument::Compact);
+    const auto digest = hash(bytes);
+    const auto key = "Conf/twoHopUserProfiles/" + plan.pairId() + "/" + digest;
+    const auto intent = QJsonDocument(QJsonObject{{"version", 1}, {"plan", plan.request()},
+        {"action", action}, {"materialDigest", materialDigest}}).toJson(QJsonDocument::Compact);
+    const auto previous = settings.value(key + "/request");
+    if (previous.isValid() && previous.toByteArray() != intent) return ErrorCode::SshInternalError;
+    settings.setValue(key + "/request", intent);
+    if (!settings.sync()) return ErrorCode::SshInternalError;
+    QString staging;
+    quint64 uid = 0;
+    auto error = stageUserAction(bytes, transport, staging, settings, plan.pairId(), &uid);
+    if (error != ErrorCode::NoError) return failure("private-action-stage");
+    QByteArray output;
+    const auto arguments = " --uid " + QString::number(uid) + " --user-request " + quote(staging)
+        + " --user-request-sha256 " + digest;
+    const auto old = object(settings.value(key + "/export").toByteArray());
+    if (!old.isEmpty() && old.value("uid").toDouble(-1) != static_cast<double>(uid))
+        return ErrorCode::SshInternalError;
+    error = transport.runPublicCommand(usersCommand(plan, "inspect-user-export") + arguments, output);
+    if (error != ErrorCode::NoError) {
+        // Only accept a fixed category, never arbitrary stderr/profile bytes.
+        const auto category = QString::fromUtf8(output.trimmed());
+        static const QRegularExpression safe(QStringLiteral("\\Atwo_hop_exit_service_failed(?::[a-z_]+)?\\z"));
+        if (safe.match(category).hasMatch()) qWarning().noquote() << category;
+        return failure("inspect-command");
+    }
+    const auto receipt = object(output);
+    if (!versionOne(receipt) || receipt.value("pairId").toString() != plan.pairId()
+        || receipt.value("requestDigest").toString() != digest || !receipt.value("uid").isDouble()
+        || receipt.value("uid").toDouble(-1) != static_cast<double>(uid)) return failure("inspect-receipt");
+    const bool missing = receipt.size() == 5 && receipt.value("missing").isBool()
+        && receipt.value("missing").toBool();
+    if (!missing) {
+        const auto path = "/var/lib/amnezia-two-hop-user-exports/" + QString::number(uid) + "-" + digest + "/device-profile.json";
+        const auto size = receipt.value("bytes").toDouble(-1);
+        if (receipt.size() != 8 || receipt.value("materialDigest").toString() != materialDigest
+            || receipt.value("path").toString() != path || size < 1 || size > 131072
+            || size != static_cast<qint64>(size) || !userDigest(receipt.value("sha256"))
+            || (!old.isEmpty() && old != receipt)) return ErrorCode::SshInternalError;
+        // Persist the recovered public hash before deleting anything remotely.
+        settings.setValue(key + "/export", QJsonDocument(receipt).toJson(QJsonDocument::Compact));
+        if (!settings.sync()) return ErrorCode::SshInternalError;
+        error = transport.runPublicCommand(usersCommand(plan, "clean-user-export") + arguments
+            + " --sha256 " + receipt.value("sha256").toString(), output);
+        if (error != ErrorCode::NoError) return error;
+        const auto cleaned = object(output);
+        if (cleaned.size() != 5 || !versionOne(cleaned) || cleaned.value("pairId").toString() != plan.pairId()
+            || cleaned.value("requestDigest").toString() != digest || !cleaned.value("uid").isDouble()
+            || cleaned.value("uid").toDouble(-1) != static_cast<double>(uid)
+            || !cleaned.value("cleaned").isBool() || !cleaned.value("cleaned").toBool())
+            return ErrorCode::SshInternalError;
+    }
+    error = cleanStagedUserAction(staging, bytes, transport, settings, plan.pairId());
+    if (error != ErrorCode::NoError) return failure("private-action-cleanup");
+    settings.remove(key + "/private");
+    settings.remove(key + "/converted");
+    settings.setValue(key + "/cleaned", true);
+    return settings.sync() ? ErrorCode::NoError : ErrorCode::SshInternalError;
 }
 
 static bool validDeviceExport(const TwoHopOperation &operation, const TwoHopEntryActivationPlan &plan,
@@ -1087,7 +1772,7 @@ TwoHopWorkerResult TwoHopSshWorker::installEntryServicePersisted(const TwoHopOpe
         return failed();
     // Only the installed supervisor reconciles runtime state. The legacy
     // prepareEntry path also runs host_job.py and would race that supervisor.
-    const auto staged = stageEntry(plan, transport);
+    const auto staged = stageEntry(plan, transport, &settings);
     if (staged.error != ErrorCode::NoError)
         return staged;
     return serviceCommand(plan, transport, true, true);
@@ -1147,7 +1832,8 @@ static QJsonObject serviceClientSnapshot(const TwoHopExitMaterialPlan &plan,
 std::optional<TwoHopEntryPlan> TwoHopSshWorker::entryFromServiceClient(
     const TwoHopOperation &entryOperation, const TwoHopOperation &exitOperation,
     const TwoHopExitMaterialPlan &materialPlan, const QJsonObject &completedMaterialReceipt,
-    const QByteArray &privateSnapshot, const QJsonObject &network, const QJsonObject &runtime)
+    const QByteArray &privateSnapshot, const QJsonObject &network, const QJsonObject &runtime,
+    const QJsonObject &proxyTargets)
 {
     if (!TwoHopExitMaterialPlan::resume(exitOperation, materialPlan.request())
         || materialReceipt(materialPlan, completedMaterialReceipt).error != ErrorCode::NoError
@@ -1170,7 +1856,7 @@ std::optional<TwoHopEntryPlan> TwoHopSshWorker::entryFromServiceClient(
         return std::nullopt;
     const auto spec = materialPlan.request().value("protocolSpec").toObject();
     const auto topology = entryOperation.topology.toJson();
-    const QJsonObject gateway {
+    QJsonObject gateway {
         {"version", 1}, {"pairId", entryOperation.topology.id},
         {"entryProtocol", topology.value("entryProtocol")}, {"exitProtocol", topology.value("exitProtocol")},
         {"wan", network.value("wan")}, {"nativeProfile", snapshot.value("nativeProfile")},
@@ -1179,6 +1865,14 @@ std::optional<TwoHopEntryPlan> TwoHopSshWorker::entryFromServiceClient(
         {"health", QJsonObject {{"address", network.value("healthAddress")},
                                 {"port", network.value("healthPort")}, {"key", snapshot.value("adminKey")}}}
     };
+    if (!proxyTargets.isEmpty()) {
+        if ((entryOperation.topology.entryProtocol != DockerContainer::SSXray
+             && entryOperation.topology.entryProtocol != DockerContainer::Xray)
+            || proxyTargets.value("address") != network.value("healthAddress")
+            || proxyTargets.value("adminPort") != network.value("healthPort"))
+            return std::nullopt;
+        gateway.insert("proxyTargets", proxyTargets);
+    }
     // The caller must explicitly advance/persist the parent operation. Neither
     // fetching material nor constructing this private plan acknowledges a phase.
     return TwoHopEntryPlan::create(entryOperation, gateway, runtime);
@@ -1284,20 +1978,22 @@ std::optional<TwoHopExitMaterialPlan> TwoHopSshWorker::pendingExitMaterial(const
     return plan;
 }
 
-TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
+TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport,
+    SecureQSettings *settings)
 {
-    const auto staged = stageEntry(plan, transport);
+    const auto staged = stageEntry(plan, transport, settings);
     if (staged.error != ErrorCode::NoError)
         return staged;
     return pollEntry(plan, transport);
 }
 
-TwoHopWorkerResult TwoHopSshWorker::stageEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
+TwoHopWorkerResult TwoHopSshWorker::stageEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport,
+    SecureQSettings *settings)
 {
     if (plan.m_requestBytes.isEmpty())
         return failed();
     const auto staging = plan.m_bundle.stage(plan.pairId(), plan.requestDigest(),
-        {{"gateway.pending", plan.m_gateway}, {"request.pending", plan.m_requestBytes}}, transport);
+        {{"gateway.pending", plan.m_gateway}, {"request.pending", plan.m_requestBytes}}, transport, settings, "entry");
     if (staging.error != ErrorCode::NoError)
         return failed(staging.error);
     QByteArray output;

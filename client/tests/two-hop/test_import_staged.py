@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two_hop"))
 from gateway_runtime import save_private
-from import_staged import import_file
+from import_staged import import_file, read_private
 from test_gateway_runtime import config, PAIR
 from test_host_job import request
 
@@ -40,6 +40,12 @@ class PrivateImportTest(unittest.TestCase):
         self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
         self.assertEqual(set(receipt), {"version", "pairId", "kind", "sha256", "bytes"})
         self.assertNotIn("key", json.dumps(receipt))
+
+    def test_fifo_is_rejected_without_waiting_for_a_writer(self):
+        self.source.unlink()
+        os.mkfifo(self.source, 0o600)
+        with self.assertRaisesRegex(ValueError, "unsafe_staging_file"):
+            read_private(self.source, 0, "0" * 64)
 
     def test_nonroot_ssh_user_source_is_imported_into_root_state(self):
         os.chown(self.source_dir, 1000, 1000)

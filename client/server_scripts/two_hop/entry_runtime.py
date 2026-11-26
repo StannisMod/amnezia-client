@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import hashlib
 import ipaddress
+import json
 import os
 import re
 from pathlib import Path
@@ -14,13 +15,13 @@ import uuid
 
 from exit_protocol_data import canonical, private_record, publish_bytes, publish_record, validate_wireguard
 from exit_runtime import run
-from gateway_runtime import ENTRY_INTERFACES, require, spawn_bound
+from gateway_runtime import ENTRY_INTERFACES, proxy_target_rules, require, spawn_bound
 from import_staged import check_directory
 
 
 class Spec:
     def __init__(self, config, material):
-        require(isinstance(config, dict) and set(config) == {
+        require(isinstance(config, dict) and set(config) - {"proxyTargets"} == {
             "version", "pairId", "binding", "materialDigest"
         } and type(config["version"]) is int and config["version"] == 1,
                 "invalid_entry_listener_config")
@@ -38,12 +39,22 @@ class Spec:
                 and hashlib.sha256(canonical(material["material"])).hexdigest() == material["materialDigest"],
                 "entry_listener_material_binding_changed")
         self.protocol = material["spec"]["protocol"]
+        self.protocol_spec = material["spec"]
         self.openvpn = self.protocol == "amnezia-openvpn"
-        self.proxy = self.protocol == "amnezia-ssxray"
+        self.proxy = self.protocol in ("amnezia-ssxray", "amnezia-xray")
+        self.proxy_rules = None
+        if "proxyTargets" in config:
+            require(self.proxy, "proxy_targets_on_nonproxy_listener")
+            self.proxy_rules = proxy_target_rules(config["proxyTargets"])
         if self.proxy:
-            from exit_protocol_data import validate_shadowsocks, _validate_shadowsocks_material
-            validate_shadowsocks(material["spec"])
-            _validate_shadowsocks_material(material["spec"], material["material"])
+            if self.protocol == "amnezia-xray":
+                from xray_material import validate, validate_material
+                validate(material["spec"])
+                validate_material(material["spec"], material["material"])
+            else:
+                from exit_protocol_data import validate_shadowsocks, _validate_shadowsocks_material
+                validate_shadowsocks(material["spec"])
+                _validate_shadowsocks_material(material["spec"], material["material"])
             self.network = ipaddress.ip_network(material["spec"]["network"])
             self.tool, self.binary = None, "xray"
         elif self.openvpn:
@@ -53,6 +64,9 @@ class Spec:
             self.tool, self.binary = None, "openvpn"
         else:
             self.protocol, _, self.network, _ = validate_wireguard(material["spec"])
+            if material["spec"].get("headerProtection"):
+                from exit_protocol_data import _validate_wireguard_material
+                _validate_wireguard_material(material["spec"], material["material"])
             require(self.protocol in ("amnezia-wireguard", "amnezia-awg2"), "unsupported_entry_listener")
             self.tool = "wg" if self.protocol == "amnezia-wireguard" else "awg"
             self.binary = "wireguard-go" if self.tool == "wg" else "amneziawg-go"
@@ -67,8 +81,16 @@ class Spec:
                 and self.data["mtu"] == self.mtu and isinstance(self.data["serverConfig"], str)
                 and len(self.data["serverConfig"]) <= 32768, "invalid_entry_listener_material")
 
+    def server_config(self, config=None):
+        config = self.data["serverConfig"] if config is None else config
+        if self.proxy_rules is not None:
+            value = json.loads(config)
+            value["outbounds"][0]["settings"] = {"finalRules": self.proxy_rules}
+            config = canonical(value).decode()
+        return config
 
-def serve(spec, directory):
+
+def serve(spec, directory, users_directory=None):
     require(os.environ.get("AMNEZIA_TWO_HOP_ENTRY_NAMESPACE") == spec.pair,
             "dedicated_entry_namespace_required")
     instance = os.environ.get("AMNEZIA_TWO_HOP_ENTRY_INSTANCE")
@@ -78,6 +100,12 @@ def serve(spec, directory):
     check_directory(directory, os.geteuid())
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     child, started = None, False
+    users, membership = None, None
+    if users_directory is not None:
+        from entry_users import EntryUsers
+        binding = hashlib.sha256(canonical({"spec": spec.protocol_spec, "material": spec.data})).hexdigest()
+        users = EntryUsers(users_directory, spec.protocol_spec, spec.data, binding)
+        membership = users.desired()
     stop = False
     def halt(*_):
         nonlocal stop
@@ -90,7 +118,7 @@ def serve(spec, directory):
         require(not any(directory.iterdir()), "entry_listener_state_not_empty")
         signal.signal(signal.SIGTERM, halt)
         signal.signal(signal.SIGINT, halt)
-        config = spec.data["serverConfig"]
+        config = spec.server_config(None if membership is None else membership["serverConfig"])
         if spec.openvpn:
             require(config.count("\ndev exitovpn\n") == 1, "invalid_entry_openvpn_interface")
             config = config.replace("\ndev exitovpn\n", f"\ndev {spec.tunnel}\n")
@@ -120,12 +148,55 @@ def serve(spec, directory):
         while not stop:
             require(child.poll() is None and (spec.proxy or run(
                 ["ip", "link", "show", "dev", spec.tunnel], check=False).returncode == 0),
-                "entry_listener_process_failed")
-            publish_record(directory / "status.json", {
+                 "entry_listener_process_failed")
+            if users is not None:
+                desired = users.desired()
+                require(int(desired["revision"]) >= int(membership["revision"]),
+                        "entry_user_revision_rolled_back")
+                if desired["revision"] == membership["revision"]:
+                    require(desired["configDigest"] == membership["configDigest"],
+                            "entry_user_revision_content_changed")
+                else:
+                    (directory / "status.json").unlink(missing_ok=True)
+                    config = spec.server_config(desired["serverConfig"])
+                    if spec.openvpn:
+                        require(config.count("\ndev exitovpn\n") == 1, "invalid_entry_openvpn_interface")
+                        config = config.replace("\ndev exitovpn\n", f"\ndev {spec.tunnel}\n")
+                    publish_bytes(directory / "server.conf", config.encode())
+                    if not spec.proxy and not spec.openvpn:
+                        run([spec.tool, "syncconf", spec.tunnel, str(directory / "server.conf")])
+                        run([spec.tool, "set", spec.tunnel, "fwmark", "0xa201"])
+                    else:
+                        child.terminate()
+                        try:
+                            child.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            child.kill()
+                            child.wait(timeout=5)
+                        if spec.openvpn:
+                            run(["ip", "link", "del", spec.tunnel], check=False)
+                        child = spawn_bound(
+                            [spec.binary, "run", "-format", "json", "-config", str(directory / "server.conf")]
+                            if spec.proxy else
+                            [spec.binary, "--config", str(directory / "server.conf"), "--mark", "0xa201"])
+                        deadline = time.monotonic() + 15
+                        while spec.openvpn and run(
+                                ["ip", "link", "show", "dev", spec.tunnel], check=False).returncode:
+                            require(not stop and child.poll() is None and time.monotonic() < deadline,
+                                    "entry_listener_interface_timeout")
+                            time.sleep(0.05)
+                        if spec.openvpn:
+                            run(["ip", "link", "set", spec.tunnel, "mtu", str(spec.mtu), "up"])
+                        require(child.poll() is None, "entry_listener_reload_failed")
+                    membership = desired
+            status = {
                 "version": 1, "pairId": spec.pair, "binding": spec.binding, "materialDigest": spec.digest,
                 "instanceId": instance, "processesRunning": True,
                 "observedMonotonicMs": int(time.monotonic() * 1000),
-            })
+            }
+            if membership is not None:
+                status.update(usersRevision=membership["revision"], usersConfigDigest=membership["configDigest"])
+            publish_record(directory / "status.json", status)
             time.sleep(0.5)
     finally:
         if child is not None:
@@ -148,8 +219,9 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ("config", "material", "state-dir"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--users-dir", type=Path)
     args = parser.parse_args()
-    serve(Spec(private_record(args.config), private_record(args.material)), args.state_dir)
+    serve(Spec(private_record(args.config), private_record(args.material)), args.state_dir, args.users_dir)
 
 
 if __name__ == "__main__":

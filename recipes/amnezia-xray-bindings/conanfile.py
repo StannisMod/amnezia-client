@@ -1,5 +1,5 @@
 from conan import ConanFile
-from conan.tools.files import get, copy, collect_libs, chdir, rename
+from conan.tools.files import get, copy, collect_libs, chdir, rename, patch
 from conan.tools.layout import basic_layout
 from conan.errors import ConanInvalidConfiguration
 from conan.tools.gnu import Autotools, AutotoolsToolchain
@@ -15,6 +15,7 @@ class AmneziaXrayBindings(ConanFile):
     name = "amnezia-xray-bindings"
     version = "1.4.0"
     settings = "os", "arch", "compiler"
+    exports_sources = "patches/*"
 
     _arch_map = {
         "x86": "386",
@@ -87,6 +88,8 @@ class AmneziaXrayBindings(ConanFile):
         env.define("GOMODCACHE", os.path.join(self.build_folder, "gopath", "pkg", "mod"))
         env.define("GOCACHE", os.path.join(self.build_folder, "gocache"))
         env.define("GOOS", self._goos)
+        env.define("GOMAXPROCS", "2")
+        env.define("GOFLAGS", "-p=2")
         if self._is_windows:
             env.define("OS", "windows")
         self._ldflags = tc.ldflags
@@ -95,6 +98,13 @@ class AmneziaXrayBindings(ConanFile):
 
     def build(self):
         with chdir(self, self.source_folder):
+            # Vendor into this build's private source tree; never mutate the
+            # shared module cache. Both bindings and paired server runtime apply
+            # the same pinned datagram fix, without enlarging TCP buffers.
+            self.run("go mod vendor")
+            patch(self, base_path=os.path.join(self.source_folder, "vendor", "github.com", "xtls", "xray-core"),
+                  patch_file=os.path.join(self.source_folder, "patches",
+                                          "0001-preserve-udp-datagrams.patch"))
             for arch in self._archs:
                 build_dir = os.path.join(self.build_folder, arch) if self._is_multiarch else self.build_folder
                 goarch = self._arch_map.get(arch)
@@ -107,6 +117,8 @@ class AmneziaXrayBindings(ConanFile):
 
                 env = Environment()
                 env.define("ARCH", goarch)
+                env.define("GOMAXPROCS", "2")
+                env.define("GOFLAGS", "-mod=vendor -p=2")
                 env.define("CGO_CFLAGS", " ".join(cflags))
                 env.define("CGO_LDFLAGS", " ".join(ldflags))
                 with env.vars(self).apply():

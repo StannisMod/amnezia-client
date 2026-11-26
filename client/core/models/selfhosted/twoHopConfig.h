@@ -64,6 +64,7 @@ struct TwoHopOperation {
     bool acknowledge(const QString &operationId, Step completedStep, quint64 expectedRevision,
                      QString *error = nullptr);
     bool requestRemoval(QString *error = nullptr);
+    bool interruptForRemoval(QString *error = nullptr);
     bool canIssueProfiles() const;
     bool isValid(QString *error = nullptr) const;
     QJsonObject toJson() const;

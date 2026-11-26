@@ -14,6 +14,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${TWO_HOP_PACKAGE_SCRIPT}"
     "${TWO_HOP_REPOSITORY}/native/routing/go.mod"
     "${TWO_HOP_REPOSITORY}/native/routing/go.sum"
+    "${TWO_HOP_REPOSITORY}/recipes/amnezia-xray-bindings/patches/0001-preserve-udp-datagrams.patch"
     "${TWO_HOP_REPOSITORY}/client/server_scripts/two_hop/Dockerfile.runtime")
 set(TWO_HOP_RUNTIME_QRC "${CMAKE_CURRENT_BINARY_DIR}/two-hop-runtime.qrc")
 execute_process(

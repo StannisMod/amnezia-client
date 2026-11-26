@@ -266,6 +266,71 @@ bool SecureServersRepository::saveTwoHopNativeDurably(const QString &pairId, con
     return true;
 }
 
+bool SecureServersRepository::replaceTwoHopSharedProfileDurably(const QString &pairId, const QJsonObject &expected,
+                                                               const QJsonObject &replacement)
+{
+    const auto old = withoutStorageServerId(expected);
+    const auto next = withoutStorageServerId(replacement);
+    if (!m_settings || !m_serverJsonById.contains(pairId)
+        || serverConfigUtils::configTypeFromJson(old) != serverConfigUtils::Native
+        || serverConfigUtils::configTypeFromJson(next) != serverConfigUtils::Native
+        || !serverConfigUtils::isConfigFormatVersionSupported(next)
+        || old.value("defaultContainer").toString() != "amnezia-ssxray"
+        || next.value("defaultContainer") != old.value("defaultContainer")
+        || next.value("hostName") != old.value("hostName"))
+        return false;
+    const auto before = old.value("containers").toArray();
+    const auto after = next.value("containers").toArray();
+    if (before.size() != 1 || after.size() != 1
+        || before.first().toObject().value("container") != after.first().toObject().value("container"))
+        return false;
+    const auto health = before.first().toObject().value(TwoHopHealthEndpoint::metadataKey).toObject();
+    const auto endpoint = TwoHopHealthEndpoint::fromJson(health);
+    if (!endpoint || endpoint->pairId != pairId
+        || after.first().toObject().value(TwoHopHealthEndpoint::metadataKey).toObject() != health)
+        return false;
+    const auto identityWithoutPassword = [](const QJsonObject &container) {
+        const auto bytes = container.value(configKey::ssxray).toObject().value(configKey::lastConfig).toString().toUtf8();
+        auto native = QJsonDocument::fromJson(bytes).object();
+        auto outbounds = native.value("outbounds").toArray();
+        if (outbounds.size() != 1) return QJsonObject {};
+        auto outbound = outbounds.first().toObject();
+        auto settings = outbound.value("settings").toObject();
+        auto servers = settings.value("servers").toArray();
+        if (outbound.value("protocol").toString() != "shadowsocks" || servers.size() != 1)
+            return QJsonObject {};
+        auto server = servers.first().toObject();
+        if (!server.value("password").isString() || server.value("password").toString().isEmpty())
+            return QJsonObject {};
+        server.remove("password");
+        servers.replace(0, server);
+        settings.insert("servers", servers);
+        outbound.insert("settings", settings);
+        outbounds.replace(0, outbound);
+        native.insert("outbounds", outbounds);
+        return native;
+    };
+    const auto oldIdentity = identityWithoutPassword(before.first().toObject());
+    if (oldIdentity.isEmpty() || oldIdentity != identityWithoutPassword(after.first().toObject()))
+        return false; // Rotation must not change the port, cipher or native routing/listener settings either.
+    const auto stored = embedStorageServerId(pairId, next);
+    const auto current = m_serverJsonById.value(pairId);
+    if (current != embedStorageServerId(pairId, old) && current != stored)
+        return false; // Never discard an intervening local edit.
+    QJsonArray records;
+    for (const auto &id : m_orderedServerIds)
+        if (m_serverJsonById.contains(id)) records.append(id == pairId ? stored : m_serverJsonById.value(id));
+    const auto bytes = QJsonDocument(records).toJson();
+    m_settings->setValue("Servers/serversList", bytes);
+    if (!m_settings->sync() || m_settings->value("Servers/serversList").toByteArray() != bytes)
+        return false;
+    if (current != stored) {
+        m_serverJsonById.insert(pairId, stored);
+        emit serverEdited(pairId);
+    }
+    return true;
+}
+
 QString SecureServersRepository::addServer(const QString &serverId, const QJsonObject &serverJson, serverConfigUtils::ConfigType kind)
 {
     const QString id = normalizedOrGeneratedServerId(serverId);

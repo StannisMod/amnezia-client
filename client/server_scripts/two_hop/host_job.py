@@ -57,6 +57,8 @@ class HostJob:
 
     def run_once(self, request):
         digest = validate(request)
+        require(not os.path.lexists(self.directory / "private-export-removal.json"),
+                "host_job_already_stopped")
         settings = request["runtime"]
         # The real factory validates the private directory and image/endpoint
         # constraints before any lock/journal or Docker side effect.
@@ -72,6 +74,8 @@ class HostJob:
             require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
                     and info.st_mode & 0o077 == 0, "unsafe_host_job_lock")
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            require(not os.path.lexists(self.directory / "private-export-removal.json"),
+                    "host_job_already_stopped")
             path = self.directory / "host-job.json"
             receipt = {
                 "version": 1, "pairId": request["pairId"], "operationId": request["operationId"],

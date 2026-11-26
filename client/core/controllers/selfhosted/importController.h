@@ -74,6 +74,10 @@ public:
         const TwoHopHealthEndpoint &exitHealth) const;
     ErrorCode saveTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
         const TwoHopHealthEndpoint &exitHealth);
+    QJsonObject twoHopDeviceSnapshot(const QString &pairId) const;
+    static bool canRebaseTwoHopLocalSettings(QJsonObject expected, QJsonObject current);
+    ErrorCode replaceTwoHopSharedDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
+        const TwoHopHealthEndpoint &exitHealth, const QJsonObject &expected);
 
 signals:
     void importFinished();

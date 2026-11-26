@@ -236,6 +236,16 @@ bool TwoHopOperation::canIssueProfiles() const
     return isValid() && step == Step::Complete && !pending;
 }
 
+bool TwoHopOperation::interruptForRemoval(QString *error)
+{
+    if (!isValid(error) || !pending || step == Step::RemoveEntry || step == Step::RemoveExit)
+        return reject(error, "Only a pending installation can be interrupted");
+    // This is not an acknowledgement. The journal must retain the interrupted
+    // operation before this transition; remote effects still require rollback.
+    pending = false;
+    return requestRemoval(error);
+}
+
 QJsonObject TwoHopOperation::toJson() const
 {
     return {

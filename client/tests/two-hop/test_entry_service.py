@@ -1,5 +1,8 @@
 import os
 import hashlib
+import base64
+import json
+import uuid
 from pathlib import Path
 import sys
 import tempfile
@@ -16,6 +19,117 @@ from test_host_job import request
 
 @unittest.skipUnless(os.geteuid() == 0, "private root service fixture")
 class EntryServiceTest(unittest.TestCase):
+    def test_user_rpc_contention_is_pending_without_effects_or_profile_data(self):
+        action = {"version": 1, "pairId": self.request["pairId"],
+                  "planDigest": self.job.validate_request(self.request), "operationId": str(uuid.uuid4()),
+                  "expectedRevision": "0", "action": "issue", "userId": str(uuid.uuid4()), "name": "fixture"}
+        export = {key: action[key] for key in ("version", "pairId", "planDigest", "userId")}
+        export.update(usersRevision="0", usersConfigDigest="a" * 64)
+        before = set(self.directory.iterdir())
+        with patch("host_service.locked", side_effect=BlockingIOError):
+            for result in (self.job.list_users(self.request), self.job.manage_user(self.request, action),
+                           self.job.export_user(self.request, export, 0)):
+                self.assertEqual(result, {"version": 1, "pairId": self.request["pairId"],
+                                         "planDigest": action["planDigest"], "busy": True})
+        self.assertEqual(set(self.directory.iterdir()), before)
+
+    def test_user_mutation_private_export_and_stopped_revocation_are_separate(self):
+        from entry_users import EntryUsers
+        from exit_protocol_data import create_wireguard
+        from test_exit_protocol_data import spec
+        value = spec()
+        count = []
+        def crypto(*_):
+            count.append(1)
+            return base64.b64encode(bytes([len(count)]) * 32) + b"\n"
+        material = create_wireguard(value, crypto)
+        binding = hashlib.sha256(canonical({"spec": value, "material": material})).hexdigest()
+        users_dir = self.directory / "users"
+        users_dir.mkdir(mode=0o700)
+        owner = EntryUsers(users_dir, value, material, binding, crypto)
+        self.runtime.users_owner = lambda: owner
+        self.runtime.listener_config = {"materialDigest": "b" * 64}
+        action = {"version": 1, "pairId": self.request["pairId"],
+                  "planDigest": self.job.validate_request(self.request), "operationId": str(uuid.uuid4()),
+                  "expectedRevision": "0", "action": "issue", "userId": str(uuid.uuid4()), "name": "fixture"}
+        self.job.install(self.request)
+        self.job.tick(self.request)
+        with self.assertRaisesRegex(ValueError, "not_activated"):
+            self.job.manage_user(self.request, action)
+        activation = {key: self.request[key] for key in (
+            "version", "pairId", "operationId", "workerBundle", "topologyDigest")}
+        activation.update(step="activate", revision="5", planDigest=self.job.validate_request(self.request))
+        self.job.activate(self.request, activation)
+        self.job.tick(self.request)
+        applied = ["0"]
+        ready = self.runtime.activation_ready
+        self.runtime.activation_ready = lambda admitted: ready(admitted) and owner.desired()["revision"] == applied[0]
+        committed = self.job.manage_user(self.request, action)
+        self.assertTrue(committed["committed"])
+        self.assertFalse(committed["applied"])
+        desired = owner.desired()
+        export = {"version": 1, "pairId": self.request["pairId"], "planDigest": action["planDigest"],
+                  "userId": action["userId"], "usersRevision": "1", "usersConfigDigest": desired["configDigest"]}
+        root = self.directory / "user-exports"
+        with self.assertRaisesRegex(ValueError, "not_currently_verified"):
+            self.job.export_user(self.request, export, 0, root)
+        applied[0] = "1"
+        receipt = self.job.export_user(self.request, export, 0, root)
+        snapshot = private_record(Path(receipt["path"]))
+        profile = owner.private_profile(action["userId"], "1")
+        self.assertEqual(snapshot["nativeProfile"], profile)
+        self.assertNotIn("nativeProfile", receipt)
+        for line in profile.splitlines():
+            if line.startswith(("PrivateKey = ", "PresharedKey = ")):
+                self.assertNotIn(line.split(" = ", 1)[1], json.dumps(committed))
+                self.assertNotIn(line.split(" = ", 1)[1], json.dumps(self.job.list_users(self.request)))
+        self.assertEqual(self.job.export_user(self.request, export, 0, root), receipt)
+        self.assertEqual(self.job.inspect_user_export(self.request, export, 0, root), receipt)
+        export_path = Path(receipt["path"])
+        original_bytes = export_path.read_bytes()
+        for unsafe in ("symlink", "fifo", "wrong-pair", "foreign-file"):
+            with self.subTest(inspect=unsafe):
+                export_path.unlink()
+                foreign = export_path.parent / "foreign"
+                if unsafe == "symlink":
+                    export_path.symlink_to(self.directory / "entry-service.json")
+                elif unsafe == "fifo":
+                    os.mkfifo(export_path, 0o600)
+                else:
+                    publish_record(export_path, {**snapshot, "pairId": str(uuid.uuid4())}
+                                   if unsafe == "wrong-pair" else snapshot)
+                    if unsafe == "foreign-file":
+                        foreign.write_bytes(b"preserve foreign fixture")
+                with self.assertRaises((ValueError, OSError)):
+                    self.job.inspect_user_export(self.request, export, 0, root)
+                if foreign.exists():
+                    self.assertEqual(foreign.read_bytes(), b"preserve foreign fixture")
+                    foreign.unlink()
+                export_path.unlink()
+                export_path.write_bytes(original_bytes)
+                export_path.chmod(0o600)
+        self.runtime.healthy = False
+        revoke = {**action, "operationId": str(uuid.uuid4()), "expectedRevision": "1", "action": "revoke"}
+        self.assertTrue(self.job.manage_user(self.request, revoke)["committed"])
+        with self.assertRaises(ValueError):
+            self.job.export_user(self.request, export, 0, root)
+        # A lost SSH export response can still recover its public receipt after
+        # revocation, without issuing or returning stale private profile bytes.
+        self.assertEqual(self.job.inspect_user_export(self.request, export, 0, root), receipt)
+        # Revocation must not strand a private snapshot, but cleanup must remain
+        # bound to the original bytes and must never return the revoked profile.
+        with self.assertRaises(ValueError):
+            self.job.clean_user_export(self.request, export, 0, "f" * 64, root)
+        self.assertEqual(private_record(Path(receipt["path"])), snapshot)
+        self.assertTrue(self.job.clean_user_export(self.request, export, 0, receipt["sha256"], root)["cleaned"])
+        self.assertFalse(Path(receipt["path"]).parent.exists())
+        missing = self.job.inspect_user_export(self.request, export, 0, root)
+        self.assertTrue(missing["missing"])
+        self.assertNotIn("nativeProfile", missing)
+        self.assertTrue(self.job.clean_user_export(self.request, export, 0, receipt["sha256"], root)["cleaned"])
+        with self.assertRaises(ValueError):
+            self.job.manage_user(self.request, {**action, "planDigest": "0" * 64})
+
     def check_openvpn_activation_export(self, transport, protocol="amnezia-openvpn"):
         self.request["runtime"].update(entryProtocol=protocol, entryTransport=transport)
         self.job.install(self.request)
@@ -33,6 +147,13 @@ class EntryServiceTest(unittest.TestCase):
         }, "a" * 64)
         material = private_record(material_directory / "material.json")
         self.runtime.listener_config = {"materialDigest": receipt["materialDigest"]}
+        if protocol == "amnezia-ssxray":
+            from entry_users import EntryUsers
+            users_directory = self.directory / "users"
+            users_directory.mkdir(mode=0o700)
+            binding = hashlib.sha256(canonical({"spec": material["spec"], "material": material["material"]})).hexdigest()
+            owner = EntryUsers(users_directory, material["spec"], material["material"], binding)
+            self.runtime.users_owner = lambda: owner
         with self.assertRaisesRegex(ValueError, "not_activated"):
             self.job.export_device(self.request, 0, root)
         action = {key: self.request[key] for key in (
@@ -67,6 +188,19 @@ class EntryServiceTest(unittest.TestCase):
 
     def test_shadowsocks_activation_bound_private_export(self):
         self.check_openvpn_activation_export("tcp+udp", "amnezia-ssxray")
+        owner = self.runtime.users_owner()
+        original = owner.private_profile(owner.shared_id, "0")
+        action = {"version": 1, "pairId": self.request["pairId"],
+                  "planDigest": self.job.validate_request(self.request), "operationId": str(uuid.uuid4()),
+                  "expectedRevision": "0", "action": "rotate-shared", "userId": owner.shared_id, "name": ""}
+        rotated = self.job.manage_user(self.request, action)
+        self.assertTrue(rotated["committed"])
+        self.assertFalse(rotated["applied"])  # Helper left the fixture unhealthy.
+        self.runtime.healthy = True
+        exported = self.job.export_device(self.request, 0, self.directory / "device-exports")
+        payload = private_record(Path(exported["path"]))
+        self.assertNotEqual(payload["nativeProfile"], original)
+        self.assertEqual(payload["nativeProfile"], owner.private_profile(owner.shared_id, "1"))
 
     def test_busy_verification_and_activation_remain_pending_without_effects(self):
         self.job.install(self.request)
@@ -154,11 +288,29 @@ class EntryServiceTest(unittest.TestCase):
             self.assertFalse(self.runtime.removed)
             with self.assertRaises(ValueError):
                 self.job.stop(self.request, {**removal, "planDigest": "0" * 64})
+        disable = self.job.manager.disable
+        def disable_while_mutation_is_blocked(name):
+            action = {"version": 1, "pairId": self.request["pairId"],
+                      "planDigest": self.job.validate_request(self.request), "operationId": str(uuid.uuid4()),
+                      "expectedRevision": "0", "action": "issue", "userId": str(uuid.uuid4()), "name": "fixture"}
+            self.assertTrue(self.job.manage_user(self.request, action)["busy"])
+            self.assertFalse(self.job.control(self.request)["running"])
+            disable(name)
+        self.job.manager.disable = disable_while_mutation_is_blocked
         self.assertTrue(self.job.stop(self.request, removal)["complete"])
         self.assertTrue(self.runtime.removed)
+        self.assertFalse((self.directory / "gateway.json").exists())
+        self.assertTrue(self.job.stop(self.request, removal)["complete"])
         self.assertFalse(self.job.tick(self.request))
         with self.assertRaises(ValueError):
             self.job.install(self.request)
+        # The removal seal remains authoritative even if an interrupted/foreign
+        # cleanup removed the public control record: old requests cannot recreate
+        # a running desired state from missing control.
+        self.job.service_path("-control.json").unlink()
+        with self.assertRaisesRegex(ValueError, "exit_service_already_stopped"):
+            self.job.install(self.request)
+        self.assertFalse(self.job.service_path("-control.json").exists())
 
     def test_activation_is_bound_durable_and_requires_current_verified_closed_path(self):
         self.job.install(self.request)

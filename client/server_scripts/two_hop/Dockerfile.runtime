@@ -12,6 +12,20 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -mod=readonly -trimpath -tags with_gvisor \
     -o /out/amnezia-two-hop-bridge ./cmd/amnezia-two-hop-bridge && \
     go build -mod=readonly -trimpath -o /out/wireguard-go golang.zx2c4.com/wireguard
+COPY xray-udp.patch /source/xray-udp.patch
+# Build after (not alongside) the routing tools. Source and local patch both
+# enter the immutable context/image digest; the released binary truncates UDP.
+RUN curl --fail --location --retry 2 --retry-all-errors --retry-delay 2 \
+      --connect-timeout 15 --max-time 120 --retry-max-time 370 --remove-on-error \
+      https://github.com/XTLS/Xray-core/archive/refs/tags/v26.7.28.tar.gz \
+      -o /source/xray.tar.gz && \
+    echo 'a9afe86349c7bd3e6cae60125e62a5ada09d102e1a2760623e77c24a84dbfb46  /source/xray.tar.gz' | sha256sum -c - && \
+    tar -xzf /source/xray.tar.gz -C /source && \
+    cd /source/Xray-core-26.7.28 && \
+    git apply --check /source/xray-udp.patch && git apply /source/xray-udp.patch
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    cd /source/Xray-core-26.7.28 && \
+    go build -mod=readonly -trimpath -o /out/xray ./main
 
 # This published AWG index currently supports amd64, like the existing server
 # installer. Do not claim arm64 installation support from this runtime.
@@ -24,14 +38,7 @@ RUN test "$(uname -m)" = x86_64 || exit 1; \
         sleep "$((attempt * 2))"; \
         attempt="$((attempt + 1))"; \
     done
-# SHA-256 is pinned from the release's Xray-linux-64.zip.dgst, not downloaded
-# beside the executable at install time.
-RUN curl --fail --location --retry 2 --retry-all-errors --retry-delay 2 \
-      --connect-timeout 15 --max-time 120 --retry-max-time 370 --remove-on-error \
-      https://github.com/XTLS/Xray-core/releases/download/v26.7.28/Xray-linux-64.zip \
-      -o /tmp/xray.zip && \
-    echo '8195d909f1109b8f3d99eefe401a3c451d7bf4af71f24d3815420f77e5dd2a40  /tmp/xray.zip' | sha256sum -c - && \
-    unzip /tmp/xray.zip xray -d /usr/bin && rm /tmp/xray.zip
+COPY --from=native /out/xray /usr/bin/xray
 COPY --from=native /out/ /usr/local/bin/
 COPY two_hop/ /opt/amnezia/two_hop/
 ENV PYTHONDONTWRITEBYTECODE=1

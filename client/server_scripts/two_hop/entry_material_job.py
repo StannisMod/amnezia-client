@@ -24,7 +24,10 @@ def validate(request):
             and re.fullmatch(r"sha256:[0-9a-f]{64}", request["imageId"]),
             "invalid_entry_material_image")
     spec = request["protocolSpec"]
-    if isinstance(spec, dict) and spec.get("protocol") == "amnezia-ssxray":
+    if isinstance(spec, dict) and spec.get("protocol") == "amnezia-xray":
+        from xray_material import validate as validate_xray
+        validate_xray(spec)
+    elif isinstance(spec, dict) and spec.get("protocol") == "amnezia-ssxray":
         from exit_protocol_data import validate_shadowsocks
         validate_shadowsocks(spec)
     elif isinstance(spec, dict) and spec.get("protocol") == "amnezia-openvpn":

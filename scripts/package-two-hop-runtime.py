@@ -11,11 +11,13 @@ PACKAGES = ("cmd/amnezia-two-hop-health", "cmd/amnezia-two-hop-bridge",
             "twohophealth", "serverbridge")
 WORKERS = ("client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
            "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py",
-           "exit_protocol_data.py", "openvpn_material.py", "exit_runtime.py", "entry_runtime.py")
+           "exit_protocol_data.py", "openvpn_material.py", "xray_material.py", "exit_runtime.py", "entry_runtime.py",
+           "entry_users.py", "entry_user_material.py")
 
 
 def sources(repository):
     files = {"Dockerfile": repository / "client/server_scripts/two_hop/Dockerfile.runtime"}
+    files["xray-udp.patch"] = repository / "recipes/amnezia-xray-bindings/patches/0001-preserve-udp-datagrams.patch"
     routing = repository / "native/routing"
     for name in ("go.mod", "go.sum"):
         files["routing/" + name] = routing / name

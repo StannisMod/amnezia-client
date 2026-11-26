@@ -55,13 +55,14 @@ def validate_context(raw):
     with tarfile.open(fileobj=io.BytesIO(expanded), mode="r:") as archive:
         for item in archive:
             name = item.name
-            allowed = name == "Dockerfile" or name in ("routing/go.mod", "routing/go.sum") \
+            allowed = name in ("Dockerfile", "xray-udp.patch", "routing/go.mod", "routing/go.sum") \
                 or re.fullmatch(r"routing/(?:cmd/amnezia-two-hop-(?:health|bridge)|twohophealth|serverbridge)"
                                 r"/[a-zA-Z0-9_]+\.go", name) \
                 or name in {"two_hop/" + file for file in (
                     "client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
                     "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py",
-                    "exit_protocol_data.py", "openvpn_material.py", "exit_runtime.py", "entry_runtime.py")}
+                    "exit_protocol_data.py", "openvpn_material.py", "xray_material.py", "exit_runtime.py", "entry_runtime.py",
+                    "entry_users.py", "entry_user_material.py")}
             require(allowed and item.isfile() and name not in names and 0 <= item.size <= LIMIT,
                     "unsafe_image_context_member")
             require(not name.endswith("_test.go"), "unexpected_image_test_source")
@@ -211,6 +212,8 @@ class ImageJob:
         validate_context(raw)
         fd = locked(self.directory / "image-job.lock")
         try:
+            require(not os.path.lexists(self.directory / "private-export-removal.json"),
+                    "image_job_already_stopped")
             path = self.directory / "image-job.json"
             try:
                 stored = private_json(path, maximum=8192)
@@ -251,6 +254,8 @@ class ImageJob:
         fd = locked(self.directory / "image-job.lock")
         shared = None
         try:
+            require(not os.path.lexists(self.directory / "private-export-removal.json"),
+                    "image_job_already_stopped")
             stored = private_json(self.directory / "image-job.json", maximum=8192)
             receipt = self.receipt(stored)
             if receipt["complete"]:

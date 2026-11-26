@@ -81,9 +81,34 @@ def save_private(path, value):
         os.close(directory)
 
 
+def proxy_target_rules(targets):
+    """Exact deployment-bound exceptions to Xray's default private-target deny."""
+    import ipaddress
+    require(isinstance(targets, dict) and set(targets) == {
+        "address", "adminPort", "clientPort", "resolvers"
+    }, "invalid_proxy_targets")
+    health = ipaddress.ip_address(targets["address"])
+    require(private_v4(health) and str(health) == targets["address"], "invalid_proxy_health_address")
+    for name in ("adminPort", "clientPort"):
+        require(type(targets[name]) is int and 1 <= targets[name] <= 65535, "invalid_proxy_health_port")
+    require(targets["adminPort"] != targets["clientPort"], "duplicate_proxy_health_ports")
+    resolvers = targets["resolvers"]
+    require(isinstance(resolvers, list) and 1 <= len(resolvers) <= 4, "invalid_proxy_resolvers")
+    for value in resolvers:
+        ip = ipaddress.ip_address(value)
+        require(ip.version == 4 and str(ip) == value and not ip.is_unspecified
+                and not ip.is_multicast and not ip.is_loopback, "invalid_proxy_resolver")
+    return [
+        {"action": "allow", "network": "tcp,udp", "ip": [str(health) + "/32"],
+         "port": f'{targets["adminPort"]},{targets["clientPort"]}'},
+        {"action": "allow", "network": "tcp,udp",
+         "ip": [value + "/32" for value in resolvers], "port": "53"},
+    ]
+
+
 class Spec:
     def __init__(self, config):
-        require(set(config) == {"version", "pairId", "entryProtocol", "exitProtocol",
+        require(set(config) - {"proxyTargets"} == {"version", "pairId", "entryProtocol", "exitProtocol",
                                 "wan", "nativeProfile", "endpoint", "mtu",
                                 "bridgeAddress", "health"}, "invalid_gateway_fields")
         require(type(config["version"]) is int and config["version"] == 1, "invalid_gateway_version")
@@ -112,6 +137,12 @@ class Spec:
                 "invalid_gateway_health_address")
         require(type(health["port"]) is int and 1 <= health["port"] <= 65535, "invalid_gateway_health_port")
         self.health_address, self.health_port = str(health_address), health["port"]
+        if "proxyTargets" in config:
+            proxy_target_rules(config["proxyTargets"])
+            require(config["entryProtocol"] in ("amnezia-ssxray", "amnezia-xray")
+                    and config["proxyTargets"]["address"] == self.health_address
+                    and config["proxyTargets"]["adminPort"] == self.health_port,
+                    "proxy_targets_health_mismatch")
         require(isinstance(health["key"], str), "invalid_gateway_health_key")
         self.health_key = base64.b64decode(health["key"], validate=True)
         require(len(self.health_key) == 32 and base64.b64encode(self.health_key).decode() == health["key"],

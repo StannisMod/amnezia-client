@@ -1,4 +1,5 @@
 #include <QTest>
+#include <QSignalSpy>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QScopedPointer>
@@ -15,6 +16,7 @@
 #include "ui/utils/pageEnum.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
 #include "core/controllers/connectionController.h"
+#include "core/controllers/selfhosted/twoHopSshWorker.h"
 #include "ui/controllers/connectionUiController.h"
 
 class TwoHopInstallerUiTest : public QObject
@@ -81,12 +83,17 @@ private slots:
         const auto resolver = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_RESOLVER");
         const auto entryProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY_PROTOCOL", "amnezia-wireguard");
         const auto exitProtocol = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_EXIT_PROTOCOL", "amnezia-wireguard");
+        const bool entryProtection = qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_ENTRY_HEADER_PROTECTION") == 1;
+        const bool exitProtection = qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_EXIT_HEADER_PROTECTION") == 1;
+        QVERIFY(!entryProtection || entryProtocol == "amnezia-awg2");
+        QVERIFY(!exitProtection || exitProtocol == "amnezia-awg2");
         QVERIFY(entryProtocol == "amnezia-wireguard" || entryProtocol == "amnezia-awg2"
-                || entryProtocol == "amnezia-openvpn" || entryProtocol == "amnezia-ssxray");
+                || entryProtocol == "amnezia-openvpn" || entryProtocol == "amnezia-ssxray" || entryProtocol == "amnezia-xray");
         QVERIFY(exitProtocol == "amnezia-wireguard" || exitProtocol == "amnezia-awg2"
-                || exitProtocol == "amnezia-openvpn" || exitProtocol == "amnezia-ssxray");
+                || exitProtocol == "amnezia-openvpn" || exitProtocol == "amnezia-ssxray" || exitProtocol == "amnezia-xray");
         if (resolver.isEmpty()) {
-            QVERIFY(controller->approveNative(entryProtocol, exitProtocol, 51820, 51821, "eth0"));
+            QVERIFY(controller->approveNative(entryProtocol, exitProtocol, 51820, 51821, "eth0",
+                                              "udp", "udp", entryProtection, exitProtection));
         } else {
             // Explicit controlled-egress fixture; never claim public Internet
             // acceptance from this test. Use the normal immutable approval API.
@@ -98,19 +105,25 @@ private slots:
             const auto entryTransport = qEnvironmentVariable("AMNEZIA_TWO_HOP_INSTALL_ENTRY_TRANSPORT", "udp");
             QVERIFY(exitTransport == "udp" || exitTransport == "tcp" || exitTransport == "tcp+udp");
             QVERIFY(entryTransport == "udp" || entryTransport == "tcp" || entryTransport == "tcp+udp");
-            const auto spec = [](const QString &protocol, const QString &endpoint, int port,
-                                 const QString &network, const QString &transport) {
+            const auto spec = [&resolver](const QString &protocol, const QString &endpoint, int port,
+                                 const QString &network, const QString &transport, bool headerProtection) {
+                if (protocol == "amnezia-xray")
+                    return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
+                        {"network", network}, {"mtu", 1280}, {"transport", transport},
+                        {"serverName", "reality.fixture.test"}, {"realityTarget", resolver}};
                 if (protocol == "amnezia-openvpn" || protocol == "amnezia-ssxray")
                     return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
                         {"network", network}, {"mtu", 1280}, {"transport", transport}};
                 const QJsonObject awg = protocol == "amnezia-awg2"
                     ? QJsonObject {{"Jc", "4"}, {"Jmin", "40"}, {"Jmax", "70"}} : QJsonObject {};
-                return QJsonObject {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
+                QJsonObject result {{"protocol", protocol}, {"endpoint", endpoint}, {"port", port},
                     {"network", network}, {"mtu", 1280}, {"awg", awg}};
+                if (headerProtection) result.insert("headerProtection", true);
+                return result;
             };
             const QJsonObject inputs {
-                {"entryProtocolSpec", spec(entryProtocol, entry, 51820, "10.201.0.0/24", entryTransport)},
-                {"exitProtocolSpec", spec(exitProtocol, exit, 51821, "10.200.0.0/24", exitTransport)},
+                {"entryProtocolSpec", spec(entryProtocol, entry, 51820, "10.201.0.0/24", entryTransport, entryProtection)},
+                {"exitProtocolSpec", spec(exitProtocol, exit, 51821, "10.200.0.0/24", exitTransport, exitProtection)},
                 {"exitHealth", QJsonObject {{"address", "10.202.0.1"}, {"adminPort", 18080},
                     {"clientPort", 18081}, {"resolvers", QJsonArray {resolver}}}},
                 {"entryNetwork", QJsonObject {{"wan", "eth0"}, {"bridgeAddress", "172.31.255.1/30"},
@@ -123,6 +136,29 @@ private slots:
         QElapsedTimer deadline;
         deadline.start();
         while (controller->phase() != "complete" && deadline.elapsed() < 1800000) {
+            if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_CANCEL_AFTER_PREFLIGHT") == 1
+                && controller->phase() == "prepare-exit") {
+                // No service/material plan exists yet. Both reviewed sessions
+                // must return real absence proofs; no synthetic stop receipt.
+                const auto pair = controller->pairId();
+                QVERIFY(controller->requestRemoval());
+                QElapsedTimer stopping;
+                stopping.start();
+                while (controller->phase() != "removed" && stopping.elapsed() < 90000) {
+                    controller->advance();
+                    QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 45000);
+                    QVERIFY2(controller->error().isEmpty(), qPrintable(controller->error()));
+                }
+                QCOMPARE(controller->phase(), QString("removed"));
+                const auto removed = TwoHopDeploymentJournal::load(pair, settings);
+                QVERIFY(removed);
+                QCOMPARE(removed->toJson().value("history").toArray().size(), 3);
+                QVERIFY(core.m_serversRepository->orderedServerIds().isEmpty());
+                QVERIFY(settings.sync());
+                qInfo("PASS: installed reviewed-host removal before service preparation; both actual absence proofs acknowledged");
+                settings.clearSettings();
+                return;
+            }
             if (lifecycle && !recovered && controller->phase() == "verify") {
                 const auto pair = controller->pairId();
                 QVERIFY(settings.sync());
@@ -141,6 +177,205 @@ private slots:
         QCOMPARE(controller->phase(), QString("complete"));
         QVERIFY(core.m_serversModel->rowCount() > 0);
         QVERIFY(settings.sync());
+        if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_USERS") > 0) {
+            const bool userTraffic = qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_USERS") == 2;
+            const bool sharedTraffic = qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_USERS") == 3;
+            QVERIFY(!userTraffic || !controller->sharedUsers());
+            QVERIFY(!sharedTraffic || controller->sharedUsers());
+            const auto markUser = [](const QString &name) {
+                QFile file("/run/two-hop-fixture/" + name);
+                return file.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+            };
+            const auto configureUserRouting = [&] {
+                core.m_appSettingsRepository->setUseAmneziaDns(false);
+                core.m_appSettingsRepository->setPrimaryDns(resolver);
+                core.m_appSettingsRepository->setSecondaryDns(resolver);
+                core.m_appSettingsRepository->setSitesSplitTunnelingEnabled(true);
+                QJsonArray rules {QJsonObject{{"kind", "cidr"}, {"value", resolver + "/32"},
+                                              {"action", "vpn"}, {"ports", "23000"}}};
+                if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_LARGE_FLOW") == 1)
+                    rules.append(QJsonObject{{"kind", "cidr"}, {"value", resolver + "/32"},
+                                             {"action", "vpn"}, {"ports", "23002"}});
+                core.m_appSettingsRepository->setDomainRoutingConfig(
+                    QJsonObject{{"version", 2}, {"default", "direct"}, {"rules", rules}});
+            };
+            const auto importUserCopy = [&](const QJsonObject &profile) {
+                const auto previous = core.m_serversRepository->orderedServerIds();
+                core.m_importCoreController->importConfig(profile);
+                for (const auto &candidate : core.m_serversRepository->orderedServerIds())
+                    if (!previous.contains(candidate)) return candidate;
+                return QString();
+            };
+            const auto waitUsers = [&] {
+                QElapsedTimer timer;
+                timer.start();
+                while (controller->busy() && timer.elapsed() < 90000)
+                    QTest::qWait(50);
+                return !controller->busy() && controller->error().isEmpty();
+            };
+            controller->refreshUsers();
+            QVERIFY2(waitUsers(), qPrintable(controller->error()));
+            for (int attempt = 0; controller->usersPending() && attempt < 30; ++attempt) {
+                QTest::qWait(1000);
+                controller->retryUserAction();
+                QVERIFY2(waitUsers(), qPrintable(controller->error()));
+            }
+            QVERIFY(!controller->usersPending());
+            QVERIFY(controller->error().isEmpty());
+            QSignalSpy exported(controller.get(), &TwoHopInstallUiController::userProfileReady);
+            // Simulate a restart with an export intent saved before any private
+            // reply arrived. Cancellation must use reviewed SSH and must never
+            // emit a stale/user profile, even if no remote snapshot exists.
+            const auto userPlan = TwoHopSshWorker::pendingEntry(controller->pairId(), settings);
+            QVERIFY(userPlan);
+            const QJsonObject abandoned {{"version", 1}, {"pairId", controller->pairId()},
+                {"planDigest", userPlan->requestDigest()},
+                {"userId", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                {"usersRevision", "0"}, {"usersConfigDigest", QString(64, 'a')}};
+            settings.setValue("Conf/twoHopUserExportPending/" + controller->pairId(),
+                              QJsonDocument(abandoned).toJson(QJsonDocument::Compact));
+            QVERIFY(settings.sync());
+            controller->cancelUserExport();
+            QVERIFY2(waitUsers(), qPrintable(controller->error()));
+            for (int attempt = 0; controller->usersPending() && attempt < 30; ++attempt) {
+                QTest::qWait(1000);
+                controller->retryUserAction();
+                QVERIFY2(waitUsers(), qPrintable(controller->error()));
+            }
+            QVERIFY(!controller->usersPending());
+            QCOMPARE(exported.count(), 0);
+            if (controller->sharedUsers()) {
+                QStringList oldCopies;
+                std::unique_ptr<ConnectionController> sharedConnection;
+                QJsonObject previousAdmin;
+                if (sharedTraffic) {
+                    QVERIFY(qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_APP") == 1);
+                    configureUserRouting();
+                    previousAdmin = core.m_importCoreController->twoHopDeviceSnapshot(controller->pairId());
+                    QVERIFY(!previousAdmin.isEmpty());
+                    for (int copy = 0; copy < 2; ++copy) {
+                        const auto id = importUserCopy(previousAdmin);
+                        QVERIFY(!id.isEmpty());
+                        oldCopies.append(id);
+                    }
+                    sharedConnection = std::make_unique<ConnectionController>(
+                        core.m_serversRepository, core.m_appSettingsRepository, vpn.data());
+                    QCOMPARE(sharedConnection->openConnection(oldCopies.first()), ErrorCode::NoError);
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                    QVERIFY(markUser("users-connected"));
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/users-baseline"), 120000);
+                }
+                QVERIFY(controller->rotateSharedIdentity());
+                QVERIFY2(waitUsers(), qPrintable(controller->error()));
+                for (int attempt = 0; controller->usersPending() && attempt < 30; ++attempt) {
+                    QTest::qWait(1000);
+                    controller->retryUserAction();
+                    QVERIFY2(waitUsers(), qPrintable(controller->error()));
+                }
+                QVERIFY(!controller->usersPending());
+                QCOMPARE(exported.count(), 1);
+                if (sharedTraffic) {
+                    const auto updated = core.m_importCoreController->twoHopDeviceSnapshot(controller->pairId());
+                    QVERIFY(updated != previousAdmin);
+                    QTRY_VERIFY_WITH_TIMEOUT(vpn->connectionState() != Vpn::Connected, 30000);
+                    QVERIFY(markUser("users-revoked"));
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/users-loss-passed"), 120000);
+                    sharedConnection->closeConnection();
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                    QSignalSpy oldState(vpn.data(), &VpnConnection::connectionStateChanged);
+                    QCOMPARE(sharedConnection->openConnection(oldCopies.last()), ErrorCode::NoError);
+                    QVERIFY(markUser("shared-old-copy-attempted"));
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/shared-old-copy-blocked"), 120000);
+                    for (const auto &event : oldState)
+                        QVERIFY(event.first().value<Vpn::ConnectionState>() != Vpn::Connected);
+                    QVERIFY(vpn->connectionState() != Vpn::Connected);
+                    sharedConnection->closeConnection();
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                    QCOMPARE(sharedConnection->openConnection(controller->pairId()), ErrorCode::NoError);
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                    QVERIFY(markUser("users-admin-connected"));
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/users-traffic-passed"), 120000);
+                    sharedConnection->closeConnection();
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                    sharedConnection.reset();
+                    for (const auto &id : oldCopies) core.m_serversRepository->removeServer(id);
+                }
+            } else {
+                const auto before = controller->users().size();
+                QVERIFY(controller->createUser(QString::fromUtf8("Installed пользователь")));
+                QVERIFY2(waitUsers(), qPrintable(controller->error()));
+                for (int attempt = 0; controller->usersPending() && attempt < 30; ++attempt) {
+                    QTest::qWait(1000);
+                    controller->retryUserAction();
+                    QVERIFY2(waitUsers(), qPrintable(controller->error()));
+                }
+                QVERIFY(!controller->usersPending());
+                QCOMPARE(controller->users().size(), before + 1);
+                QString id;
+                for (const auto &value : controller->users()) {
+                    const auto user = value.toMap();
+                    if (user.value("name").toString() == QString::fromUtf8("Installed пользователь"))
+                        id = user.value("id").toString();
+                }
+                QVERIFY(!id.isEmpty());
+                controller->exportUser(id);
+                QVERIFY2(waitUsers(), qPrintable(controller->error()));
+                for (int attempt = 0; controller->usersPending() && attempt < 30; ++attempt) {
+                    QTest::qWait(1000);
+                    controller->retryUserAction();
+                    QVERIFY2(waitUsers(), qPrintable(controller->error()));
+                }
+                QVERIFY(!controller->usersPending());
+                QCOMPARE(exported.count(), 1);
+                QVERIFY(!exported.first().first().toJsonObject().isEmpty());
+                QString issuedServer;
+                std::unique_ptr<ConnectionController> issuedConnection;
+                if (userTraffic) {
+                    QVERIFY(qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_APP") == 1);
+                    configureUserRouting();
+                    issuedServer = importUserCopy(exported.first().first().toJsonObject());
+                    QVERIFY(!issuedServer.isEmpty());
+                    issuedConnection = std::make_unique<ConnectionController>(
+                        core.m_serversRepository, core.m_appSettingsRepository, vpn.data());
+                    QCOMPARE(issuedConnection->openConnection(issuedServer), ErrorCode::NoError);
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                    QVERIFY(markUser("users-connected"));
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/users-baseline"), 120000);
+                }
+                QVERIFY(controller->revokeUser(id));
+                QVERIFY2(waitUsers(), qPrintable(controller->error()));
+                for (int attempt = 0; controller->usersPending() && attempt < 30; ++attempt) {
+                    QTest::qWait(1000);
+                    controller->retryUserAction();
+                    QVERIFY2(waitUsers(), qPrintable(controller->error()));
+                }
+                QVERIFY(!controller->usersPending());
+                bool revoked = false;
+                for (const auto &value : controller->users())
+                    if (value.toMap().value("id").toString() == id)
+                        revoked = value.toMap().value("revoked").toBool();
+                QVERIFY(revoked);
+                controller->exportUser(id);
+                QVERIFY(!controller->busy());
+                QCOMPARE(exported.count(), 1);
+                if (userTraffic) {
+                    QTRY_VERIFY_WITH_TIMEOUT(vpn->connectionState() != Vpn::Connected, 30000);
+                    QVERIFY(markUser("users-revoked"));
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/users-loss-passed"), 120000);
+                    issuedConnection->closeConnection();
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                    QCOMPARE(issuedConnection->openConnection(controller->pairId()), ErrorCode::NoError);
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                    QVERIFY(markUser("users-admin-connected"));
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/users-traffic-passed"), 120000);
+                    issuedConnection->closeConnection();
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                    issuedConnection.reset();
+                    core.m_serversRepository->removeServer(issuedServer);
+                }
+            }
+            qInfo("PASS: reviewed SSH user management and private export/rotation; not issued-user traffic acceptance");
+        }
         if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_TRAFFIC") == 1) {
             const bool appDevice = qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_APP") == 1;
             if (appDevice) {
@@ -164,7 +399,15 @@ private slots:
                         QJsonObject{{"version", 2}, {"default", "direct"},
                             {"rules", QJsonArray{QJsonObject{{"kind", "cidr"},
                                 {"value", resolver + "/32"}, {"action", "vpn"},
-                                {"ports", "23000"}}}}});
+                                 {"ports", "23000"}}}}});
+                    if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_LARGE_FLOW") == 1) {
+                        auto routing = core.m_appSettingsRepository->domainRoutingConfig();
+                        auto rules = routing.value("rules").toArray();
+                        rules.append(QJsonObject{{"kind", "cidr"}, {"value", resolver + "/32"},
+                                                 {"action", "vpn"}, {"ports", "23002"}});
+                        routing.insert("rules", rules);
+                        core.m_appSettingsRepository->setDomainRoutingConfig(routing);
+                    }
                     if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_DOMAIN") == 1) {
                         auto routing = core.m_appSettingsRepository->domainRoutingConfig();
                         auto rules = routing.value("rules").toArray();
@@ -197,7 +440,48 @@ private slots:
                 };
                 QCOMPARE(connection.openConnection(controller->pairId()), ErrorCode::NoError);
                 QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                if (entryProtocol == "amnezia-ssxray" || entryProtocol == "amnezia-xray") {
+                    // Exercise the installed service boundary, not a fake IPC
+                    // implementation. Stale tokens/private route overrides
+                    // must not replace or stop the current capture owner.
+                    const auto checked = IpcClient::withInterface(
+                        [](QSharedPointer<IpcInterfaceReplica> iface) {
+                            auto current = iface->xrayCurrentToken();
+                            if (!current.waitForFinished() || current.returnValue() <= 0) return false;
+                            const auto token = current.returnValue();
+                            auto stale = iface->xrayStartRouting(token + 1, QByteArray("{}"));
+                            if (!stale.waitForFinished() || stale.returnValue()) return false;
+                            auto injected = iface->xrayStartRouting(token,
+                                QByteArray(R"({"sing_box_routing":{},"local_socks":{"port":1,"server":"192.0.2.1"}})"));
+                            if (!injected.waitForFinished() || injected.returnValue()) return false;
+                            auto stopped = iface->xrayStopOwned(token + 1);
+                            if (!stopped.waitForFinished() || !stopped.returnValue()) return false;
+                            auto remaining = iface->xrayCurrentToken();
+                            return remaining.waitForFinished() && remaining.returnValue() == token;
+                        }, [] { return false; });
+                    QVERIFY(checked);
+                    QCOMPARE(vpn->connectionState(), Vpn::Connected);
+                }
                 QVERIFY(mark("app-connected"));
+                if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_SERVICE_CRASH") == 1) {
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/service-crashed"), 90000);
+                    QTRY_VERIFY_WITH_TIMEOUT(vpn->connectionState() != Vpn::Connected, 30000);
+                    QVERIFY(mark("app-service-lost"));
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/service-restarted"), 90000);
+                    connection.closeConnection();
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                    QCOMPARE(connection.openConnection(controller->pairId()), ErrorCode::NoError);
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                    QVERIFY(mark("app-service-recovered"));
+                }
+                if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_HELPER_HANG") == 1) {
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/helper-stopped"), 90000);
+                    QTRY_VERIFY_WITH_TIMEOUT(vpn->connectionState() != Vpn::Connected, 30000);
+                    QVERIFY(mark("helper-lost"));
+                    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/helper-restored"), 90000);
+                    QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                    QVERIFY(mark("helper-recovered"));
+                }
                 QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/exit-stopped"), 90000);
                 QTRY_VERIFY_WITH_TIMEOUT(vpn->connectionState() != Vpn::Connected, 30000);
                 QVERIFY(mark("app-lost"));
@@ -289,6 +573,43 @@ private slots:
             QVERIFY(recoveredRemoval);
             QVERIFY(settings.sync());
         }
+        settings.clearSettings();
+    }
+    void hostFieldsKeepOpenVpnTransportsIndependent()
+    {
+        SecureQSettings settings("TwoHopProtocolUi-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        engine.addImportPath("qrc:/ui/qml/Modules");
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Components/TwoHopHostFields.qml"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> entry(component.create()), exit(component.create());
+        QVERIFY2(entry && exit, qPrintable(component.errorString()));
+        auto *entrySelector = entry->findChild<QObject *>("twoHopProtocolSelector");
+        auto *exitSelector = exit->findChild<QObject *>("twoHopProtocolSelector");
+        QVERIFY(entrySelector && exitSelector);
+        QCOMPARE(entrySelector->property("count").toInt(), 6);
+        QVERIFY(entrySelector->setProperty("currentIndex", 3));
+        QVERIFY(exitSelector->setProperty("currentIndex", 2));
+        QCOMPARE(entry->property("protocol").toString(), QString("amnezia-openvpn"));
+        QCOMPARE(exit->property("protocol").toString(), QString("amnezia-openvpn"));
+        QCOMPARE(entry->property("openVpnTransport").toString(), QString("tcp"));
+        QCOMPARE(exit->property("openVpnTransport").toString(), QString("udp"));
+        QVERIFY(entrySelector->setProperty("currentIndex", 4));
+        QCOMPARE(entry->property("protocol").toString(), QString("amnezia-ssxray"));
+        QVERIFY(entrySelector->setProperty("currentIndex", 5));
+        QCOMPARE(entry->property("protocol").toString(), QString("amnezia-xray"));
+        QCOMPARE(exit->property("openVpnTransport").toString(), QString("udp"));
+        auto *protection = entry->findChild<QObject *>("twoHopHeaderProtection");
+        QVERIFY(protection);
+        QVERIFY(protection->setProperty("checked", true));
+        QCOMPARE(entry->property("headerProtection").toBool(), false);
+        QVERIFY(entrySelector->setProperty("currentIndex", 1));
+        QCOMPARE(entry->property("headerProtection").toBool(), true);
+        QCOMPARE(exit->property("headerProtection").toBool(), false);
+        QVERIFY(entrySelector->setProperty("currentIndex", 0));
+        QCOMPARE(entry->property("headerProtection").toBool(), false);
         settings.clearSettings();
     }
     void loadsManualTopologyAndTwoHopPages_data()

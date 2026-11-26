@@ -43,7 +43,16 @@ int main(int argc, char **argv)
             return pinned.executeBoundedPublic("printf '{\"complete\":true}'").succeeded() ? 0 : 26;
         }
         if (args[4] == "--pinned-command") {
-            const auto command = args[5] == "stall" ? QStringLiteral("sleep 60") : QStringLiteral(
+            QString command;
+            if (args[5] == "encoded-public-python") {
+                const auto source = QByteArray("import json\nprint(json.dumps({'complete':True},separators=(',',':')))\n");
+                // Preserve the production transport's rejection, including on
+                // this already-authenticated real SSH connection.
+                if (pinned.executeBoundedPublic(QString::fromUtf8(source)).succeeded())
+                    return 31;
+                command = "python3 -I -c \"import base64;exec(base64.b64decode('"
+                    + QString::fromLatin1(source.toBase64()) + "'))\"";
+            } else command = args[5] == "stall" ? QStringLiteral("sleep 60") : QStringLiteral(
                 "python3 -I -c 'import os; os.write(2,b\"x\"*131072); os.write(1,b\"{\\\"complete\\\":true}\")'");
             const auto result = pinned.executeBoundedPublic(command);
             if (!result.succeeded())

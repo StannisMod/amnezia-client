@@ -46,6 +46,53 @@ class ExitRuntimeTest(unittest.TestCase):
         self.assertNotIn("flush ruleset", policy)
         self.assertNotIn("PrivateKey", policy)
 
+    def test_generated_protection_cannot_silently_start_unprotected(self):
+        spec = protocol_spec("amnezia-awg2") | {"headerProtection": True}
+        count = []
+        def keys(*_):
+            count.append(1)
+            return base64.b64encode(bytes([len(count)]) * 32) + b"\n"
+        material = {"version": 1, "binding": self.config["binding"], "spec": spec,
+                    "material": create_wireguard(spec, keys)}
+        material["materialDigest"] = hashlib.sha256(canonical(material["material"])).hexdigest()
+        def config():
+            return {**self.config, "materialDigest": hashlib.sha256(canonical(material)).hexdigest()}
+        self.assertIn("HeaderProtectionKey = ", Spec(config(), material).data["serverConfig"])
+        from entry_runtime import Spec as EntrySpec
+        entry_config = {key: value for key, value in config().items()
+                        if key in ("version", "pairId", "binding", "materialDigest")}
+        self.assertIn("HeaderProtectionKey = ", EntrySpec(entry_config, material).data["serverConfig"])
+        material["material"]["serverConfig"] = "\n".join(
+            line for line in material["material"]["serverConfig"].splitlines()
+            if not line.startswith("HeaderProtectionKey = ")) + "\n"
+        material["materialDigest"] = hashlib.sha256(canonical(material["material"])).hexdigest()
+        # Even coherent file/config digests cannot override the approved policy.
+        with self.assertRaises(ValueError):
+            Spec(config(), material)
+        entry_config["materialDigest"] = config()["materialDigest"]
+        with self.assertRaises(ValueError):
+            EntrySpec(entry_config, material)
+
+    def test_xray_reality_exit_uses_tcp_listener_and_bound_health_rules(self):
+        import json
+        from xray_material import create
+        from test_xray_material import spec as xray_spec
+        material = {"version": 1, "binding": self.config["binding"],
+                    "spec": xray_spec(), "material": create(xray_spec())}
+        config = {**self.config, "materialDigest": hashlib.sha256(canonical(material)).hexdigest()}
+        spec = Spec(config, material)
+        self.assertTrue(spec.proxy)
+        self.assertIsNone(spec.tunnel)
+        self.assertEqual(spec.transport, "tcp")
+        self.assertIn('iifname "eth0" meta l4proto { tcp } th dport 443 accept', spec.policy())
+        self.assertNotIn("masquerade", spec.policy())
+        rendered = json.loads(spec.server_config())
+        self.assertEqual(rendered["inbounds"][0]["streamSettings"]["security"], "reality")
+        rules = rendered["outbounds"][0]["settings"]["finalRules"]
+        self.assertEqual(rules[0]["ip"], ["172.30.255.1/32"])
+        self.assertEqual(rules[0]["port"], "62000,62001")
+        self.assertEqual(rules[1]["port"], "53")
+
     def test_shadowsocks_bound_runtime_has_no_fabricated_tunnel(self):
         from exit_protocol_data import create_shadowsocks
         protocol = {"protocol": "amnezia-ssxray", "endpoint": "192.0.2.2",

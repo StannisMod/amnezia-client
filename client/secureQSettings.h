@@ -33,6 +33,7 @@ private:
     QByteArray decryptText(const QByteArray &ba) const;
 
     bool encryptionRequired() const;
+    bool encryptKey(const QString &key) const;
     bool isExcludedFromBackup(const QString &key) const;
 
     QByteArray getEncKey() const;
@@ -65,6 +66,12 @@ private:
         "Conf/twoHopEntryPreparation/",
         "Conf/twoHopPendingVerification/",
         "Conf/twoHopDeploymentInputs/",
+        "Conf/twoHopUserActions/",
+        "Conf/twoHopUserProfiles/",
+        "Conf/twoHopUserPending/",
+        "Conf/twoHopUserExportPending/",
+        "Conf/twoHopStagedTransfers/",
+        "Conf/twoHopStagedUserActions/",
         "Conf/twoHopLastPair",
         "Conf/twoHopPrerequisites/",
     };

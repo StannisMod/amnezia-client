@@ -47,6 +47,15 @@ class StageTransferTest(unittest.TestCase):
         self.assertTrue(partial.exists())
         self.assertTrue(foreign.exists())
 
+    def test_old_transfer_cleanup_survives_added_modules_without_allowing_old_install(self):
+        directory = self.stage()["directory"]
+        self.write(directory, "gateway.pending", b"interrupted old transfer")
+        del self.manifest["entry_user_material.py"]
+        with self.assertRaises(ValueError):
+            self.stage()  # Old/incomplete manifests still cannot install/resume.
+        self.assertTrue(self.stage(clean=True)["cleaned"])
+        self.assertFalse(Path(directory).exists())
+
     def test_symlink_hardlink_and_public_file_are_rejected(self):
         directory = self.stage()["directory"]
         target = self.root / "outside"
@@ -98,4 +107,27 @@ class StageTransferTest(unittest.TestCase):
         del self.manifest["request.pending"]
         with self.assertRaises(ValueError):
             self.stage()
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_public_only_rollback_bootstrap_reuses_and_cleans_exact_manifest(self):
+        for name in ("gateway.pending", "request.pending", "runtime-context.pending"):
+            del self.manifest[name]
+        first = self.stage()
+        for name in self.manifest:
+            self.write(first["directory"], name)
+        paths = {name: (Path(first["directory"]) / name).stat().st_ino for name in self.manifest}
+        again = self.stage()
+        self.assertEqual(sorted(self.manifest), again["complete"])
+        self.assertEqual(paths, {name: (Path(first["directory"]) / name).stat().st_ino
+                                 for name in self.manifest})
+        self.assertTrue(self.stage(clean=True)["cleaned"])
+        self.assertFalse(Path(first["directory"]).exists())
+        self.assertTrue(self.stage(clean=True)["cleaned"])
+
+    def test_public_only_manifest_does_not_authorize_unknown_payload(self):
+        for name in ("gateway.pending", "request.pending", "runtime-context.pending"):
+            del self.manifest[name]
+        self.manifest["foreign.pending"] = "e" * 64
+        with self.assertRaises(ValueError):
+            self.stage(clean=True)
         self.assertEqual(list(self.root.iterdir()), [])

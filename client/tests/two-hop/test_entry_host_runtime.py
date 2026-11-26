@@ -25,6 +25,10 @@ class EntryHostRuntimeTest(unittest.TestCase):
                 "protocol": self.entry_protocol, "endpoint": "192.0.2.100", "port": 1194,
                 "network": "10.201.0.0/24", "mtu": 1280, "transport": self.transport,
             }
+        elif self.entry_protocol == "amnezia-xray":
+            from test_xray_material import spec as xray_spec
+            self.material.protocol_spec = xray_spec() | {
+                "network": "10.201.0.0/24", "endpoint": "192.0.2.100"}
         self.material.setUp()
         self.addCleanup(self.material.doCleanups)
         self.material.job.run_once(self.material.request)
@@ -65,6 +69,20 @@ class EntryHostRuntimeTest(unittest.TestCase):
         self.material.docker.source = "f" * 64
         with self.assertRaises(ValueError):
             MaterialEntryRuntime(self.request, self.directory, self.material.docker)
+
+    def test_exact_rendered_listener_file_reclaimed_after_crash(self):
+        from entry_runtime import Spec
+        from gateway_runtime import ENTRY_INTERFACES
+        self.owner.listener_work.mkdir(mode=0o700)
+        rendered = Spec(self.owner.listener_config, self.owner.listener_material).server_config()
+        if self.entry_protocol == "amnezia-openvpn":
+            rendered = rendered.replace("\ndev exitovpn\n", f"\ndev {ENTRY_INTERFACES[self.entry_protocol]}\n")
+        server = self.owner.listener_work / "server.conf"
+        server.write_text(rendered)
+        server.chmod(0o600)
+        self.owner.docker.call = lambda _: None
+        self.owner.create_entry({"Id": "f" * 64})
+        self.assertFalse(server.exists())
 
     def test_gateway_mounts_exclude_host_material_and_journals(self):
         commands = []
@@ -148,11 +166,14 @@ class EntryHostRuntimeTest(unittest.TestCase):
         self.material.docker.inspect = lambda name: container if name == removal.gateway_name else None
         def call(arguments):
             nonlocal container
+            if arguments[1] == "ls":
+                return b""
             actions.append(arguments[1])
             if arguments[1] == "stop":
                 container["State"]["Running"] = False
             if arguments[1] == "rm":
                 container = None
+            return b""
         self.material.docker.call = call
         removal.remove()
         self.assertEqual(actions, ["stop", "rm"])
@@ -167,12 +188,20 @@ class EntryHostRuntimeTest(unittest.TestCase):
         container = {"Config": {"Labels": {self.owner.INSTANCE_LABEL: instance}}}
         status = {**self.owner.listener_config, "processesRunning": True,
                   "instanceId": instance, "observedMonotonicMs": 100000}
+        if self.owner.users_supported:
+            self.owner.users_directory.mkdir(mode=0o700)
+            desired = self.owner.users_owner().desired()
+            status.update(usersRevision=desired["revision"], usersConfigDigest=desired["configDigest"])
         publish_record(self.owner.listener_work / "status.json", status)
         self.assertTrue(self.owner.listener_running(container))
         for changes in ({"observedMonotonicMs": 0}, {"instanceId": self.request["pairId"]},
                         {"binding": "f" * 64}, {"ready": True}):
             publish_record(self.owner.listener_work / "status.json", {**status, **changes})
             self.assertFalse(self.owner.listener_running(container))
+        if self.owner.users_supported:
+            for changes in ({"usersRevision": "1"}, {"usersConfigDigest": "f" * 64}):
+                publish_record(self.owner.listener_work / "status.json", {**status, **changes})
+                self.assertFalse(self.owner.listener_running(container))
 
 
 class OpenVpnUdpEntryHostRuntimeTest(EntryHostRuntimeTest):
@@ -190,8 +219,65 @@ class ShadowsocksEntryHostRuntimeTest(OpenVpnUdpEntryHostRuntimeTest):
     entry_protocol = "amnezia-ssxray"
     transport = "tcp+udp"
 
+    def test_bound_targets_rendered_on_restart_and_template_refused(self):
+        import json
+        from entry_runtime import Spec
+        gateway = json.loads((self.directory / "gateway.json").read_text())
+        gateway["proxyTargets"] = {
+            "address": gateway["health"]["address"],
+            "adminPort": gateway["health"]["port"], "clientPort": 18081,
+            "resolvers": ["192.0.2.2"],
+        }
+        save_private(self.directory / "gateway.json", gateway)
+        self.request["gatewayDigest"] = hashlib.sha256(canonical(gateway)).hexdigest()
+        owner = MaterialEntryRuntime(self.request, self.directory, self.material.docker)
+        self.assertEqual(owner.listener_config["proxyTargets"], gateway["proxyTargets"])
+        owner.listener_work.mkdir(mode=0o700)
+        server = owner.listener_work / "server.conf"
+        save_private(server, owner.listener_material["material"]["serverConfig"])
+        original_call = owner.docker.call
+        owner.docker.call = lambda _: None
+        with self.assertRaisesRegex(ValueError, "entry_listener_server_file_changed"):
+            owner.create_entry({"Id": "f" * 64})
+        server.unlink()
+        rendered = Spec(owner.listener_config, owner.listener_material).server_config()
+        # save_private serializes JSON; server.conf is already serialized.
+        server.write_text(rendered)
+        server.chmod(0o600)
+        owner.create_entry({"Id": "f" * 64})
+        self.assertFalse(server.exists())
+        owner.docker.call = original_call
+        gateway["proxyTargets"]["adminPort"] += 1
+        save_private(self.directory / "gateway.json", gateway)
+        self.request["gatewayDigest"] = hashlib.sha256(canonical(gateway)).hexdigest()
+        with self.assertRaisesRegex(ValueError, "proxy_targets_health_mismatch"):
+            MaterialEntryRuntime(self.request, self.directory, self.material.docker)
+
+    def test_bound_target_removal_retains_public_listener_digest_without_private_gateway(self):
+        import json
+        gateway = json.loads((self.directory / "gateway.json").read_text())
+        gateway["proxyTargets"] = {"address": gateway["health"]["address"],
+            "adminPort": gateway["health"]["port"], "clientPort": 18081, "resolvers": ["192.0.2.2"]}
+        save_private(self.directory / "gateway.json", gateway)
+        self.request["gatewayDigest"] = hashlib.sha256(canonical(gateway)).hexdigest()
+        owner = MaterialEntryRuntime(self.request, self.directory, self.material.docker)
+        publish_record(owner.listener_path, owner.listener_config)
+        (self.directory / "gateway.json").unlink()
+        (self.directory / "entry-material/material.json").unlink()
+        removal = MaterialEntryRuntime.for_removal(self.request, self.directory, self.material.docker)
+        self.assertEqual(removal.listener_digest, owner.listener_digest)
+        self.assertEqual(removal.listener_config, owner.listener_config)
+        publish_record(owner.listener_path, {**owner.listener_config, "binding": "f" * 64})
+        with self.assertRaisesRegex(ValueError, "entry_removal_listener_binding_changed"):
+            MaterialEntryRuntime.for_removal(self.request, self.directory, self.material.docker)
+
 
 class OpenVpnTcpEntryHostRuntimeTest(OpenVpnUdpEntryHostRuntimeTest):
+    transport = "tcp"
+
+
+class XrayEntryHostRuntimeTest(EntryHostRuntimeTest):
+    entry_protocol = "amnezia-xray"
     transport = "tcp"
 
 

@@ -18,6 +18,8 @@
 #include "core/models/selfhosted/selfHostedAdminServerConfig.h"
 #include "core/models/containerConfig.h"
 #include "core/models/protocolConfig.h"
+#include "core/models/selfhosted/twoHopConnectionCheck.h"
+#include "core/utils/serverConfigUtils.h"
 #include "version.h"
 
 using namespace amnezia;
@@ -29,6 +31,23 @@ ExportController::ExportController(SecureServersRepository* serversRepository,
       m_serversRepository(serversRepository),
       m_appSettingsRepository(appSettingsRepository)
 {
+}
+
+ExportController::ExportResult ExportController::generateIssuedTwoHopConfig(const QJsonObject &profile)
+{
+    ExportResult result;
+    const auto containers = profile.value(configKey::containers).toArray();
+    if (serverConfigUtils::configTypeFromJson(profile) != serverConfigUtils::Native
+        || containers.size() != 1
+        || !TwoHopHealthEndpoint::fromJson(containers.first().toObject()
+            .value(TwoHopHealthEndpoint::metadataKey).toObject())) {
+        result.errorCode = ErrorCode::InternalError;
+        return result;
+    }
+    const auto compressed = qCompress(QJsonDocument(profile).toJson(), 8);
+    result.config = generateVpnUrl(compressed);
+    result.qrCodes = generateQrCodesFromConfig(compressed);
+    return result;
 }
 
 ExportController::ExportResult ExportController::generateFullAccessConfig(const QString &serverId)

@@ -19,6 +19,7 @@ public:
 
 public slots:
     void generateFullAccessConfig(const QString &serverId);
+    void setTwoHopUserProfile(const QJsonObject &profile);
 
     void generateConnectionConfig(const QString &serverId, int containerIndex, const QString &clientName, bool updatable = false);
     bool generateConnectionUpdates(const QString &serverId, int containerIndex, const QString &clientPublicKey);

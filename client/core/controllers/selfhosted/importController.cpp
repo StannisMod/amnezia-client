@@ -567,6 +567,37 @@ ErrorCode ImportController::saveTwoHopDevice(const QByteArray &snapshot, const T
         ? ErrorCode::NoError : ErrorCode::SshInternalError;
 }
 
+QJsonObject ImportController::twoHopDeviceSnapshot(const QString &pairId) const
+{
+    const auto stored = m_serversRepository->serverJsonById(pairId);
+    return stored ? *stored : QJsonObject {};
+}
+
+ErrorCode ImportController::replaceTwoHopSharedDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
+    const TwoHopHealthEndpoint &exitHealth, const QJsonObject &expected)
+{
+    if (topology.entryProtocol != DockerContainer::SSXray) return ErrorCode::SshInternalError;
+    auto profile = composeTwoHopDevice(snapshot, topology, exitHealth);
+    if (profile.isEmpty()) return ErrorCode::SshInternalError;
+    for (const auto &key : {configKey::description, configKey::dns1, configKey::dns2})
+        if (expected.contains(key)) profile.insert(key, expected.value(key));
+    return !profile.isEmpty() && m_serversRepository->replaceTwoHopSharedProfileDurably(topology.id, expected, profile)
+        ? ErrorCode::NoError : ErrorCode::SshInternalError;
+}
+
+bool ImportController::canRebaseTwoHopLocalSettings(QJsonObject expected, QJsonObject current)
+{
+    if (expected.isEmpty() || current.isEmpty() || expected == current)
+        return false;
+    // Only explicitly retained local settings may be rebased. Endpoint,
+    // credentials, protocol and exit pin changes require a separate decision.
+    for (const auto &key : {configKey::description, configKey::dns1, configKey::dns2}) {
+        expected.remove(key);
+        current.remove(key);
+    }
+    return expected == current;
+}
+
 QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
     const TwoHopHealthEndpoint &exitHealth) const
 {
@@ -592,6 +623,57 @@ QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, co
         config = extractOpenVpnConfig(native);
         if (config.value(configKey::hostName).toString().isEmpty())
             return {};
+    } else if (topology.entryProtocol == DockerContainer::Xray) {
+        auto native = QJsonDocument::fromJson(value.value("nativeProfile").toString().toUtf8()).object();
+        const auto outbounds = native.value("outbounds").toArray();
+        if (native.keys() != QStringList({"outbounds"}) || outbounds.size() != 1) return {};
+        const auto outbound = outbounds.first().toObject();
+        const auto settings = outbound.value("settings").toObject();
+        const auto servers = settings.value("vnext").toArray();
+        const auto stream = outbound.value("streamSettings").toObject();
+        const auto reality = stream.value("realitySettings").toObject();
+        if (outbound.keys() != QStringList({"protocol", "settings", "streamSettings"})
+            || outbound.value("protocol").toString() != "vless"
+            || settings.keys() != QStringList({"vnext"}) || servers.size() != 1
+            || stream.keys() != QStringList({"network", "realitySettings", "security"})
+            || stream.value("network").toString() != "tcp" || stream.value("security").toString() != "reality"
+            || reality.keys() != QStringList({"fingerprint", "publicKey", "serverName", "shortId"})
+            || reality.value("fingerprint").toString() != "chrome")
+            return {};
+        const auto server = servers.first().toObject();
+        const auto users = server.value("users").toArray();
+        const auto address = server.value("address").toString();
+        const QHostAddress endpoint(address);
+        const auto port = server.value("port");
+        if (server.keys() != QStringList({"address", "port", "users"}) || users.size() != 1
+            || endpoint.protocol() != QAbstractSocket::IPv4Protocol || endpoint.toString() != address
+            || endpoint.isNull() || endpoint.isLoopback() || endpoint.isMulticast()
+            || !port.isDouble() || port.toDouble() != port.toInt() || port.toInt() < 1 || port.toInt() > 65535)
+            return {};
+        const auto user = users.first().toObject();
+        static const QRegularExpression uuid4(QStringLiteral(
+            "\\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\z"));
+        static const QRegularExpression shortId(QStringLiteral("\\A[0-9a-f]{16}\\z"));
+        static const QRegularExpression publicKey(QStringLiteral("\\A[A-Za-z0-9_-]{43}\\z"));
+        static const QRegularExpression nameLabel(QStringLiteral("\\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\z"));
+        const auto key = reality.value("publicKey").toString().toLatin1();
+        const auto decoded = QByteArray::fromBase64(key, QByteArray::Base64UrlEncoding | QByteArray::AbortOnBase64DecodingErrors);
+        const auto name = reality.value("serverName").toString();
+        if (user.keys() != QStringList({"encryption", "flow", "id"})
+            || user.value("encryption").toString() != "none" || user.value("flow").toString() != "xtls-rprx-vision"
+            || !uuid4.match(user.value("id").toString()).hasMatch()
+            || !shortId.match(reality.value("shortId").toString()).hasMatch()
+            || !publicKey.match(QString::fromLatin1(key)).hasMatch() || decoded.size() != 32
+            || decoded.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals) != key
+            || name.size() > 253 || !name.contains('.') || !QHostAddress(name).isNull())
+            return {};
+        for (const auto &label : name.split('.'))
+            if (!nameLabel.match(label).hasMatch()) return {};
+        native.insert("inbounds", QJsonArray {QJsonObject {
+            {"listen", "127.0.0.1"}, {"port", 1080}, {"protocol", "socks"},
+            {"settings", QJsonObject {{"auth", "noauth"}, {"udp", true}}}
+        }});
+        config = extractXrayConfig(QString::fromUtf8(QJsonDocument(native).toJson()), ConfigTypes::Xray);
     } else if (topology.entryProtocol == DockerContainer::SSXray) {
         // Pair-issued minimal outbound only; no imported routing/listener/mark.
         auto native = QJsonDocument::fromJson(value.value("nativeProfile").toString().toUtf8()).object();

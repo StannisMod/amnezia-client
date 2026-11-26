@@ -69,6 +69,13 @@ class ExitIdentityJobTest(unittest.TestCase):
         self.assertIn("--cap-drop", self.docker.args)
         self.assertTrue(private_json(self.directory / "exit-identity-job.json")["complete"])
 
+    def test_stopped_role_cannot_regenerate_identity_from_old_public_request(self):
+        save_private(self.directory / "private-export-removal.json", {"version": 1, "pairId": PAIR})
+        with self.assertRaisesRegex(ValueError, "private_inputs_already_stopped"):
+            self.job.run_once(self.request)
+        self.assertEqual(self.docker.runs, 0)
+        self.assertFalse((self.directory / "exit-identity").exists())
+
     def test_lost_reply_leaves_pending_and_retry_does_not_replace_private_state(self):
         self.docker.fail = True
         with self.assertRaises(RuntimeError):

@@ -1,5 +1,6 @@
 #include "twoHopWorkerBundle.h"
 #include "twoHopSshWorker.h"
+#include "secureQSettings.h"
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -35,7 +36,8 @@ std::optional<TwoHopWorkerBundle> TwoHopWorkerBundle::packaged()
     TwoHopWorkerBundle bundle;
     const QStringList modules {"client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
         "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py", "image_job.py",
-        "exit_identity_job.py", "exit_material_job.py", "exit_protocol_data.py", "openvpn_material.py", "exit_runtime.py", "host_service.py",
+        "exit_identity_job.py", "exit_material_job.py", "exit_protocol_data.py", "openvpn_material.py", "xray_material.py", "exit_runtime.py", "host_service.py",
+        "entry_users.py", "entry_user_material.py",
         "entry_material_job.py"};
     QJsonObject manifest;
     for (const auto &name : modules) {
@@ -63,7 +65,8 @@ std::optional<TwoHopWorkerBundle> TwoHopWorkerBundle::packaged()
 }
 
 TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QString &requestDigest,
-    const QMap<QString, QByteArray> &payloads, TwoHopSshTransport &transport) const
+    const QMap<QString, QByteArray> &payloads, TwoHopSshTransport &transport,
+    SecureQSettings *settings, const QString &role) const
 {
     TwoHopStagedTransfer result;
     result.error = ErrorCode::SshRequestDeniedError;
@@ -71,10 +74,11 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
     static const QRegularExpression pair(QStringLiteral(
         "\\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\z"));
     if (m_modules.isEmpty() || m_digest.isEmpty() || !digest.match(requestDigest).hasMatch() || !pair.match(pairId).hasMatch()
-        || pairId == "00000000-0000-0000-0000-000000000000")
+        || pairId == "00000000-0000-0000-0000-000000000000"
+        || (settings && role != "entry" && role != "exit"))
         return result;
     const QStringList payloadNames = payloads.keys();
-    if (payloadNames != QStringList {"gateway.pending", "request.pending"}
+    if (!payloadNames.isEmpty() && payloadNames != QStringList {"gateway.pending", "request.pending"}
         && payloadNames != QStringList {"runtime-context.pending"})
         return result;
     QJsonObject manifest;
@@ -141,6 +145,23 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
         || installed.value("workersDirectory").toString() != result.workers
         || installed.value("stateDirectory").toString() != result.state)
         return result;
+    result.cleanupCommand = command + " --clean-transfer";
+    if (settings) {
+        result.settings = settings;
+        result.journalKey = "Conf/twoHopStagedTransfers/" + pairId + "/" + role;
+        result.requestDigest = requestDigest;
+        const auto previous = settings->value(result.journalKey);
+        const auto document = QJsonDocument::fromJson(previous.toByteArray());
+        if (previous.isValid() && !document.isObject()) return result;
+        auto records = document.object();
+        const QJsonObject record {{"uid", result.uid}, {"manifest", manifest}};
+        if ((records.contains(requestDigest) && records.value(requestDigest) != record)
+            || (!records.contains(requestDigest) && records.size() >= 64)) return result;
+        records.insert(requestDigest, record);
+        const auto bytes = QJsonDocument(records).toJson(QJsonDocument::Compact);
+        settings->setValue(result.journalKey, bytes);
+        if (!settings->sync() || settings->value(result.journalKey).toByteArray() != bytes) return result;
+    }
     for (auto file = payloads.cbegin(); file != payloads.cend(); ++file) {
         if (!complete.contains(file.key())) {
             error = transport.uploadPrivate(result.directory + "/" + file.key(), file.value());
@@ -150,7 +171,6 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
             }
         }
     }
-    result.cleanupCommand = command + " --clean-transfer";
     result.error = ErrorCode::NoError;
     return result;
 }
@@ -164,8 +184,71 @@ ErrorCode TwoHopStagedTransfer::cleanup(TwoHopSshTransport &transport) const
     if (error != ErrorCode::NoError)
         return error;
     const auto receipt = object(output);
-    return receipt.size() == 3 && versionOne(receipt) && receipt.value("directory").toString() == directory
-            && receipt.value("cleaned").isBool() && receipt.value("cleaned").toBool()
-        ? ErrorCode::NoError : ErrorCode::SshRequestDeniedError;
+    const bool cleaned = receipt.size() == 3 && versionOne(receipt) && receipt.value("directory").toString() == directory
+            && receipt.value("cleaned").isBool() && receipt.value("cleaned").toBool();
+    if (!cleaned) return ErrorCode::SshRequestDeniedError;
+    if (settings) {
+        const auto document = QJsonDocument::fromJson(settings->value(journalKey).toByteArray());
+        if (!document.isObject()) return ErrorCode::SshInternalError;
+        auto records = document.object();
+        records.remove(requestDigest);
+        settings->setValue(journalKey, QJsonDocument(records).toJson(QJsonDocument::Compact));
+        if (!settings->sync()) return ErrorCode::SshInternalError;
+    }
+    return ErrorCode::NoError;
+}
+
+ErrorCode TwoHopWorkerBundle::cleanRoleTransfers(const QString &pairId, const QString &role,
+    SecureQSettings &settings, TwoHopSshTransport &transport) const
+{
+    if (role != "entry" && role != "exit") return ErrorCode::SshInternalError;
+    const auto key = "Conf/twoHopStagedTransfers/" + pairId + "/" + role;
+    const auto saved = settings.value(key);
+    if (!saved.isValid()) return ErrorCode::NoError;
+    const auto document = QJsonDocument::fromJson(saved.toByteArray());
+    if (!document.isObject() || document.object().size() > 64) return ErrorCode::SshInternalError;
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    static const QRegularExpression uid(QStringLiteral("\\A(?:0|[1-9][0-9]{0,9})\\z"));
+    const auto records = document.object();
+    // Validate the whole journal before any remote cleanup.
+    for (auto it = records.begin(); it != records.end(); ++it) {
+        const auto record = it.value().toObject();
+        const auto owner = record.value("uid").toString();
+        if (!digest.match(it.key()).hasMatch() || !it.value().isObject()
+            || record.keys() != QStringList({"manifest", "uid"}) || !uid.match(owner).hasMatch()
+            || owner.toULongLong() > std::numeric_limits<quint32>::max()
+            || !record.value("manifest").isObject() || record.value("manifest").toObject().isEmpty())
+            return ErrorCode::SshInternalError;
+        const auto manifest = record.value("manifest").toObject();
+        QStringList payloads;
+        for (auto file = manifest.begin(); file != manifest.end(); ++file)
+            if (!m_modules.contains(file.key())) payloads.append(file.key());
+        if (!payloads.isEmpty() && payloads != QStringList({"gateway.pending", "request.pending"})
+            && payloads != QStringList({"runtime-context.pending"})) return ErrorCode::SshInternalError;
+        // Cleanup is not installation: an older durable transfer need not
+        // contain public modules added by the upgraded client.
+        for (const auto &module : {"gateway_runtime.py", "host_runtime.py", "host_job.py", "import_staged.py"})
+            if (!manifest.contains(module)) return ErrorCode::SshInternalError;
+        for (const auto &value : manifest)
+            if (!value.isString() || !digest.match(value.toString()).hasMatch()) return ErrorCode::SshInternalError;
+    }
+    for (auto it = records.begin(); it != records.end(); ++it) {
+        const auto record = it.value().toObject();
+        TwoHopStagedTransfer transfer;
+        transfer.error = ErrorCode::NoError;
+        transfer.directory = "/tmp/amnezia-two-hop-" + record.value("uid").toString() + "-" + it.key();
+        const auto program = QStringLiteral("exec(__import__('base64').b64decode('%1'))")
+            .arg(QString::fromLatin1(m_transfer.toBase64()));
+        transfer.cleanupCommand = "python3 -I -c " + quote(program) + " --request-digest " + it.key()
+            + " --manifest-base64 " + quote(QString::fromLatin1(
+                QJsonDocument(record.value("manifest").toObject()).toJson(QJsonDocument::Compact).toBase64()))
+            + " --clean-transfer";
+        transfer.settings = &settings;
+        transfer.journalKey = key;
+        transfer.requestDigest = it.key();
+        const auto error = transfer.cleanup(transport);
+        if (error != ErrorCode::NoError) return error;
+    }
+    return ErrorCode::NoError;
 }
 }

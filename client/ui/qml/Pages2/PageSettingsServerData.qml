@@ -87,6 +87,7 @@ PageType {
     }
 
     property list<QtObject> serverActions: [
+        twoHopManagement,
         migrateServer,
         connectionUpdatesSetup,
         connectionUpdatesRefresh,
@@ -96,6 +97,17 @@ PageType {
         clear,
         reset,
     ]
+    QtObject {
+        id: twoHopManagement
+        readonly property bool isVisible: TwoHopInstallController.canManagePair(ServersUiController.processedServerId)
+        readonly property string title: qsTr("Manage two-hop pair")
+        readonly property string description: qsTr("Both nodes, entry users, private profiles and safe ordered removal")
+        readonly property bool isDestructive: false
+        readonly property var clickedHandler: function() {
+            if (TwoHopInstallController.selectPair(ServersUiController.processedServerId))
+                PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+        }
+    }
 
     ServerMigrationDialog {
         id: migrationDialog

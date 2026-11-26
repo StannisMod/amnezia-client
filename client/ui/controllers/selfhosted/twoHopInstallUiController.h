@@ -3,6 +3,8 @@
 
 #include <QObject>
 #include <QThreadPool>
+#include <QVariantList>
+#include <QJsonArray>
 #include <atomic>
 #include <memory>
 #include "core/controllers/selfhosted/twoHopDeploymentCoordinator.h"
@@ -16,6 +18,13 @@ class TwoHopInstallUiController : public QObject
     Q_PROPERTY(QString review READ review NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString resumePairId READ resumePairId NOTIFY changed)
+    Q_PROPERTY(bool hasCredentials READ hasCredentials NOTIFY changed)
+    Q_PROPERTY(QVariantList users READ users NOTIFY changed)
+    Q_PROPERTY(bool usersPending READ usersPending NOTIFY changed)
+    Q_PROPERTY(bool userExportPending READ userExportPending NOTIFY changed)
+    Q_PROPERTY(bool sharedUsers READ sharedUsers NOTIFY changed)
+    Q_PROPERTY(bool sharedRotationLocalConflict READ sharedRotationLocalConflict NOTIFY changed)
+    Q_PROPERTY(QJsonObject publicPair READ publicPair NOTIFY changed)
 public:
     TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent = nullptr);
     ~TwoHopInstallUiController() override;
@@ -25,19 +34,47 @@ public:
     QString review() const;
     QString error() const { return m_error; }
     QString resumePairId() const;
+    bool hasCredentials() const { return m_entry.isValid() && m_exit.isValid() && m_entryPin.valid() && m_exitPin.valid(); }
+    QVariantList users() const { return m_users.value("users").toArray().toVariantList(); }
+    bool usersPending() const;
+    bool userExportPending() const;
+    bool sharedUsers() const;
+    bool sharedRotationLocalConflict() const;
+    QJsonObject publicPair() const;
+    Q_INVOKABLE bool canManagePair(const QString &pairId) const;
     Q_INVOKABLE void discover(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE bool approve(const QJsonObject &topology, const QJsonObject &inputs);
     Q_INVOKABLE bool approveNative(const QString &entryProtocol, const QString &exitProtocol,
-        int entryPort, int exitPort, const QString &wan);
+        int entryPort, int exitPort, const QString &wan,
+        const QString &entryOpenVpnTransport = QStringLiteral("udp"),
+        const QString &exitOpenVpnTransport = QStringLiteral("udp"),
+        bool entryHeaderProtection = false, bool exitHeaderProtection = false,
+        const QJsonArray &exitResolvers = QJsonArray());
     Q_INVOKABLE bool recover(const QString &pairId, const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE void advance();
     Q_INVOKABLE bool requestRemoval();
     Q_INVOKABLE void clearCredentials();
+    Q_INVOKABLE bool selectPair(const QString &pairId);
+    Q_INVOKABLE void refreshUsers();
+    Q_INVOKABLE bool createUser(const QString &name);
+    Q_INVOKABLE bool revokeUser(const QString &id);
+    Q_INVOKABLE bool rotateSharedIdentity();
+    Q_INVOKABLE void retryUserAction();
+    Q_INVOKABLE bool retrySharedRotationWithCurrentSettings();
+    Q_INVOKABLE void exportUser(const QString &id);
+    Q_INVOKABLE void cancelUserExport();
 signals:
     void changed();
+    void userProfileReady(const QJsonObject &profile);
 private:
+#ifdef AMNEZIA_BUILD_TESTS
+    friend class TwoHopSshWorkerTest;
+#endif
+    static bool sharedRotationMembershipReady(const amnezia::TwoHopWorkerResult &current, amnezia::ErrorCode &error);
     static std::optional<amnezia::ServerCredentials> credentials(const QJsonObject &value);
     void finish(const QString &error);
+    bool queueUserAction(const QString &action, const QString &id, const QString &name);
+    void runUserOperation(const QString &kind, const QJsonObject &action = {});
     SecureQSettings *m_settings;
     ImportController *m_importer;
     QThreadPool m_pool;
@@ -46,5 +83,7 @@ private:
     amnezia::SshIdentity m_entryPin, m_exitPin;
     QString m_pairId, m_error;
     bool m_busy = false;
+    bool m_usersRefreshPending = false;
+    QJsonObject m_users;
 };
 #endif

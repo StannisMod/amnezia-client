@@ -31,6 +31,24 @@ class EntryRuntimeTest(unittest.TestCase):
         self.assertEqual(spec.binary, "wireguard-go")
         self.assertFalse(hasattr(spec, "policy"))  # only gateway owns firewall/admission
 
+    def test_xray_reality_listener_uses_bound_proxy_rules_without_tunnel(self):
+        import json
+        from xray_material import create
+        from test_xray_material import spec as xray_spec
+        material = {"version": 1, "binding": self.config["binding"], "spec": xray_spec(),
+                    "material": create(xray_spec())}
+        material["materialDigest"] = hashlib.sha256(canonical(material["material"])).hexdigest()
+        config = {**self.config, "materialDigest": hashlib.sha256(canonical(material)).hexdigest(),
+                  "proxyTargets": {"address": "10.202.0.1", "adminPort": 18080,
+                                   "clientPort": 18081, "resolvers": ["192.0.2.2"]}}
+        spec = Spec(config, material)
+        self.assertTrue(spec.proxy)
+        self.assertIsNone(spec.tunnel)
+        rendered = json.loads(spec.server_config())
+        self.assertEqual(rendered["inbounds"][0]["streamSettings"]["security"], "reality")
+        self.assertEqual(rendered["outbounds"][0]["settings"]["finalRules"][0]["ip"], ["10.202.0.1/32"])
+        self.assertNotIn("sockopt", spec.server_config())
+
     def test_shadowsocks_has_no_tunnel_or_routing_bypass(self):
         from exit_protocol_data import initialize_shadowsocks
         from network_policy import plan
@@ -47,6 +65,22 @@ class EntryRuntimeTest(unittest.TestCase):
             self.assertFalse(hasattr(spec, "policy"))
             self.assertNotIn("sockopt", spec.data["serverConfig"])
             self.assertNotIn("sendThrough", spec.data["serverConfig"])
+            import json
+            targets = {"address": "10.202.0.1", "adminPort": 18080,
+                       "clientPort": 18081, "resolvers": ["192.0.2.2"]}
+            bound = {**self.config, "materialDigest": receipt["materialDigest"], "proxyTargets": targets}
+            spec = Spec(bound, record)
+            rendered = json.loads(spec.server_config())
+            rules = rendered["outbounds"][0]["settings"]["finalRules"]
+            self.assertEqual(rules, [
+                {"action": "allow", "network": "tcp,udp", "ip": ["10.202.0.1/32"], "port": "18080,18081"},
+                {"action": "allow", "network": "tcp,udp", "ip": ["192.0.2.2/32"], "port": "53"},
+            ])
+            self.assertNotIn("finalRules", record["material"]["serverConfig"])
+            for changed in ({"address": "0.0.0.0"}, {"clientPort": True},
+                            {"resolvers": ["0.0.0.0/0"]}, {"wildcard": True}):
+                with self.assertRaises((ValueError, RuntimeError)):
+                    Spec({**bound, "proxyTargets": {**targets, **changed}}, record)
             policy = plan("eth0", "hop0", entry=spec.tunnel, ready=False)
             self.assertIn('oifname "hop0" oifname @transit accept', policy["nft"])
             self.assertNotIn("add element", policy["nft"])

@@ -185,6 +185,9 @@ def main():
             command = upload("--pinned-command", "stderr", payload=b"")
             assert command.returncode == 0 and json.loads(command.stdout)["complete"] is True, (
                 "pinned command did not drain stderr/collect exact JSON")
+            command = upload("--pinned-command", "encoded-public-python", payload=b"")
+            assert command.returncode == 0 and json.loads(command.stdout) == {"complete": True}, (
+                "encoded public Python failed or literal-newline rejection was weakened")
             began = time.monotonic()
             command = upload("--pinned-command", "stall", payload=b"", timeout=40)
             assert command.returncode != 0 and time.monotonic() - began < 35, "pinned command deadline failed"

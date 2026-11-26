@@ -66,13 +66,17 @@ std::optional<TwoHopDeploymentJournal> TwoHopDeploymentJournal::create(const Two
 
 QJsonObject TwoHopDeploymentJournal::toJson() const
 {
-    return {{"version", 1}, {"operation", m_operation.toJson()}, {"entryReview", m_entry},
+    QJsonObject result {{"version", 1}, {"operation", m_operation.toJson()}, {"entryReview", m_entry},
             {"exitReview", m_exit}, {"history", m_history}};
+    if (m_interrupted) result.insert("interrupted", m_interrupted->toJson());
+    return result;
 }
 
 std::optional<TwoHopDeploymentJournal> TwoHopDeploymentJournal::fromJson(const QJsonObject &record)
 {
-    if (!keys(record, {"version", "operation", "entryReview", "exitReview", "history"})
+    auto fields = record;
+    fields.remove("interrupted");
+    if (!keys(fields, {"version", "operation", "entryReview", "exitReview", "history"})
         || !record.value("version").isDouble() || record.value("version").toDouble() != 1
         || !record.value("operation").isObject() || !record.value("entryReview").isObject()
         || !record.value("exitReview").isObject() || !record.value("history").isArray()
@@ -86,6 +90,20 @@ std::optional<TwoHopDeploymentJournal> TwoHopDeploymentJournal::fromJson(const Q
     TwoHopOperation replay;
     replay.id = operation->id;
     replay.topology = operation->topology;
+    std::optional<TwoHopOperation> interrupted;
+    if (record.contains("interrupted")) {
+        if (!record.value("interrupted").isObject()) return std::nullopt;
+        interrupted = TwoHopOperation::fromJson(record.value("interrupted").toObject());
+        if (!interrupted || !interrupted->pending) return std::nullopt;
+    }
+    bool consumed = false;
+    const auto remove = [&]() {
+        if (!interrupted) return replay.requestRemoval();
+        if (consumed || !replay.begin() || replay.toJson() != interrupted->toJson())
+            return false;
+        consumed = true;
+        return replay.interruptForRemoval();
+    };
     const auto history = record.value("history").toArray();
     if (history.size() > 7)
         return std::nullopt;
@@ -96,7 +114,7 @@ std::optional<TwoHopDeploymentJournal> TwoHopDeploymentJournal::fromJson(const Q
         if (!keys(ack, {"step", "revision", "requestDigest", "receiptDigest"})
             || !digest(ack.value("requestDigest").toString()) || !digest(ack.value("receiptDigest").toString()))
             return std::nullopt;
-        if (ack.value("step").toString() == "remove-entry" && !replay.requestRemoval())
+        if (ack.value("step").toString() == "remove-entry" && !remove())
             return std::nullopt;
         if (!replay.begin() || ack.value("step").toString() != TwoHopOperation::stepName(replay.step)
             || ack.value("revision").toString() != QString::number(replay.revision)
@@ -104,17 +122,18 @@ std::optional<TwoHopDeploymentJournal> TwoHopDeploymentJournal::fromJson(const Q
             return std::nullopt;
     }
     if (operation->step == TwoHopOperation::Step::RemoveEntry && replay.step != operation->step
-        && !replay.requestRemoval())
+        && !remove())
         return std::nullopt;
     if (operation->pending && !replay.begin())
         return std::nullopt;
-    if (replay.toJson() != operation->toJson())
+    if (replay.toJson() != operation->toJson() || (interrupted && !consumed))
         return std::nullopt;
     TwoHopDeploymentJournal journal;
     journal.m_operation = *operation;
     journal.m_entry = entry;
     journal.m_exit = exit;
     journal.m_history = history;
+    journal.m_interrupted = interrupted;
     return journal;
 }
 
@@ -180,7 +199,14 @@ bool TwoHopDeploymentJournal::acknowledge(const TwoHopOperation &expected, const
 bool TwoHopDeploymentJournal::requestRemoval(SecureQSettings &settings)
 {
     auto next = *this;
-    return next.m_operation.requestRemoval() && replace(next, settings);
+    if (next.m_operation.pending) {
+        if (next.m_interrupted) return false;
+        next.m_interrupted = next.m_operation;
+        if (!next.m_operation.interruptForRemoval()) return false;
+    } else if (!next.m_operation.requestRemoval()) {
+        return false;
+    }
+    return replace(next, settings);
 }
 
 SshIdentity TwoHopDeploymentJournal::reviewedIdentity(bool exit, const ServerCredentials &credentials) const

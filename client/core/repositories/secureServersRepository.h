@@ -29,6 +29,8 @@ public:
     QString addServer(const QString &serverId, const QJsonObject &serverJson, serverConfigUtils::ConfigType kind);
     // Immutable installer save: exact replay only, flush before success/signals.
     bool saveTwoHopNativeDurably(const QString &pairId, const QJsonObject &serverJson);
+    bool replaceTwoHopSharedProfileDurably(const QString &pairId, const QJsonObject &expected,
+                                           const QJsonObject &replacement);
     void editServer(const QString &serverId, const QJsonObject &serverJson, serverConfigUtils::ConfigType kind);
     void removeServer(const QString &serverId);
     serverConfigUtils::ConfigType serverKind(const QString &serverId) const;
