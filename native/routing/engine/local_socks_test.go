@@ -14,7 +14,10 @@ import (
 
 	"github.com/StannisMod/amnezia-client/native/routing/awg"
 	"github.com/StannisMod/amnezia-client/native/routing/twohophealth"
+	"github.com/sagernet/sing/common/buf"
+	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 func TestLocalSOCKSIsAuthenticatedLoopbackOnly(t *testing.T) {
@@ -143,14 +146,25 @@ func TestLocalSOCKSDomainUsesSelectedDNSBeforeTCPAndUDPProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer packet.Close()
+	if room := N.CalculateFrontHeadroom(packet); room < 3+M.MaxSocksaddrLength {
+		t.Fatalf("leased SOCKS packet lost framing headroom: %d", room)
+	}
+	if overhead := N.CalculateReaderOverhead(packet); overhead < 3+M.MaxSocksaddrLength {
+		t.Fatalf("leased SOCKS packet lost reader overhead: %d", overhead)
+	}
 	packet.SetDeadline(time.Now().Add(3 * time.Second))
-	if _, err := packet.WriteTo(payload, target); err != nil {
+	packets := bufio.NewPacketConn(packet)
+	request := buf.NewSize(4096)
+	request.Resize(N.CalculateFrontHeadroom(packet), 0)
+	request.Write(payload)
+	if err := packets.WritePacket(request, target); err != nil {
 		t.Fatal(err)
 	}
-	reply = make([]byte, 4096)
-	length, _, err := packet.ReadFrom(reply)
-	if err != nil || !bytes.Equal(reply[:length], payload) {
-		t.Fatalf("selected domain UDP failed: %v", err)
+	response := buf.NewSize(4096)
+	defer response.Release()
+	source, err := packets.ReadPacket(response)
+	if err != nil || source != target || !bytes.Equal(response.Bytes(), payload) {
+		t.Fatalf("selected domain UDP failed: source=%v error=%v", source, err)
 	}
 	target.Fqdn = "missing.fixture.test"
 	if connection, err := outbound.DialContext(ctx, "tcp", target); err == nil {

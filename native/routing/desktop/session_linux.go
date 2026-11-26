@@ -361,6 +361,7 @@ func (s *Session) Stats() (tunnel.Stats, error) {
 	return s.core.Stats()
 }
 func (s *Session) CaptureID() string { return InterfaceName }
+func (s *Session) RevokeVPN()        { s.core.RevokeVPN() }
 
 func (s *Session) Close() error {
 	return s.close(false)

@@ -31,6 +31,8 @@ type Session struct {
 	dnsFingerprint string
 }
 
+func (s *Session) RevokeVPN() { s.core.RevokeVPN() }
+
 // Amnezia's native service restarts the entire child on network changes. Only
 // RegisterMyInterface is used by the owned Windows TUN; no competing Go default
 // interface monitor should bind every DIRECT destination to one default NIC.

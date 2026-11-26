@@ -151,6 +151,63 @@ func testRealIPSniff(t *testing.T, ctx context.Context, instance *box.Box, peer 
 			}
 		})
 	}
+	t.Run("fake_ip_udp", func(t *testing.T) {
+		physical, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer physical.Close()
+		port := uint16(physical.LocalAddr().(*net.UDPAddr).Port)
+		virtual, err := peer.Net.ListenUDPAddrPort(netip.AddrPortFrom(netip.MustParseAddr("10.77.0.2"), port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer virtual.Close()
+		for _, observer := range []struct {
+			listener net.PacketConn
+			label    string
+		}{{physical, "DIRECT "}, {virtual, "TUNNEL "}} {
+			go func(listener net.PacketConn, label string) {
+				var payload [256]byte
+				n, address, e := listener.ReadFrom(payload[:])
+				if e == nil {
+					listener.WriteTo(append([]byte(label), payload[:n]...), address)
+				}
+			}(observer.listener, observer.label)
+		}
+		manager := service.FromContext[adapter.DNSTransportManager](ctx)
+		transport, _ := manager.Transport("fake")
+		for _, row := range []struct{ name, want string }{{"sniff.ru", "DIRECT "}, {"sniff.test", "TUNNEL "}} {
+			name := row.name
+			address, err := transport.(adapter.FakeIPTransport).Store().Create(name, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dst := M.Socksaddr{Addr: address, Port: port}
+			app, capture := net.Pipe()
+			defer app.Close()
+			app.SetDeadline(time.Now().Add(3 * time.Second))
+			closed := make(chan error, 1)
+			go instance.Router().RoutePacketConnectionEx(ctx, SBuf.NewUnbindPacketConnWithAddr(capture, dst),
+				adapter.InboundContext{Inbound: TUNTag, Network: "udp", Destination: dst},
+				func(e error) { closed <- e })
+			packet := &sniffTestPackets{Conn: app, remote: net.UDPAddrFromAddrPort(dst.AddrPort())}
+			if _, err = packet.WriteTo([]byte("fake-udp"), packet.remote); err != nil {
+				t.Fatal(err)
+			}
+			var response [256]byte
+			n, _, err := packet.ReadFrom(response[:])
+			if err != nil || string(response[:n]) != row.want+"fake-udp" {
+				select {
+				case reason := <-closed:
+					t.Log("router:", reason)
+				default:
+				}
+				t.Fatalf("FakeIP UDP %s response: %q %v", name, response[:n], err)
+			}
+			app.Close()
+		}
+	})
 	t.Run("real_ip_quic", func(t *testing.T) {
 		physical, err := net.ListenPacket("udp4", "127.0.0.1:0")
 		if err != nil {

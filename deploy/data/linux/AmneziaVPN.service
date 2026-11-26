@@ -7,6 +7,10 @@ StartLimitIntervalSec=0
 Type=simple
 Restart=always
 RestartSec=1
+# The routing classifier revokes VPN on control-pipe loss and retains DIRECT.
+# Native children retain their existing parent-death protection. Only explicit
+# root orphan recovery may retire the classifier's owned capture state.
+KillMode=process
 ExecStart=/opt/AmneziaVPN/bin/AmneziaVPN-service
 
 [Install]

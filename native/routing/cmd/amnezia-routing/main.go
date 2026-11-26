@@ -29,7 +29,12 @@ func main() {
 	cacheDir := flag.String("cache-dir", desktop.DefaultCacheDir(), "private service cache directory")
 	ownerPID := flag.Int("native-owner-pid", 0, "Linux service-owned native transport sibling; never a profile field")
 	flag.Parse()
-	lock, err := desktop.PreparePrivateCache(*cacheDir)
+	desktop.ProtectOwnerPipeLoss()
+	prepareCache := desktop.PreparePrivateCache
+	if *recoverOnly {
+		prepareCache = desktop.PrepareRecoveryCache
+	}
+	lock, err := prepareCache(*cacheDir)
 	if err != nil {
 		os.Exit(1)
 	}
@@ -75,6 +80,12 @@ func main() {
 		return
 	}
 	defer session.Close()
+	guardian, err := desktop.NewOwnerGuardian(*cacheDir)
+	if err != nil {
+		fail("routing owner guardian unavailable")
+		return
+	}
+	defer guardian.Close()
 	write(map[string]any{"type": "ready", "interface": desktop.InterfaceName, "capture_id": session.CaptureID()})
 	commands := make(chan string)
 	go func() {
@@ -86,16 +97,31 @@ func main() {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	connected := false
+	orphaned := false
+	vpnRevoked := false
 	probes := make(chan struct{}, 4)
 	for {
 		select {
 		case <-ctx.Done():
 			session.Abort()
 			return
+		case <-guardian.Recovery():
+			// Only root may request this after the service owner was lost.
+			// Normal deferred close releases the classifier and owned state.
+			return
 		case command, ok := <-commands:
 			if !ok {
-				session.Abort()
-				return
+				if !desktop.PersistentOwnerGuardian {
+					session.Abort()
+					return
+				}
+				// Keep the actual installed classifier and DIRECT sockets alive,
+				// but irrevocably deny VPN. No helper/native tunnel substitution.
+				session.RevokeVPN()
+				orphaned = true
+				commands = nil
+				guardian.AllowRecovery()
+				continue
 			}
 			if command == "stop" {
 				return
@@ -136,8 +162,24 @@ func main() {
 				}
 			}
 		case <-ticker.C:
+			if orphaned {
+				continue
+			}
+			if vpnRevoked {
+				continue
+			}
 			stats, err := statsSnapshot()
 			if err != nil {
+				if desktop.PersistentOwnerGuardian {
+					// A native sibling can disappear just before the service
+					// pipe reaches EOF. Keep DIRECT rather than aborting the
+					// entire classifier in that race; VPN cannot be re-enabled.
+					session.RevokeVPN()
+					vpnRevoked = true
+					connected = false
+					write(map[string]any{"type": "status", "connected": false})
+					continue
+				}
 				fail("routing statistics unavailable")
 				session.Abort()
 				return

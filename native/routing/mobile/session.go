@@ -24,6 +24,7 @@ type Session struct {
 
 func (s *Session) Stats() (tunnel.Stats, error)           { return s.core.Stats() }
 func (s *Session) Diagnostics() engine.DiagnosticSnapshot { return s.core.Diagnostics() }
+func (s *Session) RevokeVPN()                             { s.core.RevokeVPN() }
 func (s *Session) ProbeTunnelHealth(ctx context.Context, address netip.AddrPort, request []byte) ([]byte, error) {
 	return s.core.ProbeTunnelHealth(ctx, address, request)
 }

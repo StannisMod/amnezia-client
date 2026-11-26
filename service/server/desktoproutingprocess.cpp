@@ -157,12 +157,15 @@ void DesktopRoutingProcess::stop(bool notify)
             m_process.kill(); m_process.waitForFinished(2000);
         }
     }
-    if (m_owned) {
+    if (m_owned || m_process.state() == QProcess::NotRunning) {
         QProcess recovery;
         recovery.setStandardErrorFile(QProcess::nullDevice());
         recovery.start(executablePath(), {"--recover"});
-        if (recovery.waitForStarted(3000) && recovery.waitForFinished(8000)
-                && recovery.exitStatus() == QProcess::NormalExit && recovery.exitCode() == 0) m_owned = false;
+        const bool recovered = recovery.waitForStarted(3000) && recovery.waitForFinished(8000)
+                && recovery.exitStatus() == QProcess::NormalExit && recovery.exitCode() == 0;
+        // A newly restarted service has no in-memory m_owned flag, but may
+        // inherit an orphan classifier. Failure must still block replacement.
+        m_owned = !recovered;
     }
     m_status.insert("connected", false);
     m_nativeOwner.clear();

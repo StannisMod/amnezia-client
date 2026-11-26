@@ -59,7 +59,7 @@ func contextWithNativeTunnel(ctx context.Context, host Underlay, vpn *Underlay) 
 	transport.RegisterHTTPS(d)
 	fakeip.RegisterTransport(d)
 	hosts.RegisterTransport(d)
-	return box.Context(ctx, in, out, endpoint.NewRegistry(), d, boxservice.NewRegistry(), certificate.NewRegistry())
+	return box.Context(ctx, in, &leasedRegistry{out}, endpoint.NewRegistry(), d, boxservice.NewRegistry(), certificate.NewRegistry())
 }
 
 // New parses context-aware options, including the AWG extension. Logs are

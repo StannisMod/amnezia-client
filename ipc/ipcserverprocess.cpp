@@ -17,6 +17,8 @@
 #include <unistd.h>
 #include <netinet/in.h>
 #include <cerrno>
+#include <sys/prctl.h>
+#include <signal.h>
 #endif
 
 #ifndef Q_OS_IOS
@@ -25,6 +27,16 @@ IpcServerProcess::IpcServerProcess(QObject *parent) :
     IpcProcessInterfaceSource(parent),
     m_process(QSharedPointer<QProcess>(new QProcess()))
 {
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    const auto servicePid = ::getpid();
+    m_process->setChildProcessModifier([servicePid] {
+        // The persistent routing classifier is launched separately. Native VPN
+        // children must not survive a killed service, including the fork/prctl
+        // race before the kernel parent-death signal has been armed.
+        if (::prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || ::getppid() != servicePid)
+            ::_exit(127);
+    });
+#endif
     connect(m_process.data(), &QProcess::errorOccurred, this, &IpcServerProcess::errorOccurred);
     connect(m_process.data(), QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &IpcServerProcess::finished);
     connect(m_process.data(), &QProcess::readyRead, this, &IpcServerProcess::readyRead);
