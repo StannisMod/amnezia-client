@@ -8,11 +8,12 @@ PageType {
     id: root
     property bool automatic: false
     property string localError: ""
+    property bool editingReplacement: false
     readonly property bool hasPair: TwoHopInstallController.pairId.length > 0
     readonly property bool terminal: TwoHopInstallController.phase === "complete"
                                      || TwoHopInstallController.phase === "removed"
     function restorePublicPair() {
-        if (root.hasPair && !TwoHopInstallController.hasCredentials) {
+        if (root.hasPair && !root.editingReplacement && !TwoHopInstallController.hasCredentials) {
             const saved = TwoHopInstallController.publicPair
             entry.restorePublic(saved.entry, saved.entrySpec)
             exit.restorePublic(saved.exit, saved.exitSpec)
@@ -69,30 +70,87 @@ PageType {
             }
             TwoHopHostFields {
                 id: entry
+                objectName: "twoHopEntryFields"
                 Layout.fillWidth: true
                 Layout.margins: 16
                 title: qsTr("Entry server")
                 protocolLocked: root.hasPair
+                protocolSettingsLocked: TwoHopInstallController.busy || (root.hasPair && !root.editingReplacement)
                 locked: TwoHopInstallController.busy || (root.hasPair && TwoHopInstallController.hasCredentials)
                         || (!root.hasPair && TwoHopInstallController.review.length > 0)
             }
             TwoHopHostFields {
                 id: exit
+                objectName: "twoHopExitFields"
                 Layout.fillWidth: true
                 Layout.margins: 16
                 title: qsTr("Exit server")
                 protocolLocked: root.hasPair
+                protocolSettingsLocked: entry.protocolSettingsLocked
                 locked: entry.locked
             }
             TextFieldType {
                 id: exitReadiness
+                objectName: "twoHopReadinessDns"
                 Layout.fillWidth: true
                 Layout.margins: 16
-                enabled: !TwoHopInstallController.busy && !root.hasPair
+                enabled: !TwoHopInstallController.busy && (!root.hasPair || root.editingReplacement)
                 headerText: qsTr("Exit readiness DNS servers (1–4 IPv4 addresses)")
                 helperText: qsTr("Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.")
                 textField.text: "1.1.1.1, 8.8.8.8"
                 textField.maximumLength: 128
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                objectName: "twoHopReplacePairButton"
+                visible: TwoHopInstallController.phase === "complete" && TwoHopInstallController.hasCredentials
+                         && !TwoHopInstallController.replacementQueued && !root.editingReplacement
+                enabled: !TwoHopInstallController.busy && !TwoHopInstallController.usersPending
+                         && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
+                text: qsTr("Change protocols or rebuild pair")
+                onClicked: root.editingReplacement = true
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: TwoHopInstallController.replacementQueued
+                         && (TwoHopInstallController.phase === "complete" || TwoHopInstallController.phase === "removed")
+                enabled: !TwoHopInstallController.busy && TwoHopInstallController.hasCredentials
+                text: qsTr("Retry saved replacement")
+                onClicked: {
+                    root.automatic = true
+                    TwoHopInstallController.advance()
+                }
+            }
+            NotificationType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: root.editingReplacement
+                text: qsTr("Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.")
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: root.editingReplacement
+                enabled: !TwoHopInstallController.busy && !TwoHopInstallController.usersPending
+                         && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
+                text: qsTr("Review destructive replacement")
+                objectName: "twoHopReviewReplacementButton"
+                onClicked: replacePair.open()
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: root.editingReplacement
+                text: qsTr("Cancel settings changes")
+                onClicked: {
+                    root.editingReplacement = false
+                    const saved = TwoHopInstallController.publicPair
+                    entry.restorePublic(saved.entry, saved.entrySpec)
+                    exit.restorePublic(saved.exit, saved.exitSpec)
+                    exitReadiness.textField.text = saved.resolvers.join(", ")
+                }
             }
             ButtonType {
                 Layout.fillWidth: true
@@ -285,6 +343,37 @@ PageType {
                         root.localError = qsTr("Cannot save the stop request. Retry after the current action returns.")
                     }
                 }
+            }
+        }
+    }
+    Dialog {
+        id: replacePair
+        objectName: "twoHopReplacementConfirmation"
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Replace the pair and revoke all profiles?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label {
+            width: Math.min(root.width - 64, 480)
+            wrapMode: Text.Wrap
+            text: qsTr("The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.")
+        }
+        onAccepted: {
+            const resolvers = exitReadiness.textField.text.split(",").map(function(value) {
+                return value.trim()
+            }).filter(function(value) { return value.length > 0 })
+            if (resolvers.length < 1 || resolvers.length > 4) {
+                root.localError = qsTr("Enter one to four exit readiness DNS IPv4 addresses.")
+                return
+            }
+            if (TwoHopInstallController.approveNative(entry.protocol, exit.protocol,
+                    entry.vpnPort, exit.vpnPort, "eth0", entry.openVpnTransport, exit.openVpnTransport,
+                    entry.headerProtection, exit.headerProtection, resolvers, true)) {
+                root.editingReplacement = false
+                root.automatic = true
+                TwoHopInstallController.advance()
+            } else {
+                root.localError = qsTr("Cannot save the replacement. The old pair is not replaced; retry any saved operation.")
             }
         }
     }

@@ -165,6 +165,14 @@ calling `two-hop-pending-installed-image.sh` (default `pending-cancel-package`).
 It selects a single lowercase alphanumeric/hyphen directory below `/work`;
 package contents, not the directory name, determine the installation cache key.
 
+`AMNEZIA_TWO_HOP_INSTALL_REPLACE=1` additionally exercises production QML
+destructive replacement after the initial installed traffic gate. It requires
+APP/TRAFFIC/SPLIT/LIFECYCLE and changes both protocols and ports to OpenVPN TCP
+and protected AWG2. It reconstructs the controller during old exit removal,
+checks immutable original inputs/new exit pin, rejects the old copy, and measures
+new-profile TCP/UDP plus DIRECT. Post-removal assertions and stopped-worker replay
+must cover exactly two generations; ordinary fixtures still require exactly one.
+
 For a pre-populated Conan cache, configure with
 `-DAMNEZIA_CONAN_OFFLINE=ON`. This adds `--no-remote` alongside the required
 platform options (it does not replace them). The default remains online.

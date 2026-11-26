@@ -25,6 +25,7 @@ class TwoHopInstallUiController : public QObject
     Q_PROPERTY(bool sharedUsers READ sharedUsers NOTIFY changed)
     Q_PROPERTY(bool sharedRotationLocalConflict READ sharedRotationLocalConflict NOTIFY changed)
     Q_PROPERTY(QJsonObject publicPair READ publicPair NOTIFY changed)
+    Q_PROPERTY(bool replacementQueued READ replacementQueued NOTIFY changed)
 public:
     TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent = nullptr);
     ~TwoHopInstallUiController() override;
@@ -41,6 +42,7 @@ public:
     bool sharedUsers() const;
     bool sharedRotationLocalConflict() const;
     QJsonObject publicPair() const;
+    bool replacementQueued() const;
     Q_INVOKABLE bool canManagePair(const QString &pairId) const;
     Q_INVOKABLE void discover(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE bool approve(const QJsonObject &topology, const QJsonObject &inputs);
@@ -49,7 +51,7 @@ public:
         const QString &entryOpenVpnTransport = QStringLiteral("udp"),
         const QString &exitOpenVpnTransport = QStringLiteral("udp"),
         bool entryHeaderProtection = false, bool exitHeaderProtection = false,
-        const QJsonArray &exitResolvers = QJsonArray());
+        const QJsonArray &exitResolvers = QJsonArray(), bool replaceExisting = false);
     Q_INVOKABLE bool recover(const QString &pairId, const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE void advance();
     Q_INVOKABLE bool requestRemoval();
@@ -74,6 +76,8 @@ private:
     static std::optional<amnezia::ServerCredentials> credentials(const QJsonObject &value);
     void finish(const QString &error);
     bool queueUserAction(const QString &action, const QString &id, const QString &name);
+    bool queueReplacement(const QJsonObject &topology, const QJsonObject &inputs);
+    bool startReplacementAfterRemoval();
     void runUserOperation(const QString &kind, const QJsonObject &action = {});
     SecureQSettings *m_settings;
     ImportController *m_importer;

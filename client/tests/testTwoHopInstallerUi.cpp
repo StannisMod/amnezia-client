@@ -2,6 +2,7 @@
 #include <QSignalSpy>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
+#include <QQmlContext>
 #include <QScopedPointer>
 #include <QUuid>
 #include <QElapsedTimer>
@@ -524,6 +525,115 @@ private slots:
             if (appDevice) {
                 connection.closeConnection();
                 QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+            }
+            if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_REPLACE") == 1) {
+                QVERIFY(appDevice && lifecycle);
+                const auto sourceId = controller->pairId();
+                const auto sourceJournal = TwoHopDeploymentJournal::load(sourceId, settings);
+                QVERIFY(sourceJournal);
+                const auto originalInputs = TwoHopDeploymentCoordinator::loadInputs(*sourceJournal, settings);
+                QVERIFY(originalInputs);
+                const auto originalHealth = TwoHopHealthEndpoint::fromJson(profile->value("containers")
+                    .toArray().first().toObject().value(TwoHopHealthEndpoint::metadataKey).toObject());
+                QVERIFY(originalHealth);
+                engine.addImportPath("qrc:/ui/qml/Modules");
+                engine.rootContext()->setContextProperty("TwoHopInstallController", controller.get());
+                QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+                QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+                QScopedPointer<QObject> page(component.create());
+                QVERIFY2(page, qPrintable(component.errorString()));
+                auto *button = page->findChild<QObject *>("twoHopReplacePairButton");
+                QVERIFY(button && button->property("enabled").toBool());
+                QVERIFY(QMetaObject::invokeMethod(button, "click", Qt::DirectConnection));
+                QVERIFY(page->property("editingReplacement").toBool());
+                const auto publicPair = controller->publicPair();
+                auto entrySpec = publicPair.value("entrySpec").toObject();
+                entrySpec.insert("protocol", "amnezia-openvpn");
+                entrySpec.insert("transport", "tcp");
+                entrySpec.insert("port", 51920);
+                auto exitSpec = publicPair.value("exitSpec").toObject();
+                exitSpec.insert("protocol", "amnezia-awg2");
+                exitSpec.insert("port", 51921);
+                exitSpec.insert("headerProtection", true);
+                auto *entryFields = page->findChild<QObject *>("twoHopEntryFields");
+                auto *exitFields = page->findChild<QObject *>("twoHopExitFields");
+                QVERIFY(entryFields && exitFields);
+                QVERIFY(entryFields->property("locked").toBool());
+                QVERIFY(!entryFields->property("protocolSettingsLocked").toBool());
+                QVERIFY(QMetaObject::invokeMethod(entryFields, "restorePublic", Qt::DirectConnection,
+                    Q_ARG(QVariant, publicPair.value("entry").toVariant()), Q_ARG(QVariant, entrySpec.toVariantMap())));
+                QVERIFY(QMetaObject::invokeMethod(exitFields, "restorePublic", Qt::DirectConnection,
+                    Q_ARG(QVariant, publicPair.value("exit").toVariant()), Q_ARG(QVariant, exitSpec.toVariantMap())));
+                auto *dnsField = page->findChild<QObject *>("twoHopReadinessDns");
+                QVERIFY(dnsField);
+                auto *dnsInput = dnsField->property("textField").value<QObject *>();
+                QVERIFY(dnsInput);
+                QVERIFY(dnsInput->setProperty("text", resolver));
+                auto *review = page->findChild<QObject *>("twoHopReviewReplacementButton");
+                QVERIFY(review && review->property("enabled").toBool());
+                QVERIFY(QMetaObject::invokeMethod(review, "click", Qt::DirectConnection));
+                auto *confirmation = page->findChild<QObject *>("twoHopReplacementConfirmation");
+                QVERIFY(confirmation);
+                QVERIFY(QMetaObject::invokeMethod(confirmation, "accept", Qt::DirectConnection));
+                QVERIFY(controller->replacementQueued());
+                const auto intent = QJsonDocument::fromJson(
+                    settings.value("Conf/twoHopReplacements/" + sourceId).toByteArray()).object();
+                const auto targetJournal = TwoHopDeploymentJournal::fromJson(intent.value("target").toObject());
+                QVERIFY(targetJournal);
+                const auto targetId = targetJournal->operation().topology.id;
+                bool resumedExitRemoval = false;
+                QElapsedTimer replacementDeadline;
+                replacementDeadline.start();
+                while ((controller->pairId() != targetId || controller->phase() != "complete")
+                       && replacementDeadline.elapsed() < 900000) {
+                    QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 120000);
+                    QVERIFY2(controller->error().isEmpty(), qPrintable(controller->error()));
+                    if (!resumedExitRemoval && controller->phase() == "remove-exit") {
+                        page.reset();
+                        engine.rootContext()->setContextProperty("TwoHopInstallController", static_cast<QObject *>(nullptr));
+                        controller.reset();
+                        controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+                        QVERIFY(controller->recover(sourceId, credentials(entry), credentials(exit)));
+                        resumedExitRemoval = true;
+                    }
+                    const auto old = TwoHopDeploymentJournal::load(sourceId, settings);
+                    QVERIFY(old);
+                    QCOMPARE(TwoHopDeploymentCoordinator::loadInputs(*old, settings)->toJson(), originalInputs->toJson());
+                    if (old->operation().step != TwoHopOperation::Step::Removed)
+                        QVERIFY(!TwoHopDeploymentJournal::load(targetId, settings));
+                    controller->advance();
+                    QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 120000);
+                    QVERIFY2(controller->error().isEmpty(), qPrintable(controller->error()));
+                    QTest::qWait(250);
+                }
+                QVERIFY(resumedExitRemoval);
+                QCOMPARE(controller->pairId(), targetId);
+                QCOMPARE(controller->phase(), QStringLiteral("complete"));
+                const auto changed = core.m_serversRepository->serverJsonById(targetId);
+                QVERIFY(changed);
+                const auto changedHealth = TwoHopHealthEndpoint::fromJson(changed->value("containers")
+                    .toArray().first().toObject().value(TwoHopHealthEndpoint::metadataKey).toObject());
+                QVERIFY(changedHealth && changedHealth->publicKey != originalHealth->publicKey);
+                QCOMPARE(TwoHopDeploymentJournal::load(sourceId, settings)->operation().step, TwoHopOperation::Step::Removed);
+                QSignalSpy oldStates(vpn.data(), &VpnConnection::connectionStateChanged);
+                QCOMPARE(connection.openConnection(sourceId), ErrorCode::NoError);
+                const auto markReplacement = [](const QString &name) {
+                    QFile file("/run/two-hop-fixture/" + name);
+                    return file.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+                };
+                QVERIFY(markReplacement("replacement-old-copy-attempted"));
+                QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/replacement-old-copy-blocked"), 120000);
+                for (const auto &event : oldStates)
+                    QVERIFY(event.first().value<Vpn::ConnectionState>() != Vpn::Connected);
+                connection.closeConnection();
+                QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                QCOMPARE(connection.openConnection(targetId), ErrorCode::NoError);
+                QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Connected, 90000);
+                QVERIFY(markReplacement("replacement-connected"));
+                QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/replacement-traffic-passed"), 120000);
+                connection.closeConnection();
+                QTRY_COMPARE_WITH_TIMEOUT(vpn->connectionState(), Vpn::Disconnected, 45000);
+                qInfo("PASS: production QML replacement, ordered old removal/recovery, new protocols and exit pin, old-copy rejection and fresh signed connection (controlled fixture)");
             }
             QVERIFY(output.remove());
         }

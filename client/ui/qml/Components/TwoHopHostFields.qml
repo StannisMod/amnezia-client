@@ -8,6 +8,7 @@ ColumnLayout {
     property string title
     property bool locked: false
     property bool protocolLocked: false
+    property bool protocolSettingsLocked: root.locked || root.protocolLocked
     property string protocol: ["amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn", "amnezia-openvpn", "amnezia-ssxray", "amnezia-xray"][protocolBox.currentIndex]
     readonly property string openVpnTransport: protocolBox.currentIndex === 3 ? "tcp" : "udp"
     readonly property bool headerProtection: root.protocol === "amnezia-awg2" && headerProtectionBox.checked
@@ -67,7 +68,7 @@ ColumnLayout {
         id: protocolBox
         objectName: "twoHopProtocolSelector"
         Layout.fillWidth: true
-        enabled: !root.locked && !root.protocolLocked
+        enabled: !root.protocolSettingsLocked
         model: ["WireGuard", "AmneziaWG 2", "OpenVPN (UDP)", "OpenVPN (TCP)", "Shadowsocks (Xray, TCP/UDP)", "VLESS (Reality, TCP)"]
     }
     CheckBox {
@@ -75,13 +76,13 @@ ColumnLayout {
         objectName: "twoHopHeaderProtection"
         Layout.fillWidth: true
         visible: root.protocol === "amnezia-awg2"
-        enabled: !root.locked && !root.protocolLocked
+        enabled: !root.protocolSettingsLocked
         text: qsTr("Generate AWG 3 header protection key (compatible clients required)")
     }
     TextFieldType {
         id: vpnPortField
         Layout.fillWidth: true
-        enabled: !root.locked && !root.protocolLocked
+        enabled: !root.protocolSettingsLocked
         headerText: qsTr("VPN port")
         textField.text: "51820"
         textField.validator: IntValidator { bottom: 1; top: 65535 }

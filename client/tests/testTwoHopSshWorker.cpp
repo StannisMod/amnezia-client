@@ -1378,6 +1378,112 @@ private slots:
         settings.clearSettings();
     }
 
+    void replacementKeepsOriginalInputsAndRequiresBothRemovalAcknowledgements()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        SecureQSettings settings("TwoHopWorkerTest", "replacement-" + QUuid::createUuid().toString(), nullptr, false);
+        SecureServersRepository servers(&settings);
+        SecureAppSettingsRepository app(&settings);
+        ImportController importer(&servers, &app);
+        TwoHopInstallUiController wizard(&settings, &importer);
+        wizard.m_entry = {"entry.test", "root", "SYNTHETIC-ENTRY-SSH-SECRET", 22};
+        wizard.m_exit = {"exit.test", "root", "SYNTHETIC-EXIT-SSH-SECRET", 22};
+        wizard.m_entryPin = {"192.0.2.2",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        wizard.m_exitPin = {"192.0.2.100",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'b').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        QVERIFY(wizard.approveNative("amnezia-wireguard", "amnezia-wireguard", 51820, 51821, "eth0"));
+        const auto sourceId = wizard.pairId();
+        auto journal = TwoHopDeploymentJournal::load(sourceId, settings);
+        QVERIFY(journal);
+        const auto original = TwoHopDeploymentCoordinator::loadInputs(*journal, settings)->toJson();
+        // Pure journal fixture: these deterministic digests are NOT remote
+        // receipts or installed replacement acceptance.
+        while (journal->operation().step != TwoHopOperation::Step::Complete) {
+            QVERIFY(journal->begin(settings));
+            QVERIFY(journal->acknowledge(journal->operation(), QString(64, 'a'), QString(64, 'b'), settings));
+        }
+        const auto completeBytes = settings.value("Conf/twoHopDeployment/" + sourceId).toByteArray();
+        const auto replace = [&] {
+            return wizard.approveNative("amnezia-openvpn", "amnezia-awg2", 51900, 51901, "eth0",
+                "tcp", "udp", false, true, QJsonArray {"9.9.9.9"}, true);
+        };
+        settings.setValue("Conf/twoHopUserPending/" + sourceId, QByteArray("pending mutation"));
+        QVERIFY(settings.sync());
+        QVERIFY(!replace());
+        settings.remove("Conf/twoHopUserPending/" + sourceId);
+        QVERIFY(!wizard.approveNative("amnezia-wireguard", "amnezia-wireguard", 51820, 51821, "eth0"));
+        QVERIFY(replace());
+        QCOMPARE(wizard.phase(), QStringLiteral("remove-entry"));
+        QVERIFY(wizard.replacementQueued());
+        QVERIFY(!replace()); // No second generation from a repeated click.
+        const auto key = "Conf/twoHopReplacements/" + sourceId;
+        const auto bytes = settings.value(key).toByteArray();
+        QVERIFY(!bytes.contains("SYNTHETIC-ENTRY-SSH-SECRET"));
+        QVERIFY(!bytes.contains("SYNTHETIC-EXIT-SSH-SECRET"));
+        const auto record = QJsonDocument::fromJson(bytes).object();
+        const auto target = TwoHopDeploymentJournal::fromJson(record.value("target").toObject());
+        QVERIFY(target);
+        const auto targetId = target->operation().topology.id;
+        // Crash after the intent was committed but before source removal began.
+        settings.setValue("Conf/twoHopDeployment/" + sourceId, completeBytes);
+        QVERIFY(settings.sync());
+        {
+            TwoHopInstallUiController recovered(&settings, &importer);
+            const auto credentials = [](const ServerCredentials &value) {
+                return QJsonObject {{"hostName", value.hostName}, {"userName", value.userName},
+                    {"secretData", value.secretData}, {"port", value.port}};
+            };
+            QVERIFY(recovered.recover(sourceId, credentials(wizard.m_entry), credentials(wizard.m_exit)));
+            QCOMPARE(recovered.phase(), QStringLiteral("remove-entry"));
+            QCOMPARE(settings.value(key).toByteArray(), bytes);
+        }
+        QVERIFY(!TwoHopDeploymentJournal::load(targetId, settings));
+        QVERIFY(!wizard.startReplacementAfterRemoval());
+        journal = TwoHopDeploymentJournal::load(sourceId, settings);
+        QCOMPARE(TwoHopDeploymentCoordinator::loadInputs(*journal, settings)->toJson(), original);
+        QVERIFY(journal->begin(settings));
+        QVERIFY(journal->acknowledge(journal->operation(), QString(64, 'c'), QString(64, 'd'), settings));
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::RemoveExit);
+        QVERIFY(!wizard.startReplacementAfterRemoval());
+        QVERIFY(!TwoHopDeploymentJournal::load(targetId, settings));
+        QVERIFY(journal->begin(settings));
+        QVERIFY(journal->acknowledge(journal->operation(), QString(64, 'e'), QString(64, 'f'), settings));
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::Removed);
+        QVERIFY(wizard.canManagePair(sourceId)); // Removed source can still resume its queued replacement.
+        // Corrupt target input cannot start a new generation after removal.
+        auto corrupt = record;
+        auto inputs = corrupt.value("inputs").toObject();
+        inputs.insert("arbitrary", "untrusted");
+        corrupt.insert("inputs", inputs);
+        settings.setValue(key, QJsonDocument(corrupt).toJson(QJsonDocument::Compact));
+        QVERIFY(settings.sync());
+        QVERIFY(!wizard.startReplacementAfterRemoval());
+        QVERIFY(!TwoHopDeploymentJournal::load(targetId, settings));
+        settings.setValue(key, bytes);
+        QVERIFY(settings.sync());
+        // Simulate a crash after initial target journal persistence but before
+        // inputs/last-selection: resume MUST reuse that exact target identity.
+        auto targetCopy = *target;
+        QVERIFY(targetCopy.persistInitial(settings));
+        QVERIFY(wizard.startReplacementAfterRemoval());
+        QCOMPARE(wizard.pairId(), targetId);
+        QCOMPARE(wizard.resumePairId(), targetId);
+        QCOMPARE(wizard.phase(), QStringLiteral("preflight"));
+        QVERIFY(!wizard.replacementQueued());
+        auto saved = TwoHopDeploymentJournal::load(targetId, settings);
+        QVERIFY(saved);
+        QCOMPARE(saved->operation().toJson(), target->operation().toJson());
+        const auto selected = TwoHopDeploymentCoordinator::loadInputs(*saved, settings);
+        QVERIFY(selected);
+        QCOMPARE(selected->entryProtocolSpec.value("protocol").toString(), QStringLiteral("amnezia-openvpn"));
+        QCOMPARE(selected->entryProtocolSpec.value("transport").toString(), QStringLiteral("tcp"));
+        QCOMPARE(selected->exitProtocolSpec.value("headerProtection").toBool(), true);
+        QCOMPARE(TwoHopDeploymentCoordinator::loadInputs(*journal, settings)->toJson(), original);
+    }
+
     void durablePublicCrossHostJournalPinsReviewsAndRejectsStaleTransitions()
     {
         QTemporaryDir directory;

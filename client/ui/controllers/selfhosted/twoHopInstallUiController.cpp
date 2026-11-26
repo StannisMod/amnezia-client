@@ -15,6 +15,41 @@
 
 using namespace amnezia;
 
+namespace {
+QString replacementKey(const QString &id) { return "Conf/twoHopReplacements/" + id; }
+struct Replacement {
+    TwoHopDeploymentJournal source, target;
+    TwoHopDeploymentCoordinator::Inputs inputs;
+};
+bool sameDeployment(const TwoHopDeploymentJournal &left, const TwoHopDeploymentJournal &right)
+{
+    return left.operation().id == right.operation().id
+        && left.operation().topology.toJson() == right.operation().topology.toJson()
+        && left.toJson().value("entryReview") == right.toJson().value("entryReview")
+        && left.toJson().value("exitReview") == right.toJson().value("exitReview");
+}
+std::optional<Replacement> replacement(SecureQSettings &settings, const QString &sourceId)
+{
+    const auto record = QJsonDocument::fromJson(settings.value(replacementKey(sourceId)).toByteArray()).object();
+    if (record.keys() != QStringList({"inputs", "source", "target", "version"})
+        || !record.value("version").isDouble() || record.value("version").toDouble() != 1)
+        return std::nullopt;
+    const auto source = TwoHopDeploymentJournal::fromJson(record.value("source").toObject());
+    const auto target = TwoHopDeploymentJournal::fromJson(record.value("target").toObject());
+    if (!source || !target || source->operation().topology.id != sourceId
+        || source->operation().step != TwoHopOperation::Step::Complete || source->operation().pending
+        || target->operation().step != TwoHopOperation::Step::Preflight || target->operation().pending
+        || sourceId == target->operation().topology.id
+        || source->toJson().value("entryReview") != target->toJson().value("entryReview")
+        || source->toJson().value("exitReview") != target->toJson().value("exitReview"))
+        return std::nullopt;
+    const auto inputs = TwoHopDeploymentCoordinator::Inputs::fromJson(
+        record.value("inputs").toObject(), target->operation().topology);
+    if (!inputs) return std::nullopt;
+    return Replacement {*source, *target, *inputs};
+}
+}
+
 TwoHopInstallUiController::TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent)
     : QObject(parent), m_settings(settings), m_importer(importer)
 {
@@ -56,7 +91,7 @@ QString TwoHopInstallUiController::resumePairId() const
 bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, const QString &exitProtocol,
     int entryPort, int exitPort, const QString &wan,
     const QString &entryOpenVpnTransport, const QString &exitOpenVpnTransport,
-    bool entryHeaderProtection, bool exitHeaderProtection, const QJsonArray &exitResolvers)
+    bool entryHeaderProtection, bool exitHeaderProtection, const QJsonArray &exitResolvers, bool replaceExisting)
 {
     if ((entryOpenVpnTransport != "udp" && entryOpenVpnTransport != "tcp")
         || (exitOpenVpnTransport != "udp" && exitOpenVpnTransport != "tcp")
@@ -98,7 +133,61 @@ bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, cons
                 : entryProtocol == "amnezia-xray" ? "tcp"
                 : entryProtocol == "amnezia-openvpn" ? entryOpenVpnTransport : "udp"}}}
     };
-    return approve(topology, inputs);
+    return replaceExisting ? queueReplacement(topology, inputs) : approve(topology, inputs);
+}
+
+bool TwoHopInstallUiController::replacementQueued() const
+{
+    return !m_pairId.isEmpty() && m_settings->value(replacementKey(m_pairId)).isValid();
+}
+
+bool TwoHopInstallUiController::queueReplacement(const QJsonObject &topologyJson, const QJsonObject &inputsJson)
+{
+    if (m_busy || !hasCredentials() || usersPending() || replacementQueued()) return false;
+    const auto source = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    const auto topology = TwoHopConfig::fromJson(topologyJson);
+    const auto inputs = topology ? TwoHopDeploymentCoordinator::Inputs::fromJson(inputsJson, *topology) : std::nullopt;
+    const auto target = topology ? TwoHopDeploymentJournal::create(
+        *topology, m_entry, m_entryPin, m_exit, m_exitPin) : std::nullopt;
+    if (!source || source->operation().step != TwoHopOperation::Step::Complete
+        || source->operation().pending || !target || !inputs || topology->id == m_pairId
+        || source->toJson().value("entryReview") != target->toJson().value("entryReview")
+        || source->toJson().value("exitReview") != target->toJson().value("exitReview"))
+        return false;
+    const auto bytes = QJsonDocument(QJsonObject {{"version", 1}, {"source", source->toJson()},
+        {"target", target->toJson()}, {"inputs", inputs->toJson()}}).toJson(QJsonDocument::Compact);
+    // New public intent is durable BEFORE revoking either old role. Original
+    // deployment inputs, user credentials and health pins are never overwritten.
+    m_settings->setValue(replacementKey(m_pairId), bytes);
+    if (!m_settings->sync() || m_settings->value(replacementKey(m_pairId)).toByteArray() != bytes)
+        return false;
+    return requestRemoval();
+}
+
+bool TwoHopInstallUiController::startReplacementAfterRemoval()
+{
+    const auto plan = replacement(*m_settings, m_pairId);
+    const auto source = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    if (!plan || !source || !hasCredentials() || !sameDeployment(*source, plan->source)
+        || source->operation().step != TwoHopOperation::Step::Removed || source->operation().pending
+        || !TwoHopDeploymentCoordinator::retireRemovedPrivateState(*source, *m_settings))
+        return false;
+    const auto targetId = plan->target.operation().topology.id;
+    auto target = TwoHopDeploymentJournal::load(targetId, *m_settings);
+    if (target && !sameDeployment(*target, plan->target)) return false;
+    if (!target) {
+        target = plan->target;
+        if (!target->persistInitial(*m_settings)) return false;
+    }
+    if (!TwoHopDeploymentCoordinator::saveInputs(*target, plan->inputs, *m_settings)) return false;
+    // Replaying after a crash between target creation and selection binds the
+    // same generation; it must never synthesize another pair or installation.
+    m_settings->setValue("Conf/twoHopLastPair", targetId);
+    if (!m_settings->sync() || resumePairId() != targetId) return false;
+    m_pairId = targetId;
+    m_users = {};
+    m_usersRefreshPending = false;
+    return true;
 }
 
 QString TwoHopInstallUiController::review() const
@@ -121,6 +210,12 @@ void TwoHopInstallUiController::finish(const QString &error)
     m_busy = false;
     m_error = error;
     if (error.isEmpty() && phase() == "removed") {
+        if (replacementQueued()) {
+            if (!startReplacementAfterRemoval())
+                m_error = tr("The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.");
+            emit changed();
+            return;
+        }
         m_entry = {};
         m_exit = {};
         m_entryPin = {};
@@ -163,7 +258,7 @@ void TwoHopInstallUiController::discover(const QJsonObject &entryCredentials, co
 
 bool TwoHopInstallUiController::approve(const QJsonObject &topologyJson, const QJsonObject &inputsJson)
 {
-    if (m_busy)
+    if (m_busy || replacementQueued() || (!m_pairId.isEmpty() && phase() != "removed"))
         return false;
     const auto topology = TwoHopConfig::fromJson(topologyJson);
     const auto inputs = topology ? TwoHopDeploymentCoordinator::Inputs::fromJson(inputsJson, *topology) : std::nullopt;
@@ -200,6 +295,17 @@ bool TwoHopInstallUiController::recover(const QString &pairId, const QJsonObject
     m_exitPin = second;
     m_pairId = pairId;
     m_error.clear();
+    if (journal->operation().step == TwoHopOperation::Step::Complete && replacementQueued()) {
+        const auto plan = replacement(*m_settings, m_pairId);
+        // Recover the crash window between durable replacement intent and the
+        // old journal's removal transition. No remote effects occur here.
+        if (!plan || !sameDeployment(*journal, plan->source) || !requestRemoval())
+            return false;
+    }
+    if (journal->operation().step == TwoHopOperation::Step::Removed && replacementQueued()) {
+        finish(QString());
+        return m_error.isEmpty();
+    }
     emit changed();
     return true;
 }
@@ -209,6 +315,13 @@ void TwoHopInstallUiController::advance()
     if (m_busy || m_pairId.isEmpty())
         return;
     const auto terminal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    if (terminal && terminal->operation().step == TwoHopOperation::Step::Complete && replacementQueued()) {
+        const auto plan = replacement(*m_settings, m_pairId);
+        if (!plan || !sameDeployment(*terminal, plan->source) || !requestRemoval()) {
+            finish(tr("Cannot resume the saved replacement removal."));
+            return;
+        }
+    }
     if (terminal && terminal->operation().step == TwoHopOperation::Step::Removed) {
         finish(TwoHopDeploymentCoordinator::retireRemovedPrivateState(*terminal, *m_settings) ? QString()
             : tr("Cannot finish clearing this pair's private transfer cache. Retry."));
@@ -329,7 +442,13 @@ QJsonObject TwoHopInstallUiController::publicPair() const
 bool TwoHopInstallUiController::canManagePair(const QString &pair) const
 {
     const auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
-    return journal && journal->operation().step != TwoHopOperation::Step::Removed;
+    if (!journal) return false;
+    if (journal->operation().step != TwoHopOperation::Step::Removed) return true;
+    const auto plan = replacement(*m_settings, pair);
+    if (!plan) return false;
+    const auto target = TwoHopDeploymentJournal::load(plan->target.operation().topology.id, *m_settings);
+    return !target || (target->operation().step != TwoHopOperation::Step::Complete
+                       && target->operation().step != TwoHopOperation::Step::Removed);
 }
 
 bool TwoHopInstallUiController::selectPair(const QString &pair)
@@ -349,7 +468,7 @@ void TwoHopInstallUiController::refreshUsers()
 bool TwoHopInstallUiController::queueUserAction(const QString &kind, const QString &id, const QString &name)
 {
     const QUuid identifier(id);
-    if (m_busy || phase() != "complete" || usersPending() || m_users.isEmpty()
+    if (m_busy || replacementQueued() || phase() != "complete" || usersPending() || m_users.isEmpty()
         || !m_entry.isValid() || !m_entryPin.valid() || identifier.version() != QUuid::Random
         || identifier.toString(QUuid::WithoutBraces) != id || name.size() > 128) return false;
     for (const auto character : name)
@@ -437,7 +556,7 @@ void TwoHopInstallUiController::retryUserAction()
 
 void TwoHopInstallUiController::exportUser(const QString &id)
 {
-    if (usersPending() || m_users.isEmpty()) return;
+    if (replacementQueued() || usersPending() || m_users.isEmpty()) return;
     for (const auto &value : m_users.value("users").toArray()) {
         const auto user = value.toObject();
         if (user.value("id").toString() == id && !user.value("revoked").toBool()) {
@@ -485,7 +604,7 @@ bool TwoHopInstallUiController::sharedRotationMembershipReady(const TwoHopWorker
 
 void TwoHopInstallUiController::runUserOperation(const QString &kind, const QJsonObject &action)
 {
-    if (m_busy || phase() != "complete" || !m_entry.isValid() || !m_entryPin.valid()) return;
+    if (m_busy || replacementQueued() || phase() != "complete" || !m_entry.isValid() || !m_entryPin.valid()) return;
     m_busy = true;
     m_error.clear();
     emit changed();

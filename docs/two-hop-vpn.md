@@ -14,6 +14,37 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Protocol/settings replacement has a separate public durable intent; original
+  installation inputs are immutable. With both reviewed SSH logins available and
+  no pending user mutation/export, disconnect the app VPN, choose **Change
+  protocols or rebuild pair**, edit either protocol/transport/port/header
+  protection and exit readiness DNS, then confirm profile revocation.
+  The old entry and exit are removed in that order before a new pair is created.
+  New keys and a new exit verification pin require redistributing profiles to
+  every device; there is downtime and no automatic rollback. This is also the
+  explicit rebuild path, not an in-place identity-preserving component upgrade.
+  Local device DNS and split policy remain local settings.
+  The public plan, original history and target identity survive continuation;
+  SSH secrets are requested again after reopening, never stored in this plan.
+  A removed source with an unfinished replacement remains manageable.
+  Unit checks cover invalid plans, pending-user refusal, both removal acks and
+  target-generation replay. IFW `2961441aa346fdddf7724a417a5f3d274e798f72dfbda63bfcf0e82da7a69236`
+  passed production QML SS→WG replacement with OpenVPN TCP→protected AWG2,
+  both port changes, controller reconstruction during exit removal, new exit
+  pin, old-copy no-Connected/no-TCP/UDP-reply, DIRECT survival and new profile
+  traffic (Qt 3/3 without skips, 124.064s), plus independent removal and stopped
+  replay checks on BOTH generations. The first run passed Qt but its observer
+  assumed one generation; the corrected observer requires exactly two only for
+  replacement and rejects private remnants in either. Python 292/292 passed
+  in 24.205s. Intent-before-transition recovery and selection of a removed source
+  with an unfinished replacement also passed the latest 36/36 CTest (69.39s);
+  UI smoke reported 6 passed and 2 fixture-dependent skips.
+  Current IFW `893a7abbb6d194f6ceae9addff549ba5e94e3ff774e3ae3f300f628b1588d48f`
+  repeated the complete installed replacement plus both-generation removal/replay
+  gate (Qt 3/3 without skips, 130.821s). Historical matrix49 remains tied to
+  `d4e41…`, not this package. These are not OS-crash, public Internet or
+  cross-platform results.
+
 - Candidate package
   `0a540d9b1c9d26fb0f6ccf6e4f338c8ebb22d3ce1fdccb424179a03a3c9c3ba3`
   passed standalone SS→OpenVPN TCP users/rotation/traffic/removal and the first
