@@ -13,6 +13,12 @@ missing_buildx=${AMNEZIA_TWO_HOP_INSTALL_MISSING_BUILDX:-0}
 traffic=${AMNEZIA_TWO_HOP_INSTALL_TRAFFIC:-0}
 cached_buildkit=${AMNEZIA_TWO_HOP_INSTALL_CACHED_BUILDKIT:-0}
 runtime_cache=${AMNEZIA_TWO_HOP_INSTALL_RUNTIME_CACHE:-}
+cold_bootstrap=${AMNEZIA_TWO_HOP_INSTALL_COLD_BOOTSTRAP:-0}
+case "$cold_bootstrap" in
+    0) ;;
+    1) [[ "$cached_buildkit" == 0 && -z "$runtime_cache" ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
 cache_mount=()
 builder_cache=${AMNEZIA_TWO_HOP_INSTALL_BUILDER_CACHE:-amnezia-two-hop-public-cache-builder-v1}
 [[ "$builder_cache" =~ ^amnezia-two-hop-public-cache-[a-zA-Z0-9_-]+$ ]] || exit 2
@@ -21,8 +27,13 @@ builder_cache=${AMNEZIA_TWO_HOP_INSTALL_BUILDER_CACHE:-amnezia-two-hop-public-ca
 mkdir -p /tmp/opencode
 exec 9>/tmp/opencode/amnezia-two-hop-public-builder.lock
 flock -x 9
-docker volume create "$builder_cache" >/dev/null
-builder_mount=(--mount "type=volume,source=$builder_cache,target=/var/lib/docker/volumes/buildx_buildkit_amnezia-two-hop-runtime-v10_state/_data")
+builder_mount=()
+if [[ "$cold_bootstrap" == 0 ]]; then
+    docker volume create "$builder_cache" >/dev/null
+    builder_mount=(--mount "type=volume,source=$builder_cache,target=/var/lib/docker/volumes/buildx_buildkit_amnezia-two-hop-runtime-v10_state/_data")
+else
+    echo "COLD RUNTIME BOOTSTRAP: separate fresh role Docker roots, no OCI/runtime/BuildKit preseed (OS prerequisites remain preinstalled)"
+fi
 if [[ -n "$runtime_cache" ]]; then
     [[ "$runtime_cache" =~ ^amnezia-two-hop-public-cache-[a-zA-Z0-9_-]+$ ]] || exit 2
     docker volume create "$runtime_cache" >/dev/null
@@ -312,6 +323,24 @@ for attempt in range(20):
         if attempt==19:raise
         time.sleep(0.2)
 ' "$resolver"
+    fi
+    if [[ "$cold_bootstrap" == 1 ]]; then
+        docker exec "$host" sh -ec '
+            count=0
+            until /usr/bin/docker info >/dev/null 2>&1; do
+                count=$((count+1)); test "$count" -lt 150; sleep 0.2
+            done
+            test -z "$(/usr/bin/docker image ls --quiet)"
+        '
+        mounts=$(docker inspect --format '{{json .Mounts}}' "$host")
+        python3 - "$mounts" "$storage" <<'PY'
+import json,sys
+mounts=json.loads(sys.argv[1])
+assert any(row["Destination"]=="/var/lib/docker" and row.get("Name")==sys.argv[2] for row in mounts)
+assert not any(row["Destination"].startswith("/var/lib/docker/volumes/")
+               or row["Destination"]=="/opt/two-hop-public-build-cache" for row in mounts)
+print("PASS: cold role has empty image store and no public OCI/BuildKit state mount")
+PY
     fi
     if [[ "$cached_buildkit" == 1 ]]; then
         docker exec "$host" sh -ec '

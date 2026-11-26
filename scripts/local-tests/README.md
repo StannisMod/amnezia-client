@@ -173,6 +173,13 @@ checks immutable original inputs/new exit pin, rejects the old copy, and measure
 new-profile TCP/UDP plus DIRECT. Post-removal assertions and stopped-worker replay
 must cover exactly two generations; ordinary fixtures still require exactly one.
 
+`AMNEZIA_TWO_HOP_INSTALL_COLD_BOOTSTRAP=1` requires
+`AMNEZIA_TWO_HOP_INSTALL_CACHED_BUILDKIT=0` and an empty
+`AMNEZIA_TWO_HOP_INSTALL_RUNTIME_CACHE`. Each fresh role must have no Docker
+images; shared OCI and BuildKit state mounts are forbidden. Public app/base-image
+caches remain usable. This measures cold **remote runtime** download/build and
+bootstrap, not bare-host OS/Docker installation, Internet egress or reboot.
+
 For a pre-populated Conan cache, configure with
 `-DAMNEZIA_CONAN_OFFLINE=ON`. This adds `--no-remote` alongside the required
 platform options (it does not replace them). The default remains online.

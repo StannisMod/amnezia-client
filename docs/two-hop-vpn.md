@@ -14,6 +14,15 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Explicit cold remote-runtime bootstrap passed on IFW
+  `893a7abbb6d194f6ceae9addff549ba5e94e3ff774e3ae3f300f628b1588d48f`:
+  both disposable roles had empty Docker image stores and no OCI/BuildKit state
+  mounts before installation; no BuildKit image was preloaded. Installed WG→WG
+  then passed users/revocation, domain TCP/UDP, large-flow, exit loss/reconnect
+  and removal (Qt 3/3 without skips, 295.831s). This is one successful cold
+  runtime run, not a reliability guarantee, bare-host OS/Docker provisioning,
+  public VPN Internet egress, cross-platform or reboot acceptance.
+
 - Protocol/settings replacement has a separate public durable intent; original
   installation inputs are immutable. With both reviewed SSH logins available and
   no pending user mutation/export, disconnect the app VPN, choose **Change
