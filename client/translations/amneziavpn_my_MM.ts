@@ -4702,11 +4702,11 @@ Create one from the current settings.</source>
     </message>
     <message>
         <source>Manage two-hop pair</source>
-        <translation type="unfinished" />
+        <translation>နှစ်ဆင့် ဆာဗာနှစ်လုံးတွဲကို စီမံရန်</translation>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation type="unfinished" />
+        <translation>ဆုံမှတ်နှစ်ခု၊ အဝင်ဆာဗာ အသုံးပြုသူများ၊ သီးသန့်ပရိုဖိုင်များနှင့် ဘေးကင်းသော အစီအစဉ်အတိုင်း ဖယ်ရှားခြင်း</translation>
     </message>
 </context>
 <context>
@@ -7266,278 +7266,279 @@ Remove the server from the app to continue.</source>
     <name>PageSetupWizardTopology</name>
     <message>
         <source>Choose VPN topology</source>
-        <translation type="unfinished" />
+        <translation>VPN ကွန်ရက်ဖွဲ့စည်းပုံကို ရွေးပါ</translation>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation type="unfinished" />
+        <translation>ပုံမှန်နည်းလမ်းသည် ဆာဗာတစ်လုံးကို အသုံးပြုသည်။ နှစ်ဆင့်နည်းလမ်းသည် အဝင်ဆာဗာနှင့် သီးခြားအထွက်ဆာဗာမှတစ်ဆင့် ဒေတာကို ပို့ဆောင်သည်။</translation>
     </message>
     <message>
         <source>Standard</source>
-        <translation type="unfinished" />
+        <translation>ပုံမှန်</translation>
     </message>
     <message>
         <source>Choose a protocol for one server</source>
-        <translation type="unfinished" />
+        <translation>ဆာဗာတစ်လုံးအတွက် ပရိုတိုကောကို ရွေးပါ</translation>
     </message>
     <message>
         <source>Two-hop</source>
-        <translation type="unfinished" />
+        <translation>နှစ်ဆင့်</translation>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation type="unfinished" />
+        <translation>စက် → အဝင် → အထွက်၊ အဝင်ဆာဗာမှ အင်တာနက်သို့ တိုက်ရိုက်ထွက်သည့် အရန်လမ်းကြောင်း မသုံးပါ</translation>
     </message>
 </context>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
-        <translation type="unfinished" />
+        <translation>ဆုံမှတ်များကြား ချိတ်ဆက်မှု အဆင်သင့်ဖြစ်ကြောင်း နောက်ဆုံးစစ်ဆေးမှုက အတည်ပြုထားသည်။ ဤစစ်ဆေးမှုသည် စက်၏ VPN «ချိတ်ဆက်ပြီး» အခြေအနေကို စစ်ဆေးခြင်း မဟုတ်ပါ။</translation>
     </message>
     <message>
         <source>Entry SSH control channel is unreachable. Transit and exit state are unknown.</source>
-        <translation type="unfinished" />
+        <translation>အဝင်ဆာဗာ၏ SSH ထိန်းချုပ်ရေးလမ်းကြောင်းကို မဆက်သွယ်နိုင်ပါ။ ကြားခံပို့ဆောင်မှုနှင့် အထွက်၏ အခြေအနေကို မသိပါ။</translation>
     </message>
     <message>
         <source>The exit authenticated a failed readiness check. Its configured Internet probes failed.</source>
-        <translation type="unfinished" />
+        <translation>အထွက်ဆာဗာက အဆင်သင့်ဖြစ်မှု စစ်ဆေးချက် မအောင်မြင်ကြောင်း အထောက်အထားစစ်ဆေးပြီးသော တုံ့ပြန်ချက် ပေးပို့ထားသည်။ ထိုဆာဗာတွင် သတ်မှတ်ထားသော အင်တာနက်စစ်ဆေးမှုများ မအောင်မြင်ခဲ့ပါ။</translation>
     </message>
     <message>
         <source>No authenticated hop response. Transit, exit availability or filtering may be responsible.</source>
-        <translation type="unfinished" />
+        <translation>ဆုံမှတ်များကြား ချိတ်ဆက်မှုမှ အထောက်အထားစစ်ဆေးပြီးသော တုံ့ပြန်ချက် မရရှိပါ။ ကြားခံပို့ဆောင်မှု၊ အထွက်အသုံးပြုနိုင်မှု သို့မဟုတ် ဒေတာစစ်ထုတ်မှုကြောင့် ဖြစ်နိုင်သည်။</translation>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation type="unfinished" />
+        <translation>အဝင်ဆာဗာ၏ ကြားခံပို့ဆောင်ရေး အဒက်တာကို အသုံးမပြုနိုင်ပါ။</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
-        <translation type="unfinished" />
+        <translation>စစ်ဆေးရလဒ်၏ သက်တမ်းကုန်သွားပါပြီ။ ထပ်မံစစ်ဆေးရန် ပြန်လည်မွမ်းမံပါ။</translation>
     </message>
     <message>
         <source>Diagnostic state is unknown. No current readiness is inferred.</source>
-        <translation type="unfinished" />
+        <translation>စစ်ဆေးမှုအခြေအနေကို မသိပါ။ လက်ရှိ အဆင်သင့်ဖြစ်မှုကို အတည်မပြုရသေးပါ။</translation>
     </message>
     <message>
         <source>Two-hop connection</source>
-        <translation type="unfinished" />
+        <translation>နှစ်ဆင့်ချိတ်ဆက်မှု</translation>
     </message>
     <message>
         <source>Private two-hop profile</source>
-        <translation type="unfinished" />
+        <translation>သီးသန့် နှစ်ဆင့်ပရိုဖိုင်</translation>
     </message>
     <message>
         <source>Save AmneziaVPN config</source>
-        <translation type="unfinished" />
+        <translation>AmneziaVPN ပြင်ဆင်သတ်မှတ်ချက်ကို သိမ်းရန်</translation>
     </message>
     <message>
         <source>Two-hop installation</source>
-        <translation type="unfinished" />
+        <translation>နှစ်ဆင့်စနစ် တပ်ဆင်ခြင်း</translation>
     </message>
     <message>
         <source>Use two independent SSH logins. Verify both fingerprints before approving installation.</source>
-        <translation type="unfinished" />
+        <translation>သီးခြား SSH ဝင်ရောက်မှုအချက်အလက် နှစ်စုံကို အသုံးပြုပါ။ တပ်ဆင်မှုကို ခွင့်မပြုမီ သော့နှစ်ခု၏ လက်ဗွေများကို စစ်ဆေးအတည်ပြုပါ။</translation>
     </message>
     <message>
         <source>In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.</source>
-        <translation type="unfinished" />
+        <translation>ဖွံ့ဖြိုးတိုးတက်ဆဲဖြစ်သည်။ နှစ်ဆင့်စနစ် ဖြန့်ချိတပ်ဆင်ရန် Linux x86-64 ဆာဗာနှစ်လုံး လိုအပ်သည်။ ပရိုတိုကောပေါင်းစပ်မှုများ၊ ပလက်ဖောင်းများနှင့် အင်တာနက်အသုံးပြုနိုင်မှုအတွက် လက်ခံစမ်းသပ်မှုအားလုံး မပြီးစီးသေးပါ။ လက်တွေ့ဝန်ဆောင်မှုပတ်ဝန်းကျင်တွင် မသုံးပါနှင့်။</translation>
     </message>
     <message>
         <source>Entry server</source>
-        <translation type="unfinished" />
+        <translation>အဝင်ဆာဗာ</translation>
     </message>
     <message>
         <source>Exit server</source>
-        <translation type="unfinished" />
+        <translation>အထွက်ဆာဗာ</translation>
     </message>
     <message>
         <source>Exit readiness DNS servers (1–4 IPv4 addresses)</source>
-        <translation type="unfinished" />
+        <translation>အထွက် အဆင်သင့်ဖြစ်မှု စစ်ဆေးရန် DNS ဆာဗာများ (IPv4 လိပ်စာ ၁ မှ ၄ ခု)</translation>
     </message>
     <message>
         <source>Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.</source>
-        <translation type="unfinished" />
+        <translation>အထွက်မှတစ်ဆင့် UDP နှင့် TCP နှစ်မျိုးလုံးဖြင့် စစ်ဆေးသည်။ စက်၏ DNS နှင့် လမ်းကြောင်းခွဲ ဥမင်ချိတ်ဆက်မှုတို့သည် စက်အတွင်း ဆက်တင်များအဖြစ် ဆက်ရှိမည်။</translation>
     </message>
     <message>
         <source>Change protocols or rebuild pair</source>
-        <translation type="unfinished" />
+        <translation>ပရိုတိုကောများကို ပြောင်းရန် သို့မဟုတ် ဆာဗာနှစ်လုံးတွဲကို ပြန်တည်ဆောက်ရန်</translation>
     </message>
     <message>
         <source>Retry saved replacement</source>
-        <translation type="unfinished" />
+        <translation>သိမ်းထားသော အစားထိုးမှုကို ထပ်ကြိုးစားရန်</translation>
     </message>
     <message>
         <source>Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.</source>
-        <translation type="unfinished" />
+        <translation>အထက်တွင် ပရိုတိုကော၊ ပေါ့တ် သို့မဟုတ် အထွက် အဆင်သင့်ဖြစ်မှု စစ်ဆေးရန် DNS အသစ်ကို ရွေးပါ။ အစားထိုးခြင်း သို့မဟုတ် ပြန်တည်ဆောက်ခြင်းတွင် အဝင်အဟောင်းကို ဦးစွာ ဖယ်ရှားပြီးနောက် အထွက်ကို ဖယ်ရှားသည်။ ပရိုဖိုင်အဟောင်းအားလုံး အလုပ်လုပ်တော့မည် မဟုတ်ပါ။ စက်တိုင်းအတွက် ပရိုဖိုင်အသစ် လိုအပ်သည်။ ဤမွမ်းမံမှုတွင် ဝန်ဆောင်မှုပြတ်တောက်မည်ဖြစ်ပြီး အလိုအလျောက် နောက်ပြန်ပြောင်းပေးမည် မဟုတ်ပါ။</translation>
     </message>
     <message>
         <source>Review destructive replacement</source>
-        <translation type="unfinished" />
+        <translation>ဆာဗာနှစ်လုံးတွဲအဟောင်းကို ဖယ်ရှားမည့် အစားထိုးမှုအား ပြန်စစ်ရန်</translation>
     </message>
     <message>
         <source>Cancel settings changes</source>
-        <translation type="unfinished" />
+        <translation>ဆက်တင်ပြောင်းလဲမှုများကို ပယ်ဖျက်ရန်</translation>
     </message>
     <message>
         <source>Review SSH fingerprints</source>
-        <translation type="unfinished" />
+        <translation>SSH သော့လက်ဗွေများကို ပြန်စစ်ရန်</translation>
     </message>
     <message>
         <source>Approve both keys and install</source>
-        <translation type="unfinished" />
+        <translation>သော့နှစ်ခုလုံးကို ခွင့်ပြုပြီး တပ်ဆင်ရန်</translation>
     </message>
     <message>
         <source>Enter one to four exit readiness DNS IPv4 addresses.</source>
-        <translation type="unfinished" />
+        <translation>အထွက် အဆင်သင့်ဖြစ်မှု စစ်ဆေးရန် DNS ဆာဗာ၏ IPv4 လိပ်စာ တစ်ခုမှ လေးခုအထိ ထည့်ပါ။</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation type="unfinished" />
+        <translation>ဤတပ်ဆင်မှုကို မသိမ်းနိုင်ပါ။ ရွေးထားသော ဆက်တင်များကို စစ်ဆေးပါ။</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
-        <translation type="unfinished" />
+        <translation>ဤ SSH ဝင်ရောက်မှုအချက်အလက်များဖြင့် သိမ်းထားသော ဆာဗာနှစ်လုံးတွဲ၏ လုပ်ငန်းကို ဆက်လုပ်ရန်</translation>
     </message>
     <message>
         <source>The logins do not match the saved pair.</source>
-        <translation type="unfinished" />
+        <translation>ဝင်ရောက်မှုအချက်အလက်များသည် သိမ်းထားသော ဆာဗာနှစ်လုံးတွဲနှင့် မကိုက်ညီပါ။</translation>
     </message>
     <message>
         <source>Installation state: %1. VPN Connected is verified separately through the exit.</source>
-        <translation type="unfinished" />
+        <translation>တပ်ဆင်မှုအခြေအနေ: %1။ VPN «ချိတ်ဆက်ပြီး» အခြေအနေကို အထွက်မှတစ်ဆင့် သီးခြားစစ်ဆေးအတည်ပြုသည်။</translation>
     </message>
     <message>
         <source>Saved pair: %1
 Step: %2</source>
-        <translation type="unfinished" />
+        <translation>သိမ်းထားသော ဆာဗာနှစ်လုံးတွဲ: %1
+အဆင့်: %2</translation>
     </message>
     <message>
         <source>Refresh entry and hop diagnostics</source>
-        <translation type="unfinished" />
+        <translation>အဝင်နှင့် ဆုံမှတ်များကြား ချိတ်ဆက်မှု စစ်ဆေးရလဒ်များကို မွမ်းမံရန်</translation>
     </message>
     <message>
         <source>Entry users</source>
-        <translation type="unfinished" />
+        <translation>အဝင်ဆာဗာ အသုံးပြုသူများ</translation>
     </message>
     <message>
         <source>Refresh users</source>
-        <translation type="unfinished" />
+        <translation>အသုံးပြုသူစာရင်းကို မွမ်းမံရန်</translation>
     </message>
     <message>
         <source>Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.</source>
-        <translation type="unfinished" />
+        <translation>Shadowsocks သည် မျှဝေထားသော စကားဝှက်တစ်ခုကို သုံးသည်။ ၎င်းကို ပြောင်းလဲလျှင် အသုံးပြုသူတစ်ဦးချင်းကို မဟုတ်ဘဲ မိတ္တူအဟောင်းအားလုံး၏ အသုံးပြုခွင့်ကို ရုပ်သိမ်းသည်။ ပြောင်းလဲမှု အသက်ဝင်ကြောင်း စစ်ဆေးအတည်ပြုပြီးမှ ဤစက်ကို မွမ်းမံသည်။ အခြားစက်တိုင်းအတွက် ပရိုဖိုင်အသစ် လိုအပ်သည်။</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished" />
+        <translation>အသုံးပြုသူအမည်</translation>
     </message>
     <message>
         <source>Add user</source>
-        <translation type="unfinished" />
+        <translation>အသုံးပြုသူ ထည့်ရန်</translation>
     </message>
     <message>
         <source>Rotate shared password and revoke all old profiles</source>
-        <translation type="unfinished" />
+        <translation>မျှဝေထားသော စကားဝှက်ကို ပြောင်းပြီး ပရိုဖိုင်အဟောင်းအားလုံးကို ရုပ်သိမ်းရန်</translation>
     </message>
     <message>
         <source> (revoked)</source>
-        <translation type="unfinished" />
+        <translation> (ရုပ်သိမ်းပြီး)</translation>
     </message>
     <message>
         <source>Share</source>
-        <translation type="unfinished" />
+        <translation>မျှဝေရန်</translation>
     </message>
     <message>
         <source>Revoke</source>
-        <translation type="unfinished" />
+        <translation>ရုပ်သိမ်းရန်</translation>
     </message>
     <message>
         <source>Retry saved user operation</source>
-        <translation type="unfinished" />
+        <translation>သိမ်းထားသော အသုံးပြုသူဆိုင်ရာ လုပ်ဆောင်မှုကို ထပ်ကြိုးစားရန်</translation>
     </message>
     <message>
         <source>Cancel saved profile export</source>
-        <translation type="unfinished" />
+        <translation>သိမ်းထားသော ပရိုဖိုင်ထုတ်ယူမှုကို ပယ်ဖျက်ရန်</translation>
     </message>
     <message>
         <source>Keep edited local settings and retry rotation</source>
-        <translation type="unfinished" />
+        <translation>ပြင်ထားသော စက်အတွင်းဆက်တင်များကို ထိန်းထားပြီး စကားဝှက်ပြောင်းမှုကို ထပ်ကြိုးစားရန်</translation>
     </message>
     <message>
         <source>Retry current step</source>
-        <translation type="unfinished" />
+        <translation>လက်ရှိအဆင့်ကို ထပ်ကြိုးစားရန်</translation>
     </message>
     <message>
         <source>Stop pair: entry first, then exit</source>
-        <translation type="unfinished" />
+        <translation>ဆာဗာနှစ်လုံးတွဲကို ရပ်ရန်: အဝင်ကို ဦးစွာ၊ ထို့နောက် အထွက်</translation>
     </message>
     <message>
         <source>Cannot save the stop request. Retry after the current action returns.</source>
-        <translation type="unfinished" />
+        <translation>ရပ်တန့်ရန် တောင်းဆိုမှုကို မသိမ်းနိုင်ပါ။ လက်ရှိလုပ်ဆောင်မှု ပြီးဆုံးပြီးနောက် ထပ်ကြိုးစားပါ။</translation>
     </message>
     <message>
         <source>Replace the pair and revoke all profiles?</source>
-        <translation type="unfinished" />
+        <translation>ဆာဗာနှစ်လုံးတွဲကို အစားထိုးပြီး ပရိုဖိုင်အားလုံးကို ရုပ်သိမ်းမလား?</translation>
     </message>
     <message>
         <source>The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.</source>
-        <translation type="unfinished" />
+        <translation>ဆက်တင်အသစ်များ မတပ်ဆင်မီ ဆာဗာနှစ်လုံးတွဲအဟောင်းကို အဝင် ဦးစွာ၊ ထို့နောက် အထွက် ဟူသောအစီအစဉ်ဖြင့် ဖယ်ရှားမည်။ သော့အသစ်များနှင့် အထွက်အထောက်အထားအသစ်ကို ဖန်တီးမည်။ စက်တိုင်းသို့ ပရိုဖိုင်အသစ်များ ပြန်ဖြန့်ဝေပါ။ အလုပ်ပြီးဆုံးသည်အထိ ဆုံမှတ်နှစ်ခုလုံးသို့ SSH ဝင်ရောက်ခွင့်ကို ထိန်းထားပါ။</translation>
     </message>
     <message>
         <source>Disconnect the VPN and finish any pending operation before replacing the pair.</source>
-        <translation type="unfinished" />
+        <translation>ဆာဗာနှစ်လုံးတွဲကို အစားမထိုးမီ VPN ကို ဖြုတ်ပြီး မပြီးသေးသော လုပ်ဆောင်မှုအားလုံးကို အပြီးသတ်ပါ။</translation>
     </message>
     <message>
         <source>Cannot save the replacement. The old pair is not replaced; retry any saved operation.</source>
-        <translation type="unfinished" />
+        <translation>အစားထိုးမှုကို မသိမ်းနိုင်ပါ။ ဆာဗာနှစ်လုံးတွဲအဟောင်းကို အစားမထိုးရသေးပါ။ သိမ်းထားသော လုပ်ဆောင်မှုရှိလျှင် ထပ်ကြိုးစားပါ။</translation>
     </message>
     <message>
         <source>Keep your local changes?</source>
-        <translation type="unfinished" />
+        <translation>စက်အတွင်း ပြောင်းလဲထားမှုများကို ထိန်းထားမလား?</translation>
     </message>
     <message>
         <source>Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.</source>
-        <translation type="unfinished" />
+        <translation>လက်ရှိအမည်နှင့် DNS ဆက်တင်များကို ထိန်းထားပြီး သိမ်းထားသော စကားဝှက်ပြောင်းမှုကို ထပ်ကြိုးစားပါ။ ချိတ်ဆက်ရာလိပ်စာ၊ ဝင်ရောက်မှုအချက်အလက်နှင့် အထွက်အထောက်အထားတို့ မပြောင်းလဲရပါ။ ဤလုပ်ဆောင်မှုသည် စကားဝှက်ပြောင်းမှုအသစ်ကို စတင်ခြင်း မဟုတ်ပါ။</translation>
     </message>
     <message>
         <source>Revoke every shared profile?</source>
-        <translation type="unfinished" />
+        <translation>မျှဝေထားသော ပရိုဖိုင်မိတ္တူအားလုံးကို ရုပ်သိမ်းမလား?</translation>
     </message>
     <message>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
-        <translation type="unfinished" />
+        <translation>လက်ရှိ Shadowsocks စကားဝှက်ကို သုံးနေသော စက်အားလုံး ဝင်ရောက်ခွင့် ဆုံးရှုံးမည်။ ဤစက်သည် စစ်ဆေးအတည်ပြုပြီးသော ပရိုဖိုင်အသစ်ကို သိမ်းမည်။ စကားဝှက်ပြောင်းပြီးနောက် အခြားစက်များသို့ ပရိုဖိုင်အသစ်များ မျှဝေပါ။</translation>
     </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
     <message>
         <source>SSH host</source>
-        <translation type="unfinished" />
+        <translation>SSH ဟို့စ်</translation>
     </message>
     <message>
         <source>SSH username</source>
-        <translation type="unfinished" />
+        <translation>SSH အသုံးပြုသူအမည်</translation>
     </message>
     <message>
         <source>SSH port</source>
-        <translation type="unfinished" />
+        <translation>SSH ပေါ့တ်</translation>
     </message>
     <message>
         <source>Password or SSH private key</source>
-        <translation type="unfinished" />
+        <translation>စကားဝှက် သို့မဟုတ် SSH လျှို့ဝှက်သော့</translation>
     </message>
     <message>
         <source>VPN protocol</source>
-        <translation type="unfinished" />
+        <translation>VPN ပရိုတိုကော</translation>
     </message>
     <message>
         <source>Generate AWG 3 header protection key (compatible clients required)</source>
-        <translation type="unfinished" />
+        <translation>AWG 3 ခေါင်းစီးကာကွယ်ရေးသော့ ဖန်တီးရန် (ကိုက်ညီသော ကလိုင်းယင့်များ လိုအပ်သည်)</translation>
     </message>
     <message>
         <source>VPN port</source>
-        <translation type="unfinished" />
+        <translation>VPN ပေါ့တ်</translation>
     </message>
 </context>
 <context>
@@ -7548,55 +7549,59 @@ Step: %2</source>
 
 Exit: %3
 %4</source>
-        <translation type="unfinished" />
+        <translation>အဝင်: %1
+%2
+
+အထွက်: %3
+%4</translation>
     </message>
     <message>
         <source>The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.</source>
-        <translation type="unfinished" />
+        <translation>ဆာဗာနှစ်လုံးတွဲအဟောင်းကို ဖယ်ရှားပြီးပါပြီ။ စစ်ဆေးထားသော SSH ဝင်ရောက်မှုအချက်အလက် နှစ်စုံလုံးကို ပြန်ထည့်ပြီး သိမ်းထားသော အစားထိုးမှုကို ထပ်ကြိုးစားပါ။</translation>
     </message>
     <message>
         <source>Invalid SSH credentials.</source>
-        <translation type="unfinished" />
+        <translation>SSH ဝင်ရောက်မှုအချက်အလက်များ မမှန်ပါ။</translation>
     </message>
     <message>
         <source>Cannot discover both SSH identities.</source>
-        <translation type="unfinished" />
+        <translation>ဆုံမှတ်နှစ်ခုလုံး၏ SSH အထောက်အထားများကို မရယူနိုင်ပါ။</translation>
     </message>
     <message>
         <source>Disconnect the VPN before advancing the two-hop deployment.</source>
-        <translation type="unfinished" />
+        <translation>နှစ်ဆင့်စနစ် ဖြန့်ချိတပ်ဆင်မှုကို ဆက်မလုပ်မီ VPN ကို ဖြုတ်ပါ။</translation>
     </message>
     <message>
         <source>Cannot resume the saved replacement removal.</source>
-        <translation type="unfinished" />
+        <translation>သိမ်းထားသော အစားထိုးမှု၏ ဖယ်ရှားရေးအဆင့်ကို ဆက်မလုပ်နိုင်ပါ။</translation>
     </message>
     <message>
         <source>Cannot finish clearing this pair's private transfer cache. Retry.</source>
-        <translation type="unfinished" />
+        <translation>ဤဆာဗာနှစ်လုံးတွဲ၏ သီးသန့်ကူးပြောင်းမှု ကက်ရှ်ကို ရှင်းလင်းခြင်း မပြီးစီးနိုင်ပါ။ ထပ်ကြိုးစားပါ။</translation>
     </message>
     <message>
         <source>Two-hop step failed. The saved operation can be retried.</source>
-        <translation type="unfinished" />
+        <translation>နှစ်ဆင့်စနစ် ဖြန့်ချိတပ်ဆင်မှုအဆင့် မအောင်မြင်ပါ။ သိမ်းထားသော လုပ်ဆောင်မှုကို ထပ်ကြိုးစားနိုင်သည်။</translation>
     </message>
     <message>
         <source>Cannot save the pending private profile export.</source>
-        <translation type="unfinished" />
+        <translation>မပြီးသေးသော သီးသန့်ပရိုဖိုင် ထုတ်ယူမှုကို မသိမ်းနိုင်ပါ။</translation>
     </message>
     <message>
         <source>Cannot save the profile export cancellation.</source>
-        <translation type="unfinished" />
+        <translation>ပရိုဖိုင်ထုတ်ယူမှု ပယ်ဖျက်ခြင်းကို မသိမ်းနိုင်ပါ။</translation>
     </message>
     <message>
         <source>Cannot save the user operation acknowledgement. Retry the saved operation.</source>
-        <translation type="unfinished" />
+        <translation>အသုံးပြုသူဆိုင်ရာ လုပ်ဆောင်မှု အတည်ပြုချက်ကို မသိမ်းနိုင်ပါ။ သိမ်းထားသော လုပ်ဆောင်မှုကို ထပ်ကြိုးစားပါ။</translation>
     </message>
     <message>
         <source>Cannot save the private profile export acknowledgement.</source>
-        <translation type="unfinished" />
+        <translation>သီးသန့်ပရိုဖိုင် ထုတ်ယူမှု အတည်ပြုချက်ကို မသိမ်းနိုင်ပါ။</translation>
     </message>
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
-        <translation type="unfinished" />
+        <translation>နှစ်ဆင့်စနစ် အသုံးပြုသူဆိုင်ရာ လုပ်ဆောင်မှု မအောင်မြင်ပါ။ သိမ်းထားသော လုပ်ဆောင်မှုကို ထပ်ကြိုးစားပါ။ အင်တာနက်သို့ တိုက်ရိုက်ထွက်သည့် အရန်လမ်းကြောင်းကို ဖွင့်မပေးပါ။</translation>
     </message>
 </context>
 </TS>

@@ -883,6 +883,10 @@ private slots:
             << QString::fromUtf8("ไม่ทราบสถานะการวินิจฉัย ยังไม่ยืนยันความพร้อมใช้งานในขณะนี้")
             << QString::fromUtf8("ขาเข้า: %1\n%2\n\nขาออก: %3\n%4")
             << QString::fromUtf8("สองฮอป");
+        QTest::newRow("my_MM") << QString("my_MM")
+            << QString::fromUtf8("စစ်ဆေးမှုအခြေအနေကို မသိပါ။ လက်ရှိ အဆင်သင့်ဖြစ်မှုကို အတည်မပြုရသေးပါ။")
+            << QString::fromUtf8("အဝင်: %1\n%2\n\nအထွက်: %3\n%4")
+            << QString::fromUtf8("နှစ်ဆင့်");
     }
     void diagnosticQmlLoadsRealCatalog()
     {
