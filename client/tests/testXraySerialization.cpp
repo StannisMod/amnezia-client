@@ -186,33 +186,66 @@ private slots:
 
     void testVmess()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_VMESS_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_VMESS_IMPORT_DATA is not configured");
+        QString config = getEnvValue("THIRD_PARTY_VMESS_IMPORT_DATA");
+        const bool synthetic = !isEnvValueConfigured(config);
+        if (synthetic) {
+            const QJsonObject uri {
+                {"v", 2}, {"ps", "SyntheticVMess"}, {"add", "192.0.2.34"}, {"port", 443},
+                {"id", "11111111-2222-4333-8444-555555555555"}, {"aid", 0},
+                {"scy", "aes-128-gcm"}, {"net", "ws"}, {"type", "none"},
+                {"tls", "tls"}, {"host", "example.org"}, {"path", "/fixture"}
+            };
+            config = "vmess://" + QString::fromLatin1(QJsonDocument(uri).toJson(QJsonDocument::Compact).toBase64());
         }
-
-        QString clientName = "Test Client (vmess deserialization)";
-
-        ImportController::ImportResult importResult;
-
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
-
-        QString config = configData;
+        QVERIFY(config.startsWith("vmess://"));
         QString prefix;
         QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("vmess://")) {
-            configType = ConfigTypes::Xray;
-            importResult.config = extractXrayConfig(
-                Utils::JsonToString(serialization::vmess::Deserialize(config, &prefix, &errormsg), QJsonDocument::JsonFormat::Compact),
-                configType, prefix);
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with vmess://");
+        const auto decoded = serialization::vmess::Deserialize(config, &prefix, &errormsg);
+        QVERIFY(errormsg.isEmpty());
+        QVERIFY(decoded.value("inbounds").isArray());
+        const auto outbounds = decoded.value("outbounds").toArray();
+        QCOMPARE(outbounds.size(), 1);
+        const auto outbound = outbounds.first().toObject();
+        QCOMPARE(outbound.value("protocol").toString(), QString("vmess"));
+        if (synthetic) {
+            const auto server = outbound.value("settings").toObject().value("vnext").toArray().first().toObject();
+            QCOMPARE(server.value("address").toString(), QString("192.0.2.34"));
+            QCOMPARE(server.value("port").toInt(), 443);
+            const auto user = server.value("users").toArray().first().toObject();
+            QVERIFY(user.value("id").toString() == "11111111-2222-4333-8444-555555555555");
+            // QJsonStruct F() omits fields equal to their protocol defaults.
+            QCOMPARE(user.value("alterId").toInt(0), 0);
+            QCOMPARE(user.value("security").toString(), QString("aes-128-gcm"));
+            const auto stream = outbound.value("streamSettings").toObject();
+            QCOMPARE(stream.value("network").toString(), QString("ws"));
+            QCOMPARE(stream.value("security").toString(), QString("tls"));
+            const auto tls = stream.value("tlsSettings").toObject();
+            QCOMPARE(tls.value("serverName").toString(), QString("example.org"));
+            QVERIFY(!tls.contains("allowInsecure") || tls.value("allowInsecure").isBool());
+            QVERIFY(!tls.value("allowInsecure").toBool());
+            QCOMPARE(stream.value("wsSettings").toObject().value("path").toString(), QString("/fixture"));
+            QCOMPARE(prefix, QString("SyntheticVMess"));
         }
-
-        QCOMPARE(importResult.config, config);
+        const auto result = m_coreController->m_importCoreController->extractConfigFromData(config);
+        QCOMPARE(result.errorCode, ErrorCode::NoError);
+        QVERIFY(!result.config.isEmpty());
+        QCOMPARE(result.config.value(configKey::defaultContainer).toString(), configKey::amneziaXray);
+        m_coreController->m_importCoreController->importConfig(result.config);
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), 1);
+        const auto id = m_coreController->m_serversRepository->defaultServerId();
+        const auto stored = m_coreController->m_serversRepository->serverJsonById(id);
+        QVERIFY(stored);
+        const auto containers = stored->value(configKey::containers).toArray();
+        QCOMPARE(containers.size(), 1);
+        const auto cached = containers.first().toObject().value(configKey::xray).toObject()
+                                .value(configKey::lastConfig).toString();
+        const auto storedPayload = QJsonDocument::fromJson(cached.toUtf8()).object();
+        QVERIFY(storedPayload.value("outbounds").toArray() == outbounds);
+        SecureServersRepository reopened(m_settings);
+        QCOMPARE(reopened.defaultServerId(), id);
+        const auto persisted = reopened.serverJsonById(id);
+        QVERIFY(persisted);
+        QVERIFY(*persisted == *stored);
     }
 
     void testTrojan()
