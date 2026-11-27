@@ -722,6 +722,45 @@ private slots:
         QCOMPARE(entry->property("headerProtection").toBool(), false);
         settings.clearSettings();
     }
+    void replacementConfirmationRechecksVpnState_data()
+    {
+        QTest::addColumn<QString>("state");
+        QTest::newRow("connected-after-review") << QString("isConnected");
+        QTest::newRow("transition-after-review") << QString("isConnectionInProgress");
+    }
+    void replacementConfirmationRechecksVpnState()
+    {
+        QFETCH(QString, state);
+        SecureQSettings settings("TwoHopModal-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        engine.addImportPath("qrc:/ui/qml/Modules");
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        QQmlComponent connectionComponent(&engine);
+        connectionComponent.setData("import QtQml\nQtObject { property bool isConnected: false;"
+                                    " property bool isConnectionInProgress: false }", QUrl());
+        QScopedPointer<QObject> connection(connectionComponent.create());
+        QVERIFY2(connection, qPrintable(connectionComponent.errorString()));
+        engine.rootContext()->setContextProperty("ConnectionController", connection.data());
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+        QScopedPointer<QObject> item(component.create());
+        QVERIFY2(item, qPrintable(component.errorString()));
+        QVERIFY(item->property("replacementAllowed").toBool());
+        auto *dialog = item->findChild<QObject *>("twoHopReplacementConfirmation");
+        QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+        QVERIFY(connection->setProperty(state.toUtf8().constData(), true));
+        QVERIFY(!item->property("replacementAllowed").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+        QVERIFY(item->property("localError").toString().contains("Disconnect the VPN"));
+        QVERIFY(!item->property("automatic").toBool());
+        auto *controller = core.findChild<TwoHopInstallUiController *>();
+        QVERIFY(controller);
+        QVERIFY(controller->pairId().isEmpty());
+        QVERIFY(!controller->replacementQueued());
+        settings.clearSettings();
+    }
+
     void loadsManualTopologyAndTwoHopPages_data()
     {
         QTest::addColumn<QString>("page");

@@ -9,6 +9,11 @@ PageType {
     property bool automatic: false
     property string localError: ""
     property bool editingReplacement: false
+    readonly property bool replacementAllowed: !TwoHopInstallController.busy
+                                              && !TwoHopInstallController.usersPending
+                                              && !TwoHopInstallController.replacementQueued
+                                              && !ConnectionController.isConnected
+                                              && !ConnectionController.isConnectionInProgress
     readonly property bool hasPair: TwoHopInstallController.pairId.length > 0
     readonly property bool terminal: TwoHopInstallController.phase === "complete"
                                      || TwoHopInstallController.phase === "removed"
@@ -106,8 +111,7 @@ PageType {
                 objectName: "twoHopReplacePairButton"
                 visible: TwoHopInstallController.phase === "complete" && TwoHopInstallController.hasCredentials
                          && !TwoHopInstallController.replacementQueued && !root.editingReplacement
-                enabled: !TwoHopInstallController.busy && !TwoHopInstallController.usersPending
-                         && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
+                enabled: root.replacementAllowed
                 text: qsTr("Change protocols or rebuild pair")
                 onClicked: root.editingReplacement = true
             }
@@ -117,6 +121,7 @@ PageType {
                 visible: TwoHopInstallController.replacementQueued
                          && (TwoHopInstallController.phase === "complete" || TwoHopInstallController.phase === "removed")
                 enabled: !TwoHopInstallController.busy && TwoHopInstallController.hasCredentials
+                         && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
                 text: qsTr("Retry saved replacement")
                 onClicked: {
                     root.automatic = true
@@ -133,8 +138,7 @@ PageType {
                 Layout.fillWidth: true
                 Layout.margins: 16
                 visible: root.editingReplacement
-                enabled: !TwoHopInstallController.busy && !TwoHopInstallController.usersPending
-                         && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
+                enabled: root.replacementAllowed
                 text: qsTr("Review destructive replacement")
                 objectName: "twoHopReviewReplacementButton"
                 onClicked: replacePair.open()
@@ -359,6 +363,11 @@ PageType {
             text: qsTr("The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.")
         }
         onAccepted: {
+            // VPN or pending-operation state can change while the modal is open.
+            if (!root.replacementAllowed) {
+                root.localError = qsTr("Disconnect the VPN and finish any pending operation before replacing the pair.")
+                return
+            }
             const resolvers = exitReadiness.textField.text.split(",").map(function(value) {
                 return value.trim()
             }).filter(function(value) { return value.length > 0 })
