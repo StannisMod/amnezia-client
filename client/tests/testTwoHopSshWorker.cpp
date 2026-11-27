@@ -18,6 +18,7 @@
 #include "core/controllers/selfhosted/importController.h"
 #include "core/controllers/selfhosted/exportController.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
+#include "core/controllers/connectionController.h"
 #ifdef AMNEZIA_PENDING_INSTALLED_UI
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -1387,7 +1388,9 @@ private slots:
         SecureServersRepository servers(&settings);
         SecureAppSettingsRepository app(&settings);
         ImportController importer(&servers, &app);
-        TwoHopInstallUiController wizard(&settings, &importer);
+        VpnConnection vpn(&servers, &app);
+        ConnectionController connections(&servers, &app, &vpn);
+        TwoHopInstallUiController wizard(&settings, &importer, nullptr, &connections);
         wizard.m_entry = {"entry.test", "root", "SYNTHETIC-ENTRY-SSH-SECRET", 22};
         wizard.m_exit = {"exit.test", "root", "SYNTHETIC-EXIT-SSH-SECRET", 22};
         wizard.m_entryPin = {"192.0.2.2",
@@ -1418,6 +1421,16 @@ private slots:
         QVERIFY(replace());
         QCOMPARE(wizard.phase(), QStringLiteral("remove-entry"));
         QVERIFY(wizard.replacementQueued());
+        const auto pendingBytes = settings.value("Conf/twoHopDeployment/" + sourceId).toByteArray();
+        for (const auto state : {Vpn::Connected, Vpn::Connecting, Vpn::Disconnecting}) {
+            vpn.setConnectionState(state);
+            wizard.advance();
+            QVERIFY(!wizard.busy()); // No worker or SSH scheduled.
+            QVERIFY(wizard.error().contains("Disconnect the VPN"));
+            QCOMPARE(settings.value("Conf/twoHopDeployment/" + sourceId).toByteArray(), pendingBytes);
+            QCOMPARE(wizard.phase(), QStringLiteral("remove-entry"));
+        }
+        vpn.setConnectionState(Vpn::Disconnected);
         QVERIFY(!replace()); // No second generation from a repeated click.
         const auto key = "Conf/twoHopReplacements/" + sourceId;
         const auto bytes = settings.value(key).toByteArray();

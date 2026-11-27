@@ -2,12 +2,15 @@
 #define TWOHOPINSTALLUICONTROLLER_H
 
 #include <QObject>
+#include <QPointer>
 #include <QThreadPool>
 #include <QVariantList>
 #include <QJsonArray>
 #include <atomic>
 #include <memory>
 #include "core/controllers/selfhosted/twoHopDeploymentCoordinator.h"
+
+class ConnectionController;
 
 class TwoHopInstallUiController : public QObject
 {
@@ -27,7 +30,8 @@ class TwoHopInstallUiController : public QObject
     Q_PROPERTY(QJsonObject publicPair READ publicPair NOTIFY changed)
     Q_PROPERTY(bool replacementQueued READ replacementQueued NOTIFY changed)
 public:
-    TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent = nullptr);
+    TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent = nullptr,
+                             ConnectionController *connections = nullptr);
     ~TwoHopInstallUiController() override;
     bool busy() const { return m_busy; }
     QString pairId() const { return m_pairId; }
@@ -81,6 +85,8 @@ private:
     void runUserOperation(const QString &kind, const QJsonObject &action = {});
     SecureQSettings *m_settings;
     ImportController *m_importer;
+    QPointer<ConnectionController> m_connections;
+    bool m_requireDisconnected = false;
     QThreadPool m_pool;
     std::shared_ptr<std::atomic_bool> m_stopping = std::make_shared<std::atomic_bool>(false);
     amnezia::ServerCredentials m_entry, m_exit;

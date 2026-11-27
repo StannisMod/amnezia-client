@@ -35,7 +35,8 @@ PageType {
     Timer {
         interval: 1500
         running: root.automatic && root.hasPair && !root.terminal
-                 && !TwoHopInstallController.busy && TwoHopInstallController.error.length === 0
+                  && !TwoHopInstallController.busy && TwoHopInstallController.error.length === 0
+                  && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
         repeat: true
         onTriggered: TwoHopInstallController.advance()
     }
@@ -324,6 +325,7 @@ PageType {
                 Layout.margins: 16
                 visible: root.hasPair && !root.terminal
                 enabled: !TwoHopInstallController.busy
+                         && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
                 text: qsTr("Retry current step")
                 onClicked: {
                     root.automatic = true

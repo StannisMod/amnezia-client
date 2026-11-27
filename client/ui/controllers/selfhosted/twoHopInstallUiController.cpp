@@ -1,4 +1,5 @@
 #include "twoHopInstallUiController.h"
+#include "core/controllers/connectionController.h"
 
 #include <QMetaObject>
 #include <QRunnable>
@@ -50,9 +51,12 @@ std::optional<Replacement> replacement(SecureQSettings &settings, const QString 
 }
 }
 
-TwoHopInstallUiController::TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent)
+TwoHopInstallUiController::TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent,
+                                                   ConnectionController *connections)
     : QObject(parent), m_settings(settings), m_importer(importer)
 {
+    m_connections = connections;
+    m_requireDisconnected = connections != nullptr;
     m_pool.setMaxThreadCount(1);
     const auto previous = TwoHopDeploymentJournal::load(resumePairId(), *m_settings);
     if (previous && previous->operation().step == TwoHopOperation::Step::Removed)
@@ -314,6 +318,12 @@ void TwoHopInstallUiController::advance()
 {
     if (m_busy || m_pairId.isEmpty())
         return;
+    // Every UI route (timer, retry, direct invocation) meets the same guard.
+    // A destroyed production connection owner must not turn this into fail-open.
+    if (m_requireDisconnected && (!m_connections || !m_connections->isDisconnected())) {
+        finish(tr("Disconnect the VPN before advancing the two-hop deployment."));
+        return;
+    }
     const auto terminal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
     if (terminal && terminal->operation().step == TwoHopOperation::Step::Complete && replacementQueued()) {
         const auto plan = replacement(*m_settings, m_pairId);
