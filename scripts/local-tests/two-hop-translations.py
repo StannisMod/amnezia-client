@@ -85,6 +85,7 @@ def main():
     parser.add_argument("--require-translated", action="store_true")
     parser.add_argument("--import-json", type=Path)
     parser.add_argument("--language")
+    parser.add_argument("--only-language", help="Audit/import only this TS language; an empty match fails")
     parser.add_argument("--catalog-dir", type=Path, default=Path("client/translations"))
     args = parser.parse_args()
     if bool(args.import_json) != bool(args.language):
@@ -99,6 +100,8 @@ def main():
                     context.remove(message)
     failed = False
     paths = sorted(args.catalog_dir.glob("*.ts"))
+    if args.only_language:
+        paths = [p for p in paths if ET.parse(p).getroot().get("language") == args.only_language]
     if not paths:
         raise SystemExit("no_translation_catalogs")
     for path in paths:

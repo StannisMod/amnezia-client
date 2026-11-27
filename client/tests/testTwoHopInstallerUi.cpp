@@ -833,12 +833,31 @@ private slots:
         settings.clearSettings();
     }
 
-    void diagnosticQmlLoadsRussianCatalog()
+    void diagnosticQmlLoadsRealCatalog_data()
     {
+        QTest::addColumn<QString>("language");
+        QTest::addColumn<QString>("diagnostic");
+        QTest::addColumn<QString>("review");
+        QTest::addColumn<QString>("topology");
+        QTest::newRow("ru_RU") << QString("ru_RU")
+            << QString::fromUtf8("Диагностическое состояние неизвестно. Текущая готовность не подтверждена.")
+            << QString::fromUtf8("Вход: %1\n%2\n\nВыход: %3\n%4")
+            << QString::fromUtf8("Двухузловая цепочка");
+        QTest::newRow("fr_FR") << QString("fr_FR")
+            << QString::fromUtf8("L’état du diagnostic est inconnu. La disponibilité actuelle n’est pas confirmée.")
+            << QString::fromUtf8("Entrée : %1\n%2\n\nSortie : %3\n%4")
+            << QString::fromUtf8("Deux sauts");
+    }
+    void diagnosticQmlLoadsRealCatalog()
+    {
+        QFETCH(QString, language);
+        QFETCH(QString, diagnostic);
+        QFETCH(QString, review);
+        QFETCH(QString, topology);
         const auto directory = qEnvironmentVariable("AMNEZIA_TWO_HOP_QM_DIR");
         if (directory.isEmpty()) QSKIP("Explicit freshly compiled catalog directory required");
         QTranslator translator;
-        QVERIFY(translator.load(directory + "/amneziavpn_ru_RU.qm"));
+        QVERIFY(translator.load(directory + "/amneziavpn_" + language + ".qm"));
         QVERIFY(QCoreApplication::installTranslator(&translator));
         struct Cleanup {
             QTranslator *translator;
@@ -854,13 +873,12 @@ private slots:
         QVERIFY2(page, qPrintable(component.errorString()));
         bool shown = false;
         for (auto *child : page->findChildren<QObject *>())
-            shown |= child->property("text").toString() == QString::fromUtf8(
-                "Диагностическое состояние неизвестно. Текущая готовность не подтверждена.");
+            shown |= child->property("text").toString() == diagnostic;
         QVERIFY(shown);
         QCOMPARE(translator.translate("TwoHopInstallUiController", "Entry: %1\n%2\n\nExit: %3\n%4"),
-                 QString::fromUtf8("Вход: %1\n%2\n\nВыход: %3\n%4"));
+                 review);
         QCOMPARE(translator.translate("PageSetupWizardTopology", "Two-hop"),
-                 QString::fromUtf8("Двухузловая цепочка"));
+                 topology);
         settings.clearSettings();
     }
 
