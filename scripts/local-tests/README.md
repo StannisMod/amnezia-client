@@ -254,6 +254,14 @@ original repository, and re-import/reopen in a fresh store. SSH credentials are
 preserved as required for an administrator export. Raw export keys/config JSON
 are not logged. A supplied external key still runs the original compatibility
 round-trip; synthetic success does not establish live remote-server operation.
+
+`MultipleImportsTest::testMultipleImportsRemoval` generates separate synthetic
+AWG2 and VLESS/Xray Native keys for missing `THIRD_PARTY_AWG_VPN_KEY` /
+`THIRD_PARTY_XRAY_VPN_KEY`. It exercises production import/removal, repository and
+UI model counts, default-index transitions and stable default ID, exact imported
+descriptions, and an empty reopened repository after removing both records.
+External overrides remain supported. The separate seven-profile import scenario
+still needs its original fixtures; this test is not VPN connectivity evidence.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all

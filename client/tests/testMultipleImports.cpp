@@ -1,5 +1,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
@@ -24,6 +25,58 @@ class TestMultipleImports : public QObject
 private:
     TestCoreController* m_coreController;
     SecureQSettings* m_settings;
+
+    static QString syntheticNativeKey(DockerContainer type) {
+        NativeServerConfig config;
+        config.description = type == DockerContainer::Awg2 ? "AWG Server" : "Xray Server";
+        config.hostName = type == DockerContainer::Awg2 ? "192.0.2.20" : "192.0.2.21";
+        config.defaultContainer = type;
+        ContainerConfig container;
+        container.container = type;
+        if (type == DockerContainer::Awg2) {
+            AwgProtocolConfig protocol;
+            protocol.serverConfig.isThirdPartyConfig = true;
+            protocol.serverConfig.protocolVersion = "2";
+            protocol.serverConfig.port = "51820";
+            protocol.serverConfig.transportProto = "udp";
+            AwgClientConfig client{};
+            client.hostName = config.hostName;
+            client.port = 51820;
+            client.clientIp = "10.8.0.2";
+            client.clientPrivateKey = QString::fromLatin1(QByteArray(32, 'a').toBase64());
+            client.serverPublicKey = QString::fromLatin1(QByteArray(32, 'b').toBase64());
+            client.nativeConfig = "[Interface]\nPrivateKey = " + client.clientPrivateKey
+                + "\nAddress = 10.8.0.2/32\nJc = 4\nJmin = 40\nJmax = 70\n"
+                  "S1 = 0\nS2 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n"
+                  "[Peer]\nPublicKey = " + client.serverPublicKey
+                + "\nEndpoint = 192.0.2.20:51820\nAllowedIPs = 0.0.0.0/0\n";
+            protocol.setClientConfig(client);
+            container.protocolConfig = protocol;
+        } else {
+            XrayProtocolConfig protocol;
+            protocol.serverConfig.isThirdPartyConfig = true;
+            protocol.serverConfig.port = "443";
+            protocol.serverConfig.transport = "tcp";
+            protocol.serverConfig.security = "none";
+            XrayClientConfig client;
+            client.id = "b1223344-5566-4788-9900-aabbccddeeff";
+            client.nativeConfig = QString::fromUtf8(QJsonDocument(QJsonObject {
+                {"outbounds", QJsonArray {QJsonObject {
+                    {"protocol", "vless"},
+                    {"settings", QJsonObject {{"vnext", QJsonArray {QJsonObject {
+                        {"address", config.hostName}, {"port", 443},
+                        {"users", QJsonArray {QJsonObject {{"id", client.id}, {"encryption", "none"}}}}
+                    }}}}},
+                    {"streamSettings", QJsonObject {{"network", "tcp"}, {"security", "none"}}}
+                }}}
+            }).toJson(QJsonDocument::Compact));
+            protocol.setClientConfig(client);
+            container.protocolConfig = protocol;
+        }
+        config.containers[type] = container;
+        return "vpn://" + QString::fromLatin1(qCompress(QJsonDocument(config.toJson()).toJson(), 8)
+            .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+    }
 
     void serverImportTest(QSignalSpy &importFinishedSpy, QSignalSpy &defaultServerChangedSpy, const QString &key, const int &expected, const QString &expectedDescription) {
         auto importResult = m_coreController->m_importCoreController->extractConfigFromData(key);
@@ -119,9 +172,8 @@ private slots:
         QString awgKey = getEnvValue("THIRD_PARTY_AWG_VPN_KEY");
         QString xrayKey = getEnvValue("THIRD_PARTY_XRAY_VPN_KEY");
 
-        if (!isEnvValueConfigured(awgKey) || !isEnvValueConfigured(xrayKey)) {
-            QSKIP("Set THIRD_PARTY_AWG_VPN_KEY and THIRD_PARTY_XRAY_VPN_KEY");
-        }
+        if (!isEnvValueConfigured(awgKey)) awgKey = syntheticNativeKey(DockerContainer::Awg2);
+        if (!isEnvValueConfigured(xrayKey)) xrayKey = syntheticNativeKey(DockerContainer::Xray);
 
         QSignalSpy importFinishedSpy(m_coreController->m_importCoreController, &ImportController::importFinished);
         QSignalSpy defaultServerChangedSpy(m_coreController->m_serversRepository, &SecureServersRepository::defaultServerChanged);
@@ -132,10 +184,13 @@ private slots:
         auto importResult1 = m_coreController->m_importCoreController->extractConfigFromData(awgKey);
         QVERIFY2(importResult1.errorCode == ErrorCode::NoError, "First import should succeed");
         m_coreController->m_importCoreController->importConfig(importResult1.config);
+        const auto firstId = m_coreController->m_serversRepository->defaultServerId();
         
         auto importResult2 = m_coreController->m_importCoreController->extractConfigFromData(xrayKey);
         QVERIFY2(importResult2.errorCode == ErrorCode::NoError, "Second import should succeed");
         m_coreController->m_importCoreController->importConfig(importResult2.config);
+        const auto secondId = m_coreController->m_serversRepository->defaultServerId();
+        QVERIFY(firstId != secondId);
         
         QVERIFY2(importFinishedSpy.count() == 2, "importFinished signal should be emitted twice");
         QVERIFY2(defaultServerChangedSpy.count() == 1, "defaultServerChanged signal should be emitted once (0->1, first import doesn't emit)");
@@ -145,8 +200,8 @@ private slots:
         const auto description0 = serverDescriptionAt(m_coreController->m_serversRepository, 0);
         const auto description1 = serverDescriptionAt(m_coreController->m_serversRepository, 1);
         QVERIFY2(description0.has_value() && description1.has_value(), "Server configs should exist");
-        if (*description0 != "AWG Server") qWarning() << "First server description should match";
-        if (*description1 != "Xray Server") qWarning() << "Second server description should match";
+        QCOMPARE(*description0, importResult1.config.value(configKey::description).toString());
+        QCOMPARE(*description1, importResult2.config.value(configKey::description).toString());
 
         defaultServerChangedSpy.clear();
         serverRemovedSpy.clear();
@@ -157,15 +212,17 @@ private slots:
         QVERIFY2(serverRemovedSpy.at(0).at(1).toInt() == 0, "serverRemoved should emit removed index 0");
         QVERIFY2(m_coreController->m_serversRepository->serversCount() == 1, "After removing first server, servers count should be 1");
         QVERIFY2(m_coreController->m_serversRepository->defaultServerIndex() == 0, "After removing first server, default index should be 0");
+        QCOMPARE(m_coreController->m_serversRepository->defaultServerId(), secondId);
+        QVERIFY(!m_coreController->m_serversRepository->serverJsonById(firstId));
         
         const auto remainingDescription = serverDescriptionAt(m_coreController->m_serversRepository, 0);
         QVERIFY2(remainingDescription.has_value(), "Server config should exist");
-        if (*remainingDescription == "Xray Server") qWarning() << "Remaining server should be Xray Server";
+        QCOMPARE(*remainingDescription, *description1);
         
         if (m_coreController->m_serversModel) {
             QVERIFY2(m_coreController->m_serversModel->rowCount() == 1, "After removing first server, model row count should be 1");
             QString modelDesc = m_coreController->m_serversModel->data(m_coreController->m_serversModel->index(0, 0), ServersModel::NameRole).toString();
-            if (modelDesc != "Xray Server") qWarning() << "Remaining server description in model should match";
+            QCOMPARE(modelDesc, *description1);
         }
 
         defaultServerChangedSpy.clear();
@@ -181,6 +238,9 @@ private slots:
         if (m_coreController->m_serversModel) {
             QVERIFY2(m_coreController->m_serversModel->rowCount() == 0, "After removing last server, model row count should be 0");
         }
+        QVERIFY(!m_coreController->m_serversRepository->serverJsonById(secondId));
+        SecureServersRepository reopened(m_settings);
+        QCOMPARE(reopened.serversCount(), 0);
     }
 
     void testListImports() {
