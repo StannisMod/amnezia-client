@@ -833,6 +833,37 @@ private slots:
         settings.clearSettings();
     }
 
+    void diagnosticQmlLoadsRussianCatalog()
+    {
+        const auto directory = qEnvironmentVariable("AMNEZIA_TWO_HOP_QM_DIR");
+        if (directory.isEmpty()) QSKIP("Explicit freshly compiled catalog directory required");
+        QTranslator translator;
+        QVERIFY(translator.load(directory + "/amneziavpn_ru_RU.qm"));
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        struct Cleanup {
+            QTranslator *translator;
+            ~Cleanup() { QCoreApplication::removeTranslator(translator); }
+        } cleanup {&translator};
+        SecureQSettings settings("TwoHopRealLocale-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        engine.addImportPath("qrc:/ui/qml/Modules");
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+        QScopedPointer<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        bool shown = false;
+        for (auto *child : page->findChildren<QObject *>())
+            shown |= child->property("text").toString() == QString::fromUtf8(
+                "Диагностическое состояние неизвестно. Текущая готовность не подтверждена.");
+        QVERIFY(shown);
+        QCOMPARE(translator.translate("TwoHopInstallUiController", "Entry: %1\n%2\n\nExit: %3\n%4"),
+                 QString::fromUtf8("Вход: %1\n%2\n\nВыход: %3\n%4"));
+        QCOMPARE(translator.translate("PageSetupWizardTopology", "Two-hop"),
+                 QString::fromUtf8("Двухузловая цепочка"));
+        settings.clearSettings();
+    }
+
     void diagnosticQmlRetranslatesAndFallsBack()
     {
         SecureQSettings settings("TwoHopLocale-" + QUuid::createUuid().toString(), "test", nullptr, false);

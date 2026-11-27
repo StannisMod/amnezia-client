@@ -5186,11 +5186,11 @@ Create one from the current settings.</source>
     </message>
     <message>
         <source>Manage two-hop pair</source>
-        <translation type="unfinished" />
+        <translation>Управление двухузловой цепочкой</translation>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation type="unfinished" />
+        <translation>Оба узла, пользователи входного сервера, приватные профили и безопасное последовательное удаление</translation>
     </message>
 </context>
 <context>
@@ -8197,278 +8197,279 @@ Target: %2</source>
     <name>PageSetupWizardTopology</name>
     <message>
         <source>Choose VPN topology</source>
-        <translation type="unfinished" />
+        <translation>Выберите схему VPN</translation>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation type="unfinished" />
+        <translation>Стандартная схема использует один сервер. Двухузловая цепочка направляет трафик через входной сервер и отдельный выходной сервер.</translation>
     </message>
     <message>
         <source>Standard</source>
-        <translation type="unfinished" />
+        <translation>Стандартная</translation>
     </message>
     <message>
         <source>Choose a protocol for one server</source>
-        <translation type="unfinished" />
+        <translation>Выберите протокол для одного сервера</translation>
     </message>
     <message>
         <source>Two-hop</source>
-        <translation type="unfinished" />
+        <translation>Двухузловая цепочка</translation>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation type="unfinished" />
+        <translation>Устройство → вход → выход, без резервного прямого выхода через входной сервер</translation>
     </message>
 </context>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
-        <translation type="unfinished" />
+        <translation>Получено свежее подтверждение готовности участка между узлами. Это не проверка статуса VPN «Подключено» на устройстве.</translation>
     </message>
     <message>
         <source>Entry SSH control channel is unreachable. Transit and exit state are unknown.</source>
-        <translation type="unfinished" />
+        <translation>Управляющий SSH-канал входного сервера недоступен. Состояние транзита и выходного сервера неизвестно.</translation>
     </message>
     <message>
         <source>The exit authenticated a failed readiness check. Its configured Internet probes failed.</source>
-        <translation type="unfinished" />
+        <translation>Получен аутентифицированный ответ выходного сервера об отказе проверки готовности. Настроенные на нём проверки доступа в Интернет не прошли.</translation>
     </message>
     <message>
         <source>No authenticated hop response. Transit, exit availability or filtering may be responsible.</source>
-        <translation type="unfinished" />
+        <translation>Нет аутентифицированного ответа с участка между узлами. Причина может быть в транзите, доступности выходного сервера или фильтрации.</translation>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation type="unfinished" />
+        <translation>Транзитный адаптер входного сервера недоступен.</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
-        <translation type="unfinished" />
+        <translation>Срок действия диагностических данных истёк. Обновите их для повторной проверки.</translation>
     </message>
     <message>
         <source>Diagnostic state is unknown. No current readiness is inferred.</source>
-        <translation type="unfinished" />
+        <translation>Диагностическое состояние неизвестно. Текущая готовность не подтверждена.</translation>
     </message>
     <message>
         <source>Two-hop connection</source>
-        <translation type="unfinished" />
+        <translation>Двухузловое подключение</translation>
     </message>
     <message>
         <source>Private two-hop profile</source>
-        <translation type="unfinished" />
+        <translation>Приватный профиль двухузловой цепочки</translation>
     </message>
     <message>
         <source>Save AmneziaVPN config</source>
-        <translation type="unfinished" />
+        <translation>Сохранить конфигурацию AmneziaVPN</translation>
     </message>
     <message>
         <source>Two-hop installation</source>
-        <translation type="unfinished" />
+        <translation>Установка двухузловой цепочки</translation>
     </message>
     <message>
         <source>Use two independent SSH logins. Verify both fingerprints before approving installation.</source>
-        <translation type="unfinished" />
+        <translation>Используйте отдельные SSH-доступы к двум узлам. Перед подтверждением установки проверьте оба отпечатка ключей.</translation>
     </message>
     <message>
         <source>In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.</source>
-        <translation type="unfinished" />
+        <translation>В разработке: для двухузловой цепочки нужны два сервера Linux x86-64. Полная проверка сочетаний протоколов, платформ и доступа в Интернет ещё не завершена. Не используйте в рабочей среде.</translation>
     </message>
     <message>
         <source>Entry server</source>
-        <translation type="unfinished" />
+        <translation>Входной сервер</translation>
     </message>
     <message>
         <source>Exit server</source>
-        <translation type="unfinished" />
+        <translation>Выходной сервер</translation>
     </message>
     <message>
         <source>Exit readiness DNS servers (1–4 IPv4 addresses)</source>
-        <translation type="unfinished" />
+        <translation>DNS-серверы для проверки готовности выхода (1–4 адреса IPv4)</translation>
     </message>
     <message>
         <source>Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.</source>
-        <translation type="unfinished" />
+        <translation>Проверяются через выходной сервер по UDP и TCP. DNS устройства и раздельное туннелирование остаются локальными настройками.</translation>
     </message>
     <message>
         <source>Change protocols or rebuild pair</source>
-        <translation type="unfinished" />
+        <translation>Изменить протоколы или пересоздать цепочку</translation>
     </message>
     <message>
         <source>Retry saved replacement</source>
-        <translation type="unfinished" />
+        <translation>Повторить сохранённую замену</translation>
     </message>
     <message>
         <source>Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.</source>
-        <translation type="unfinished" />
+        <translation>Выберите выше новые протоколы, порты или DNS для проверки готовности выхода. При замене или пересоздании сначала удаляется старый входной сервер, затем выходной. Все старые профили перестанут работать; каждому устройству нужен новый профиль. Это не бесшовное обновление, автоматического отката нет.</translation>
     </message>
     <message>
         <source>Review destructive replacement</source>
-        <translation type="unfinished" />
+        <translation>Проверить замену с удалением старой цепочки</translation>
     </message>
     <message>
         <source>Cancel settings changes</source>
-        <translation type="unfinished" />
+        <translation>Отменить изменения настроек</translation>
     </message>
     <message>
         <source>Review SSH fingerprints</source>
-        <translation type="unfinished" />
+        <translation>Проверить отпечатки SSH-ключей</translation>
     </message>
     <message>
         <source>Approve both keys and install</source>
-        <translation type="unfinished" />
+        <translation>Подтвердить оба ключа и установить</translation>
     </message>
     <message>
         <source>Enter one to four exit readiness DNS IPv4 addresses.</source>
-        <translation type="unfinished" />
+        <translation>Введите от одного до четырёх адресов IPv4 DNS-серверов для проверки готовности выхода.</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось сохранить установку. Проверьте выбранные настройки.</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
-        <translation type="unfinished" />
+        <translation>Продолжить работу с сохранённой цепочкой с этими SSH-доступами</translation>
     </message>
     <message>
         <source>The logins do not match the saved pair.</source>
-        <translation type="unfinished" />
+        <translation>Данные SSH-доступа не соответствуют сохранённой цепочке.</translation>
     </message>
     <message>
         <source>Installation state: %1. VPN Connected is verified separately through the exit.</source>
-        <translation type="unfinished" />
+        <translation>Состояние установки: %1. Статус VPN «Подключено» проверяется отдельно через выходной сервер.</translation>
     </message>
     <message>
         <source>Saved pair: %1
 Step: %2</source>
-        <translation type="unfinished" />
+        <translation>Сохранённая цепочка: %1
+Этап: %2</translation>
     </message>
     <message>
         <source>Refresh entry and hop diagnostics</source>
-        <translation type="unfinished" />
+        <translation>Обновить диагностику входа и участка между узлами</translation>
     </message>
     <message>
         <source>Entry users</source>
-        <translation type="unfinished" />
+        <translation>Пользователи входного сервера</translation>
     </message>
     <message>
         <source>Refresh users</source>
-        <translation type="unfinished" />
+        <translation>Обновить список пользователей</translation>
     </message>
     <message>
         <source>Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.</source>
-        <translation type="unfinished" />
+        <translation>Shadowsocks использует один общий пароль. Его смена отзывает все старые копии профиля, а не отдельного пользователя. Это устройство обновляется только после подтверждения применения; всем остальным устройствам нужен новый профиль.</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished" />
+        <translation>Имя пользователя</translation>
     </message>
     <message>
         <source>Add user</source>
-        <translation type="unfinished" />
+        <translation>Добавить пользователя</translation>
     </message>
     <message>
         <source>Rotate shared password and revoke all old profiles</source>
-        <translation type="unfinished" />
+        <translation>Сменить общий пароль и отозвать все старые профили</translation>
     </message>
     <message>
         <source> (revoked)</source>
-        <translation type="unfinished" />
+        <translation> (отозван)</translation>
     </message>
     <message>
         <source>Share</source>
-        <translation type="unfinished" />
+        <translation>Поделиться</translation>
     </message>
     <message>
         <source>Revoke</source>
-        <translation type="unfinished" />
+        <translation>Отозвать</translation>
     </message>
     <message>
         <source>Retry saved user operation</source>
-        <translation type="unfinished" />
+        <translation>Повторить сохранённую операцию с пользователем</translation>
     </message>
     <message>
         <source>Cancel saved profile export</source>
-        <translation type="unfinished" />
+        <translation>Отменить сохранённый экспорт профиля</translation>
     </message>
     <message>
         <source>Keep edited local settings and retry rotation</source>
-        <translation type="unfinished" />
+        <translation>Сохранить локальные изменения и повторить смену пароля</translation>
     </message>
     <message>
         <source>Retry current step</source>
-        <translation type="unfinished" />
+        <translation>Повторить текущий этап</translation>
     </message>
     <message>
         <source>Stop pair: entry first, then exit</source>
-        <translation type="unfinished" />
+        <translation>Остановить цепочку: сначала вход, затем выход</translation>
     </message>
     <message>
         <source>Cannot save the stop request. Retry after the current action returns.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось сохранить запрос остановки. Повторите после завершения текущего действия.</translation>
     </message>
     <message>
         <source>Replace the pair and revoke all profiles?</source>
-        <translation type="unfinished" />
+        <translation>Заменить цепочку и отозвать все профили?</translation>
     </message>
     <message>
         <source>The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.</source>
-        <translation type="unfinished" />
+        <translation>Перед установкой с новыми настройками старая цепочка будет удалена: сначала вход, затем выход. Будут созданы новые ключи и идентификатор выходного сервера. Выдайте новые профили всем устройствам. Сохраните SSH-доступ к обоим узлам до завершения.</translation>
     </message>
     <message>
         <source>Disconnect the VPN and finish any pending operation before replacing the pair.</source>
-        <translation type="unfinished" />
+        <translation>Перед заменой цепочки отключите VPN и завершите незаконченные операции.</translation>
     </message>
     <message>
         <source>Cannot save the replacement. The old pair is not replaced; retry any saved operation.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось сохранить замену. Старая цепочка не заменена; повторите сохранённую операцию, если она есть.</translation>
     </message>
     <message>
         <source>Keep your local changes?</source>
-        <translation type="unfinished" />
+        <translation>Сохранить локальные изменения?</translation>
     </message>
     <message>
         <source>Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.</source>
-        <translation type="unfinished" />
+        <translation>Повторите сохранённую смену пароля, сохранив текущее имя и настройки DNS. Адрес подключения, учётные данные и идентификатор выхода должны оставаться прежними. Новая смена пароля не запускается.</translation>
     </message>
     <message>
         <source>Revoke every shared profile?</source>
-        <translation type="unfinished" />
+        <translation>Отозвать все копии общего профиля?</translation>
     </message>
     <message>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
-        <translation type="unfinished" />
+        <translation>Все устройства с текущим паролем Shadowsocks потеряют доступ. Это устройство сохранит проверенный новый профиль; после смены пароля передайте новые профили остальным устройствам.</translation>
     </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
     <message>
         <source>SSH host</source>
-        <translation type="unfinished" />
+        <translation>Адрес SSH-сервера</translation>
     </message>
     <message>
         <source>SSH username</source>
-        <translation type="unfinished" />
+        <translation>Имя пользователя SSH</translation>
     </message>
     <message>
         <source>SSH port</source>
-        <translation type="unfinished" />
+        <translation>Порт SSH</translation>
     </message>
     <message>
         <source>Password or SSH private key</source>
-        <translation type="unfinished" />
+        <translation>Пароль или приватный SSH-ключ</translation>
     </message>
     <message>
         <source>VPN protocol</source>
-        <translation type="unfinished" />
+        <translation>Протокол VPN</translation>
     </message>
     <message>
         <source>Generate AWG 3 header protection key (compatible clients required)</source>
-        <translation type="unfinished" />
+        <translation>Создать ключ защиты заголовков AWG 3 (нужны совместимые клиенты)</translation>
     </message>
     <message>
         <source>VPN port</source>
-        <translation type="unfinished" />
+        <translation>Порт VPN</translation>
     </message>
 </context>
 <context>
@@ -8479,55 +8480,59 @@ Step: %2</source>
 
 Exit: %3
 %4</source>
-        <translation type="unfinished" />
+        <translation>Вход: %1
+%2
+
+Выход: %3
+%4</translation>
     </message>
     <message>
         <source>The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.</source>
-        <translation type="unfinished" />
+        <translation>Старая цепочка удалена. Повторно введите оба проверенных SSH-доступа и повторите сохранённую замену.</translation>
     </message>
     <message>
         <source>Invalid SSH credentials.</source>
-        <translation type="unfinished" />
+        <translation>Некорректные данные SSH-доступа.</translation>
     </message>
     <message>
         <source>Cannot discover both SSH identities.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось получить SSH-ключи обоих узлов.</translation>
     </message>
     <message>
         <source>Disconnect the VPN before advancing the two-hop deployment.</source>
-        <translation type="unfinished" />
+        <translation>Перед продолжением развёртывания двухузловой цепочки отключите VPN.</translation>
     </message>
     <message>
         <source>Cannot resume the saved replacement removal.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось продолжить удаление в рамках сохранённой замены.</translation>
     </message>
     <message>
         <source>Cannot finish clearing this pair's private transfer cache. Retry.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось завершить очистку кэша приватных передач этой цепочки. Повторите попытку.</translation>
     </message>
     <message>
         <source>Two-hop step failed. The saved operation can be retried.</source>
-        <translation type="unfinished" />
+        <translation>Ошибка этапа двухузловой установки. Сохранённую операцию можно повторить.</translation>
     </message>
     <message>
         <source>Cannot save the pending private profile export.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось сохранить незавершённый экспорт приватного профиля.</translation>
     </message>
     <message>
         <source>Cannot save the profile export cancellation.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось сохранить отмену экспорта профиля.</translation>
     </message>
     <message>
         <source>Cannot save the user operation acknowledgement. Retry the saved operation.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось сохранить подтверждение операции с пользователем. Повторите сохранённую операцию.</translation>
     </message>
     <message>
         <source>Cannot save the private profile export acknowledgement.</source>
-        <translation type="unfinished" />
+        <translation>Не удалось сохранить подтверждение экспорта приватного профиля.</translation>
     </message>
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
-        <translation type="unfinished" />
+        <translation>Ошибка операции с пользователем двухузловой цепочки. Повторите сохранённую операцию; резервный прямой выход не включается.</translation>
     </message>
 </context>
 </TS>

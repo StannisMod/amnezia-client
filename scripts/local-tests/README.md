@@ -214,6 +214,13 @@ completed translations to turn that gate green. Compile all catalogs with Qt
 dynamic retranslation and source fallback using an explicit test translator,
 not a claim that the real language catalogs are translated.
 
+Authoring batches can be imported with `--import-json <source-to-translation.json>
+--language <TS-language>`; imports must cover the exact scoped source set, and
+placeholder checks run before writing. Existing messages outside the scope are
+not replaced. To test a real freshly compiled Russian catalog, set
+`AMNEZIA_TWO_HOP_QM_DIR` to its `.qm` directory and run
+`test_two_hop_installer_candidate diagnosticQmlLoadsRussianCatalog`.
+
 For a pre-populated Conan cache, configure with
 `-DAMNEZIA_CONAN_OFFLINE=ON`. This adds `--no-remote` alongside the required
 platform options (it does not replace them). The default remains online.

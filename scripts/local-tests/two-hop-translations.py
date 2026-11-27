@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Merge Qt-extracted two-hop messages without rewriting existing translations."""
 import argparse
+import json
 from collections import Counter
 from pathlib import Path
 import re
@@ -58,13 +59,36 @@ def audit(text, extracted):
     return missing, unfinished
 
 
+def import_translations(text, extracted, values):
+    scoped = messages(extracted)
+    assert set(values) == {identity[1][0] for identity in scoped}, "translation_source_set_mismatch"
+    assert all(isinstance(v, str) and v.strip() for v in values.values()), "empty_translation"
+    def context(match):
+        name = ET.fromstring(match.group()).findtext("name")
+        def message(found):
+            parsed = ET.fromstring(found.group())
+            if (name, key(parsed)) not in scoped:
+                return found.group()
+            translated = ET.Element("translation")
+            translated.text = values[parsed.findtext("source")]
+            return re.sub(r"<translation\b[^>]*(?:/>|>.*?</translation>)",
+                          lambda _: ET.tostring(translated, encoding="unicode"),
+                          found.group(), count=1, flags=re.S)
+        return re.sub(r"<message\b[^>]*>.*?</message>", message, match.group(), flags=re.S)
+    return re.sub(r"<context>.*?</context>", context, text, flags=re.S)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("extracted", type=Path)
     parser.add_argument("--merge", action="store_true")
     parser.add_argument("--require-translated", action="store_true")
+    parser.add_argument("--import-json", type=Path)
+    parser.add_argument("--language")
     parser.add_argument("--catalog-dir", type=Path, default=Path("client/translations"))
     args = parser.parse_args()
+    if bool(args.import_json) != bool(args.language):
+        parser.error("--import-json and --language must be used together")
     extracted = ET.parse(args.extracted).getroot()
     for context in extracted.findall("context"):
         if context.findtext("name") == "PageSettingsServerData":
@@ -81,8 +105,12 @@ def main():
         text = path.read_text()
         if args.merge:
             text = merge(text, extracted)
-            path.write_text(text)
+        imported = args.import_json and ET.fromstring(text).get("language") == args.language
+        if imported:
+            text = import_translations(text, extracted, json.loads(args.import_json.read_text()))
         missing, unfinished = audit(text, extracted)
+        if args.merge or imported:
+            path.write_text(text)
         print(f"{path.name}: missing={missing} untranslated={unfinished}")
         failed |= missing > 0 or (args.require_translated and unfinished > 0)
     raise SystemExit(int(failed))
