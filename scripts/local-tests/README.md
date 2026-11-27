@@ -190,6 +190,30 @@ cleanup resumes SSH/responder/removes only its nft table even on assertion
 failure. These are controlled fault observations, not public Internet or native
 platform acceptance. No synthetic diagnostic response is injected.
 
+### Two-hop localization
+
+Project translation workflow is documented in `README.md` (“Help us with
+translations”); catalogs are compiled by `qt6_add_translations` in
+`client/CMakeLists.txt`. Extract with Qt 6 `lupdate` from:
+`PageSetupWizardTopology.qml`, `PageSetupWizardTwoHop.qml`,
+`TwoHopHostFields.qml`, `PageSettingsServerData.qml`, and
+`twoHopInstallUiController.cpp`, using `-locations none -ts <temporary.ts>`.
+Then run:
+
+```sh
+python3 scripts/local-tests/two-hop-translations.py <temporary.ts> --merge
+python3 scripts/local-tests/two-hop-translations.py <temporary.ts> --require-translated
+```
+
+The helper limits the existing server-settings page to its two new management
+messages, adds only missing entries, preserves existing translation records, and
+checks placeholders in finished translations. Missing entries fail every check;
+unfinished entries fail `--require-translated`. Do not mark English copies as
+completed translations to turn that gate green. Compile all catalogs with Qt
+`lrelease`; `diagnosticQmlRetranslatesAndFallsBack` checks QML translator context,
+dynamic retranslation and source fallback using an explicit test translator,
+not a claim that the real language catalogs are translated.
+
 For a pre-populated Conan cache, configure with
 `-DAMNEZIA_CONAN_OFFLINE=ON`. This adds `--no-remote` alongside the required
 platform options (it does not replace them). The default remains online.

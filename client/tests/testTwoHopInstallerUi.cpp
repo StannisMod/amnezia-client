@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QProcess>
+#include <QTranslator>
 #include "amneziaApplication.h"
 #include <memory>
 #include "utils/testCoreController.h"
@@ -829,6 +830,44 @@ private slots:
         QVERIFY(controller);
         QVERIFY(controller->pairId().isEmpty());
         QVERIFY(!controller->replacementQueued());
+        settings.clearSettings();
+    }
+
+    void diagnosticQmlRetranslatesAndFallsBack()
+    {
+        SecureQSettings settings("TwoHopLocale-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        engine.addImportPath("qrc:/ui/qml/Modules");
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+        QScopedPointer<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        class Translator : public QTranslator {
+        public:
+            bool isEmpty() const override { return false; }
+            QString translate(const char *context, const char *source, const char *, int) const override {
+                if (QByteArray(context) == "PageSetupWizardTwoHop"
+                    && QByteArray(source) == "Diagnostic state is unknown. No current readiness is inferred.")
+                    return QString::fromUtf8("Состояние неизвестно. Готовность не подтверждена.");
+                return {};
+            }
+        } translator;
+        struct Cleanup {
+            QTranslator *translator;
+            ~Cleanup() { QCoreApplication::removeTranslator(translator); }
+        } cleanup {&translator};
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        engine.retranslate();
+        const auto shown = [&] (const QString &text) {
+            for (auto *child : page->findChildren<QObject *>())
+                if (child->property("text").toString() == text) return true;
+            return false;
+        };
+        QTRY_VERIFY(shown(QString::fromUtf8("Состояние неизвестно. Готовность не подтверждена.")));
+        QVERIFY(QCoreApplication::removeTranslator(&translator));
+        engine.retranslate();
+        QTRY_VERIFY(shown("Diagnostic state is unknown. No current readiness is inferred."));
         settings.clearSettings();
     }
 
