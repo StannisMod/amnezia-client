@@ -14,6 +14,7 @@
 #include "secureQSettings.h"
 
 using namespace amnezia::test;
+using namespace amnezia;
 
 class TestAdminSelfHostedExport : public QObject
 {
@@ -149,13 +150,32 @@ private slots:
 
     void init() {
         m_settings->clearSettings();
+        m_coreController->m_serversRepository->invalidateCache();
     }
 
     void testAdminSelfHostedExport() {
         QString vpnKey = getEnvValue("SELF_HOSTED_ADMIN_EXPORT_ROUND_TRIP_VPN_KEY");
         logEnvValueState("SELF_HOSTED_ADMIN_EXPORT_ROUND_TRIP_VPN_KEY");
-        if (!isEnvValueConfigured(vpnKey)) {
-            QSKIP("Set SELF_HOSTED_ADMIN_EXPORT_ROUND_TRIP_VPN_KEY");
+        const bool synthetic = !isEnvValueConfigured(vpnKey);
+        if (synthetic) {
+            auto config = SelfHostedAdminServerConfig::fromJson({
+                {configKey::hostName, "192.0.2.10"}, {configKey::userName, "root"},
+                {configKey::password, "SYNTHETIC-ADMIN-SSH-PASSWORD"}, {configKey::port, 22}
+            });
+            config.description = QString::fromUtf8("Synthetic admin — экспорт");
+            config.defaultContainer = DockerContainer::WireGuard;
+            WireGuardProtocolConfig protocol;
+            protocol.serverConfig.port = "51820";
+            protocol.serverConfig.transportProto = "udp";
+            protocol.serverConfig.subnetAddress = "10.8.0.0";
+            protocol.serverConfig.subnetMask = "255.255.255.0";
+            protocol.serverConfig.subnetCidr = "10.8.0.0/24";
+            ContainerConfig container;
+            container.container = config.defaultContainer;
+            container.protocolConfig = protocol;
+            config.containers[config.defaultContainer] = container;
+            vpnKey = "vpn://" + QString::fromLatin1(qCompress(QJsonDocument(config.toJson()).toJson(), 8)
+                .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
         }
         
         QSignalSpy importFinishedSpy(m_coreController->m_importCoreController, &ImportController::importFinished);
@@ -175,14 +195,39 @@ private slots:
         QVERIFY2(m_coreController->m_serversRepository->serversCount() > 0, "Server should be added");
 
         const QString serverId = m_coreController->m_serversRepository->defaultServerId();
+        if (synthetic) {
+            auto admin = m_coreController->m_serversRepository->selfHostedAdminConfig(serverId);
+            QVERIFY(admin);
+            auto *protocol = admin->containers[DockerContainer::WireGuard].protocolConfig.as<WireGuardProtocolConfig>();
+            QVERIFY(protocol);
+            WireGuardClientConfig cached{};
+            cached.clientPrivateKey = "SYNTHETIC-CACHED-DEVICE-PRIVATE-KEY";
+            cached.nativeConfig = "SYNTHETIC-CACHED-DEVICE-PROFILE";
+            protocol->setClientConfig(cached);
+            m_coreController->m_serversRepository->editServer(serverId, admin->toJson(),
+                                                             serverConfigUtils::SelfHostedAdmin);
+        }
+        const auto beforeExport = m_coreController->m_serversRepository->serverJsonById(serverId);
         auto exportResult = m_coreController->m_exportController->generateFullAccessConfig(serverId);
         
         QVERIFY2(exportResult.errorCode == ErrorCode::NoError, "Export should succeed");
         QVERIFY2(!exportResult.config.isEmpty(), "Exported config should not be empty");
 
-        qDebug() << "EXPORTED KEY:" << exportResult.config;
+        QCOMPARE(m_coreController->m_serversRepository->serverJsonById(serverId), beforeExport);
 
         QJsonObject exportedConfig = decodeVpnKey(exportResult.config);
+        QVERIFY(!exportedConfig.isEmpty());
+        if (synthetic) {
+            const auto bytes = QJsonDocument(exportedConfig).toJson();
+            QVERIFY(!bytes.contains("SYNTHETIC-CACHED-DEVICE-PRIVATE-KEY"));
+            QVERIFY(!bytes.contains("SYNTHETIC-CACHED-DEVICE-PROFILE"));
+            const auto admin = SelfHostedAdminServerConfig::fromJson(exportedConfig);
+            QCOMPARE(admin.credentials().hostName, QStringLiteral("192.0.2.10"));
+            QCOMPARE(admin.credentials().secretData, QStringLiteral("SYNTHETIC-ADMIN-SSH-PASSWORD"));
+            QCOMPARE(admin.defaultContainer, DockerContainer::WireGuard);
+            for (const auto &container : admin.containers)
+                QVERIFY(!container.protocolConfig.hasClientConfig());
+        }
         
         auto importResult2 = m_coreController->m_importCoreController->extractConfigFromData(exportResult.config);
         QVERIFY2(importResult2.errorCode == ErrorCode::NoError, "Re-import should succeed");
@@ -190,15 +235,26 @@ private slots:
         QJsonObject sortedImported = sortContainers(importedConfig);
         QJsonObject sortedExported = sortContainers(importResult2.config);
         
-        QString importedJson = QJsonDocument(sortedImported).toJson(QJsonDocument::Compact);
-        QString exportedJson = QJsonDocument(sortedExported).toJson(QJsonDocument::Compact);
-        
-        qDebug() << "IMPORTED JSON:" << importedJson;
-        qDebug() << "EXPORTED JSON:" << exportedJson;
-
         QString divergedPath;
         QVERIFY2(isJsonSubset(sortedImported, sortedExported, divergedPath),
                  qPrintable("Exported config lost or changed imported data at: " + divergedPath));
+        if (synthetic) {
+            SecureQSettings fresh("AmneziaVPN-Test-" + QUuid::createUuid().toString(), "reimport", nullptr, false);
+            SecureServersRepository servers(&fresh);
+            SecureAppSettingsRepository app(&fresh);
+            ImportController importer(&servers, &app);
+            QSignalSpy imported(&importer, &ImportController::importFinished);
+            importer.importConfig(importResult2.config);
+            QCOMPARE(imported.count(), 1);
+            QCOMPARE(servers.serversCount(), 1);
+            SecureServersRepository reopened(&fresh);
+            const auto restored = reopened.selfHostedAdminConfig(reopened.defaultServerId());
+            QVERIFY(restored);
+            QCOMPARE(restored->toJson(), SelfHostedAdminServerConfig::fromJson(importResult2.config).toJson());
+            for (const auto &container : restored->containers)
+                QVERIFY(!container.protocolConfig.hasClientConfig());
+            fresh.clearSettings();
+        }
     }
 };
 

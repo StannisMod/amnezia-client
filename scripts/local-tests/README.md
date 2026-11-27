@@ -245,6 +245,15 @@ journal. Routing/default fields are seeded explicitly; the existing round-trip
 comparison is not weakened. `BACKUP_PATH` still selects an external fixture when
 provided. This is local backup integration, not remote administration recovery or
 enabled-platform encryption acceptance.
+
+`AdminSelfHostedExportTest` defaults to a synthetic compressed `vpn://` full-access
+WireGuard administrator profile when
+`SELF_HOSTED_ADMIN_EXPORT_ROUND_TRIP_VPN_KEY` is absent. It exercises real import,
+cached-device material exclusion from full-access export, nonmutation of the
+original repository, and re-import/reopen in a fresh store. SSH credentials are
+preserved as required for an administrator export. Raw export keys/config JSON
+are not logged. A supplied external key still runs the original compatibility
+round-trip; synthetic success does not establish live remote-server operation.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
