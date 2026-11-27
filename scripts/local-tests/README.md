@@ -308,8 +308,8 @@ TLS/WebSocket URI; `THIRD_PARTY_VLESS_IMPORT_DATA` still overrides it. Checks
 include endpoint, UUID, encryption, TLS SNI, WebSocket path/Host, production
 import, exact persisted outbound and repository reopen. Random local SOCKS
 inbound credentials are deliberately not compared across separate decodes.
-The codec test resets the repository cache between cases. One other codec
-fixture gaps remain; these tests do not establish live protocol connectivity.
+The codec test resets the repository cache between cases. All six codec cases
+now have synthetic defaults; these tests do not establish live protocol connectivity.
 
 `XraySerializationTest::testTrojan` defaults to a synthetic TEST-NET TLS URI,
 retaining `THIRD_PARTY_TROJAN_IMPORT_DATA` overrides. It checks decoded
@@ -328,6 +328,14 @@ cipher/password, global and per-node ports, then production first-node import,
 node name, persisted outbound and repository reopen. Import remains first-node
 only. Production now passes the decoder's JSON member rather than its node name
 to `extractXrayConfig`; the fixture reproduced the previous invalid-config error.
+
+`XraySerializationTest::testVmessNew` defaults to a synthetic TEST-NET
+`vmess://ws+tls:UUID-0@host:port` URI, retaining
+`THIRD_PARTY_VMESS_NEW_IMPORT_DATA`. It checks schema, endpoint, UUID, default
+alterId/cipher, TLS verification/SNI, WebSocket path/Host, production import,
+exact stored outbound and full record after reopen. The decoder now emits
+`inbounds`, not the invalid singular `inbound`; production already has a
+dedicated VMess-new dispatch branch.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
