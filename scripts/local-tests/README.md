@@ -180,6 +180,16 @@ images; shared OCI and BuildKit state mounts are forbidden. Public app/base-imag
 caches remain usable. This measures cold **remote runtime** download/build and
 bootstrap, not bare-host OS/Docker installation, Internet egress or reboot.
 
+`AMNEZIA_TWO_HOP_INSTALL_DIAGNOSTIC_FAULTS=1` requires APP/TRAFFIC and adds a
+pre-traffic diagnostic gate on disposable roles. It stops entry SSH, SIGSTOPs
+the real exit health responder, then denies exit DNS egress in a temporary nft
+table while the responder remains live. Production reviewed SSH/QML must show
+entry-unreachable, transit-unconfirmed and authenticated exit-readiness-failed,
+expire each to stale, then recover ready after each fault is undone. Observer
+cleanup resumes SSH/responder/removes only its nft table even on assertion
+failure. These are controlled fault observations, not public Internet or native
+platform acceptance. No synthetic diagnostic response is injected.
+
 For a pre-populated Conan cache, configure with
 `-DAMNEZIA_CONAN_OFFLINE=ON`. This adds `--no-remote` alongside the required
 platform options (it does not replace them). The default remains online.

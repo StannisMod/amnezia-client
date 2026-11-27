@@ -36,8 +36,16 @@ tests passed 3/3 without skips in 5.096s. Relinked CTest passed 36/36 in 79.68s
 passed installed reviewed-SSH ready refresh before initial traffic and after
 replacement, plus production QML replacement, new-profile traffic, old-copy
 rejection and both-generation removal/replay (Qt 3/3, no skips, 189.136s).
-Installed negative-diagnostic fault injection and external platform/Internet/
-reboot gates remain open; this package does not inherit historical matrix49.
+Installed WG→WG negative-diagnostic gate on the same package subsequently passed:
+real entry SSH outage, SIGSTOP of the real exit responder, and exit TCP/UDP DNS
+denial with the responder alive. Reviewed SSH and production QML showed the
+respective entry-unreachable/transit-unconfirmed/authenticated exit-readiness-failed
+codes and text, then stale and recovered ready after each fault was undone.
+Qt 3/3 without skips, 207.744s, followed by ordinary domain/large-flow/loss/
+reconnect traffic and independent removal/stopped replay. Gate-control unit
+tests cover fault cleanup on observation failure; full Python 301/301 passed
+in 24.207s. External platform/Internet/reboot gates remain open; this package
+does not inherit historical matrix49.
 
 Current requirement-by-requirement gaps and local next checks:
 [acceptance review](two-hop-acceptance-review.md). Historical suite PASS counts

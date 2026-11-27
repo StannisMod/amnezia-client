@@ -192,6 +192,52 @@ private slots:
         };
         QVERIFY2(checkDiagnostic(), qPrintable(controller->diagnostic()));
         qInfo("PASS: reviewed SSH diagnostic is fresh, pair/instance-bound and ready");
+        if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_DIAGNOSTIC_FAULTS") == 1) {
+            engine.addImportPath("qrc:/ui/qml/Modules");
+            engine.rootContext()->setContextProperty("TwoHopInstallController", controller.get());
+            QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+            QScopedPointer<QObject> page(component.create());
+            QVERIFY2(page, qPrintable(component.errorString()));
+            const auto mark = [](const QString &name) {
+                QFile file("/run/two-hop-fixture/" + name);
+                return file.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+            };
+            const auto shown = [&](const QString &code) {
+                QVariant text;
+                if (!QMetaObject::invokeMethod(page.data(), "diagnosticText", Q_RETURN_ARG(QVariant, text),
+                                              Q_ARG(QVariant, QVariant(code)))) return false;
+                for (auto *child : page->findChildren<QObject *>())
+                    if (child->property("text").toString() == text.toString() && !text.toString().isEmpty())
+                        return true;
+                return false;
+            };
+            QVERIFY(mark("diagnostic-fixture-ready"));
+            const QStringList stages {"entry", "transit", "exit"};
+            const QStringList expected {"entry-unreachable", "transit-unconfirmed", "exit-readiness-failed"};
+            for (int index = 0; index < stages.size(); ++index) {
+                const auto stage = stages.at(index);
+                QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/diagnostic-" + stage + "-injected"), 60000);
+                bool matched = false;
+                for (int attempt = 0; attempt < 4 && !matched; ++attempt) {
+                    controller->refreshDiagnostic();
+                    QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 45000);
+                    matched = controller->diagnostic() == expected.at(index);
+                    if (!matched) QTest::qWait(1000);
+                }
+                QVERIFY2(matched, qPrintable(controller->diagnostic()));
+                QTRY_VERIFY_WITH_TIMEOUT(shown(expected.at(index)), 2000);
+                QTRY_COMPARE_WITH_TIMEOUT(controller->diagnostic(), QStringLiteral("stale"), 6500);
+                QTRY_VERIFY_WITH_TIMEOUT(shown("stale"), 2000);
+                QVERIFY(mark("diagnostic-" + stage + "-observed"));
+                QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/diagnostic-" + stage + "-restored"), 60000);
+                QVERIFY2(checkDiagnostic(), qPrintable(controller->diagnostic()));
+                QTRY_VERIFY_WITH_TIMEOUT(shown("ready"), 2000);
+                QVERIFY(mark("diagnostic-" + stage + "-recovered"));
+            }
+            page.reset(); // Production page clears SSH secrets on destruction.
+            QVERIFY(controller->recover(controller->pairId(), credentials(entry), credentials(exit)));
+            qInfo("PASS: installed diagnostic faults entry/transit/authenticated exit negative, QML text, stale expiry and recovery");
+        }
         QVERIFY(core.m_serversModel->rowCount() > 0);
         QVERIFY(settings.sync());
         if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_USERS") > 0) {

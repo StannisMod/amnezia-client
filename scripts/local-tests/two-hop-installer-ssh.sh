@@ -49,6 +49,12 @@ users_flow=${AMNEZIA_TWO_HOP_INSTALL_USERS:-0}
 large_flow=${AMNEZIA_TWO_HOP_INSTALL_LARGE_FLOW:-0}
 service_crash=${AMNEZIA_TWO_HOP_INSTALL_SERVICE_CRASH:-0}
 replacement=${AMNEZIA_TWO_HOP_INSTALL_REPLACE:-0}
+diagnostic_faults=${AMNEZIA_TWO_HOP_INSTALL_DIAGNOSTIC_FAULTS:-0}
+case "$diagnostic_faults" in
+    0) ;;
+    1) [[ "$app_device" == 1 && "$traffic" == 1 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
 case "$replacement" in
     0) ;;
     1) test "$app_device" == 1; test "$traffic" == 1; test "$split_flow" == 1
@@ -429,6 +435,7 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT_HEADER_PROTECTION="$exit_protection" \
     -e AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD="${AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD:-0}" \
     -e AMNEZIA_TWO_HOP_INSTALL_REPLACE="$replacement" \
+    -e AMNEZIA_TWO_HOP_INSTALL_DIAGNOSTIC_FAULTS="$diagnostic_faults" \
     -e AMNEZIA_TWO_HOP_INSTALL_PROCESS_CRASH="${AMNEZIA_TWO_HOP_INSTALL_PROCESS_CRASH:-0}" \
     --mount "type=volume,source=$volume,target=/work" \
     "$client_image" "${command[@]}"
@@ -481,6 +488,14 @@ run_acceptance() {
     if [[ "$traffic" == 0 ]]; then run_client; return; fi
     run_client &
     client_pid=$!
+    if [[ "$diagnostic_faults" == 1 ]]; then
+        if ! python3 "$repo/client/tests/two-hop/installer_diagnostic_acceptance.py" \
+            "$client_name" "${hosts[0]}" "${hosts[1]}"; then
+            docker rm --force "$client_name" >/dev/null 2>&1 || true
+            wait "$client_pid" || true
+            return 1
+        fi
+    fi
     if [[ "$users_flow" == 2 || "$users_flow" == 3 ]]; then
         users_driver=installer_users_acceptance.py
         if [[ "$users_flow" == 3 ]]; then users_driver=installer_shared_users_acceptance.py; fi
