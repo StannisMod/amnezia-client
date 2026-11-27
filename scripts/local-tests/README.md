@@ -301,7 +301,15 @@ empty reopened repository. Per-protocol external overrides remain supported.
 on TEST-NET when `THIRD_PARTY_SHADOWSOCKS_IMPORT_DATA` is absent. It checks
 decoded endpoint/method/password, production import and persisted record reopen.
 Private record/password assertions do not dump values. This is codec/storage
-coverage, not live SS connectivity. The other five codec fixture gaps remain.
+coverage, not live SS connectivity.
+
+`XraySerializationTest::testVless` defaults to a synthetic TEST-NET VLESS
+TLS/WebSocket URI; `THIRD_PARTY_VLESS_IMPORT_DATA` still overrides it. Checks
+include endpoint, UUID, encryption, TLS SNI, WebSocket path/Host, production
+import, exact persisted outbound and repository reopen. Random local SOCKS
+inbound credentials are deliberately not compared across separate decodes.
+The codec test resets the repository cache between cases. Four other codec
+fixture gaps remain; these tests do not establish live protocol connectivity.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
