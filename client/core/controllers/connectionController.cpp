@@ -34,13 +34,18 @@ ConnectionController::ConnectionController(SecureServersRepository* serversRepos
     connect(this, &ConnectionController::openConnectionRequested, this,
             [this](const QString &serverId, DockerContainer container, const QJsonObject &configuration) {
                 m_vpnConnection->connectToVpn(serverId, container, configuration);
-                m_openRequestPending = false;
+                m_connectionRequestPending = false;
+                dispatchDeferredRestore();
             }, Qt::QueuedConnection);
     connect(this, &ConnectionController::closeConnectionRequested, m_vpnConnection, &VpnConnection::disconnectFromVpn, Qt::QueuedConnection);
     connect(this, &ConnectionController::killSwitchModeChangedRequested, m_vpnConnection, &VpnConnection::onKillSwitchModeChanged, Qt::QueuedConnection);
+    connect(this, &ConnectionController::restoreConnectionRequested, this, [this] {
 #ifdef Q_OS_ANDROID
-    connect(this, &ConnectionController::restoreConnectionRequested, m_vpnConnection, &VpnConnection::restoreConnection, Qt::QueuedConnection);
+        m_vpnConnection->restoreConnection();
 #endif
+        m_connectionRequestPending = false;
+        dispatchDeferredRestore();
+    }, Qt::QueuedConnection);
 }
 
 bool ConnectionController::isConnected() const
@@ -50,21 +55,33 @@ bool ConnectionController::isConnected() const
 
 bool ConnectionController::isDisconnected() const
 {
-    return !m_openRequestPending && m_vpnConnection && m_vpnConnection->connectionState() == Vpn::ConnectionState::Disconnected;
+    return !m_connectionRequestPending && !m_restoreDeferred && m_vpnConnection
+        && m_vpnConnection->connectionState() == Vpn::ConnectionState::Disconnected;
 }
 
 bool ConnectionController::reserveDeployment(QObject *owner)
 {
     if (!owner || !isDisconnected() || (m_deploymentOwner && m_deploymentOwner != owner))
         return false;
-    m_deploymentOwner = owner;
+    if (m_deploymentOwner != owner) {
+        disconnect(m_deploymentDestroyed);
+        m_deploymentOwner = owner;
+        m_deploymentDestroyed = connect(owner, &QObject::destroyed, this, [this] {
+            // QPointer is cleared before destroyed is emitted. Do not disturb
+            // a different current owner or lose a deferred native attachment.
+            dispatchDeferredRestore();
+        });
+    }
     return true;
 }
 
 void ConnectionController::releaseDeployment(QObject *owner)
 {
-    if (m_deploymentOwner == owner)
+    if (m_deploymentOwner == owner) {
+        disconnect(m_deploymentDestroyed);
         m_deploymentOwner.clear();
+        dispatchDeferredRestore();
+    }
 }
 
 void ConnectionController::setConnectionState(Vpn::ConnectionState state)
@@ -244,7 +261,7 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
 
 ErrorCode ConnectionController::openConnection(const QString &serverId)
 {
-    if (m_deploymentOwner || m_openRequestPending)
+    if (m_deploymentOwner || m_connectionRequestPending || m_restoreDeferred)
         return ErrorCode::InternalError;
     QJsonObject vpnConfiguration;
     DockerContainer container;
@@ -259,7 +276,7 @@ ErrorCode ConnectionController::openConnection(const QString &serverId)
         PayloadSender::sendAll(apiV2->sendPayload);
     }
 
-    m_openRequestPending = true;
+    m_connectionRequestPending = true;
     emit openConnectionRequested(serverId, container, vpnConfiguration);
     return ErrorCode::NoError;
 }
@@ -271,14 +288,20 @@ void ConnectionController::closeConnection()
     }
 }
 
-#ifdef Q_OS_ANDROID
 void ConnectionController::restoreConnection()
 {
-    if (m_vpnConnection) {
-        emit restoreConnectionRequested();
-    }
+    m_restoreDeferred = true;
+    dispatchDeferredRestore();
 }
-#endif
+
+void ConnectionController::dispatchDeferredRestore()
+{
+    if (!m_restoreDeferred || !m_vpnConnection || m_deploymentOwner || m_connectionRequestPending)
+        return;
+    m_restoreDeferred = false;
+    m_connectionRequestPending = true;
+    emit restoreConnectionRequested();
+}
 
 void ConnectionController::onKillSwitchModeChanged(bool enabled)
 {

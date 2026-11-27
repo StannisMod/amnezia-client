@@ -41,9 +41,8 @@ public:
 
     void closeConnection();
 
-#ifdef Q_OS_ANDROID
+    // Common arbitration is testable on desktop; native attachment is Android-only.
     void restoreConnection();
-#endif
 
     void onKillSwitchModeChanged(bool enabled);
 
@@ -73,13 +72,14 @@ signals:
     void closeConnectionRequested();
     void killSwitchModeChangedRequested(bool enabled);
 
-#ifdef Q_OS_ANDROID
     void restoreConnectionRequested();
-#endif
 
 private:
     QPointer<QObject> m_deploymentOwner;
-    bool m_openRequestPending = false;
+    QMetaObject::Connection m_deploymentDestroyed;
+    bool m_connectionRequestPending = false;
+    bool m_restoreDeferred = false;
+    void dispatchDeferredRestore();
     ErrorCode defaultContainerForServer(const QString &serverId, DockerContainer &container) const;
 
     SecureServersRepository* m_serversRepository;

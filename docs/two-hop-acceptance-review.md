@@ -10,7 +10,7 @@ The external task specification remains `../TASK-TWO-HOP-VPN.md`.
 | --- | --- | --- |
 | Adapter matrix | Historical IFW `d4e41…`: 49/49 controlled installed lanes | Does not transfer to current IFW; investigate unexplained original SS→OpenVPN UDP membership-pending failure |
 | Current production package | IFW `6afcee3c…`: SS→WG → OpenVPN TCP→protected AWG2 replacement, Qt 3/3, no skips, 199.792s; both generations removed/stopped replay checked | Selected Linux fixture only, not current full matrix |
-| Deployment/VPN integration | Both dispatch orders tested; installed replacement uses same production connection owner and rejects concurrent connect | Android `restoreConnection()` has a separate path; no reservation check there. Review supported restore/direct-connect paths before claiming platform-wide exclusion |
+| Deployment/VPN integration | Both dispatch orders tested; installed replacement uses same production connection owner and rejects concurrent connect. Native restore now defers wrapper attachment until deployment release; common arbitration tested on Linux | Android native restore/service lifetime not executed; no platform-wide exclusion claim |
 | Ordinary workflows | Relinked CTest 36/36, 79.16s | LastTest.log contains 33 SKIP records: real SSH/setup, supplied-profile import/export, backup, live gateway/service, encryption and opt-in fixtures; suite-level PASS does not close these |
 | Cold bootstrap | IFW `893a7…`: both remote image stores empty/no public BuildKit/OCI preseed; WG→WG Qt 3/3, 295.831s | OS/Docker prerequisites preinstalled; bare-host installation and dependency-failure reliability not established |
 | Client routing/lifecycle | Controlled domain, include/exclude, large-flow, exit-loss, DIRECT survival, reload/UI/service-loss cases recorded in main evidence document | Not universal platform/protocol/failure coverage; no public Internet or actual OS reboot result |
@@ -25,7 +25,7 @@ Older incremental paragraphs there are historical, not current open/closed truth
 
 ## Locally actionable queue (no new credentials needed)
 
-1. Finish restore/direct-connect and user-operation connection-owner review;
+1. Finish native restore and user-operation connection-owner review;
    add focused races for any uncovered production path, then affected tests.
 2. Implement bounded, secret-free operational diagnostics with explicit unknown/
    stale states; test entry-unreachable, transit failure and no-exit-Internet

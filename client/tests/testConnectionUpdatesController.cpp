@@ -135,7 +135,7 @@ private slots:
         FeedServer feed; feed.advertiseAck = true; feed.ackDelay = 200; QVERIFY(feed.listen(QHostAddress::LocalHost)); auto p = feed.bootstrap(); feed.setUpdate(p);
         SecureQSettings settings("Amnezia-Updates-" + QUuid::createUuid().toString(), "test", nullptr, false);
         SecureServersRepository servers(&settings); SecureAppSettingsRepository app(&settings); VpnConnection vpn(&servers, &app); ConnectionController connection(&servers, &app, &vpn);
-        disconnect(&connection, &ConnectionController::openConnectionRequested, &vpn, &VpnConnection::connectToVpn);
+        disconnect(&connection, &ConnectionController::openConnectionRequested, &connection, nullptr);
         const auto id = servers.addServer({}, p, serverConfigUtils::SelfHostedUser); servers.setDefaultServer(id);
         ServersController serverController(&servers, &app); ConnectionUpdatesController updates(&servers, &connection);
         ConnectionUiController ui(&connection, &serverController); ui.setConnectionUpdatesController(&updates);
@@ -217,7 +217,7 @@ private slots:
         SecureQSettings settings("Amnezia-Updates-" + QUuid::createUuid().toString(), "test", nullptr, false);
         SecureServersRepository servers(&settings); SecureAppSettingsRepository app(&settings); VpnConnection vpn(&servers, &app);
         ConnectionController connection(&servers, &app, &vpn);
-        disconnect(&connection, &ConnectionController::openConnectionRequested, &vpn, &VpnConnection::connectToVpn);
+        disconnect(&connection, &ConnectionController::openConnectionRequested, &connection, nullptr);
         auto p = profile(); p.remove("connectionUpdates"); const auto id = servers.addServer({}, p, serverConfigUtils::SelfHostedUser);
         servers.setDefaultServer(id); ServersController serverController(&servers, &app);
         ConnectionUiController ui(&connection, &serverController); ConnectionUpdatesController updates(&servers, &connection);
@@ -231,7 +231,7 @@ private slots:
         SecureQSettings settings("Amnezia-Updates-" + QUuid::createUuid().toString(), "test", nullptr, false);
         SecureServersRepository servers(&settings); SecureAppSettingsRepository app(&settings); VpnConnection vpn(&servers, &app); ConnectionController connection(&servers, &app, &vpn);
         // Observe connection requests without activating an OS tunnel.
-        disconnect(&connection, &ConnectionController::openConnectionRequested, &vpn, &VpnConnection::connectToVpn);
+        disconnect(&connection, &ConnectionController::openConnectionRequested, &connection, nullptr);
         const auto id = servers.addServer({}, p, serverConfigUtils::SelfHostedUser); servers.setDefaultServer(id);
         ServersController serverController(&servers, &app); ConnectionUpdatesController updates(&servers, &connection);
         ConnectionUiController ui(&connection, &serverController); ui.setConnectionUpdatesController(&updates);

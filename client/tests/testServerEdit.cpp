@@ -135,6 +135,39 @@ private slots:
         QVERIFY(!connections.reserveDeployment(&deployment));
     }
 
+    void testNativeRestoreWaitsForDeploymentAndReleasesQueuedReservation() {
+        auto *repository = m_coreController->m_serversRepository;
+        VpnConnection vpn(repository, m_coreController->m_appSettingsRepository);
+        ConnectionController connections(repository, m_coreController->m_appSettingsRepository, &vpn);
+        QSignalSpy restored(&connections, &ConnectionController::restoreConnectionRequested);
+        QObject deployment, other;
+        QVERIFY(connections.reserveDeployment(&deployment));
+        connections.restoreConnection();
+        connections.restoreConnection(); // Coalesce while owner is in flight.
+        QCOMPARE(restored.count(), 0);
+        QVERIFY(!connections.isDisconnected());
+        connections.releaseDeployment(&other);
+        QCOMPARE(restored.count(), 0);
+        connections.releaseDeployment(&deployment);
+        QCOMPARE(restored.count(), 1);
+        QVERIFY(!connections.reserveDeployment(&other)); // Restore queued, not delivered.
+        QCOMPARE(connections.openConnection("unused"), ErrorCode::InternalError);
+        QTRY_VERIFY(connections.isDisconnected());
+        QVERIFY(connections.reserveDeployment(&other));
+        connections.releaseDeployment(&other);
+        {
+            QObject temporaryOwner;
+            QVERIFY(connections.reserveDeployment(&temporaryOwner));
+            connections.restoreConnection();
+            QCOMPARE(restored.count(), 1);
+        }
+        QCOMPARE(restored.count(), 2); // Owner destruction cannot lose restore.
+        QVERIFY(!connections.reserveDeployment(&other));
+        QTRY_VERIFY(connections.isDisconnected());
+        QVERIFY(connections.reserveDeployment(&other));
+        connections.releaseDeployment(&other);
+    }
+
     void testTwoHopNativeUpdateAndClientSettingsGuards() {
         NativeServerConfig config;
         config.description = "two-hop settings guard";
