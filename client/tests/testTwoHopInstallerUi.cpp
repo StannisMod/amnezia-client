@@ -871,6 +871,10 @@ private slots:
             << QString::fromUtf8("حالة التشخيص غير معروفة. لم يتم تأكيد الجاهزية الحالية.")
             << QString::fromUtf8("الدخول: %1\n%2\n\nالخروج: %3\n%4")
             << QString::fromUtf8("قفزتان");
+        QTest::newRow("fa_IR") << QString("fa_IR")
+            << QString::fromUtf8("وضعیت عیب‌یابی نامشخص است. آمادگی فعلی تأیید نشده است.")
+            << QString::fromUtf8("ورودی: %1\n%2\n\nخروجی: %3\n%4")
+            << QString::fromUtf8("دوپرشی");
     }
     void diagnosticQmlLoadsRealCatalog()
     {
