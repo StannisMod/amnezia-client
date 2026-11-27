@@ -235,6 +235,16 @@ disposable process after extraction. Qt's offscreen plugin comes from the fixtur
 (the installed GUI package ships xcb); this is installed catalog/text integration,
 not packaged display-stack, visual font/RTL/layout acceptance. Ordinary installed
 traffic/replacement and independent cleanup still run afterward.
+
+`BackupExportImportTest` no longer needs `BACKUP_PATH` for its default round-trip.
+Without that variable it generates a private temporary backup from a synthetic
+pinned two-hop Native profile and local settings, clears the original store,
+then restores through the production UI/controller path. It checks exact server/
+pin/default identity, DNS, repository reopen and exclusion of the deployment
+journal. Routing/default fields are seeded explicitly; the existing round-trip
+comparison is not weakened. `BACKUP_PATH` still selects an external fixture when
+provided. This is local backup integration, not remote administration recovery or
+enabled-platform encryption acceptance.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all

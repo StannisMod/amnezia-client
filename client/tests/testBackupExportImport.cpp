@@ -7,13 +7,16 @@
 #include <QUuid>
 #include <QSignalSpy>
 #include <QTest>
+#include <QTemporaryDir>
 
 #include "utils/testCoreController.h"
 #include "utils/testUtils.h"
 #include "vpnConnection.h"
 #include "secureQSettings.h"
+#include "core/models/selfhosted/twoHopConnectionCheck.h"
 
 using namespace amnezia::test;
+using namespace amnezia;
 
 class TestBackupExportImport : public QObject
 {
@@ -56,14 +59,67 @@ private slots:
 
     void testBackupExportImport() {
         QString backup = getEnvValue("BACKUP_PATH");
+        QTemporaryDir temporary;
+        QString syntheticId;
+        QJsonObject syntheticServer;
+        if (!isEnvValueConfigured(backup)) {
+            QVERIFY(temporary.isValid());
+            auto *repository = m_coreController->m_serversRepository;
+            repository->invalidateCache();
+            syntheticId = "b1223344-5566-4788-9900-aabbccddeeff";
+            NativeServerConfig config;
+            config.description = QString::fromUtf8("Synthetic two-hop — резервная копия");
+            config.hostName = "192.0.2.10";
+            config.defaultContainer = DockerContainer::WireGuard;
+            config.dns1 = "1.1.1.1";
+            config.dns2 = "8.8.8.8";
+            WireGuardProtocolConfig protocol;
+            protocol.serverConfig.isThirdPartyConfig = true;
+            WireGuardClientConfig client{};
+            client.hostName = config.hostName;
+            client.port = 51820;
+            client.clientIp = "10.201.0.2";
+            client.clientPrivateKey = QString::fromLatin1(QByteArray(32, 'a').toBase64());
+            client.serverPublicKey = QString::fromLatin1(QByteArray(32, 'b').toBase64());
+            client.nativeConfig = "[Interface]\nPrivateKey = " + client.clientPrivateKey
+                + "\nAddress = 10.201.0.2/32\n[Peer]\nPublicKey = " + client.serverPublicKey
+                + "\nEndpoint = 192.0.2.10:51820\nAllowedIPs = 0.0.0.0/0\n";
+            protocol.setClientConfig(client);
+            ContainerConfig container;
+            container.container = config.defaultContainer;
+            container.protocolConfig = protocol;
+            container.twoHopHealth = TwoHopHealthEndpoint {
+                syntheticId, "10.200.0.1", 18081, QByteArray(32, 'k')}.toJson();
+            config.containers[config.defaultContainer] = container;
+            QVERIFY(repository->saveTwoHopNativeDurably(syntheticId, config.toJson()));
+            repository->setDefaultServer(syntheticId);
+            syntheticServer = *repository->serverJsonById(syntheticId);
+            auto *app = m_coreController->m_appSettingsRepository;
+            app->setPrimaryDns("9.9.9.9");
+            // Seed the stable fields that restore normalizes; do not weaken the
+            // round-trip assertion by treating routing/default identity as volatile.
+            app->setRouteMode(app->routeMode());
+            app->setAppsRouteMode(app->appsRouteMode());
+            m_settings->setValue("Conf/twoHopDeployment/" + syntheticId,
+                                 QByteArray("SYNTHETIC-PRIVATE-JOURNAL-MUST-NOT-EXPORT"));
+            const auto generated = m_coreController->m_settingsController->backupAppConfig();
+            QVERIFY(!generated.contains("SYNTHETIC-PRIVATE-JOURNAL-MUST-NOT-EXPORT"));
+            QVERIFY(!QJsonDocument::fromJson(generated).object().contains("Conf/twoHopDeployment/" + syntheticId));
+            backup = temporary.filePath("synthetic-backup.json");
+            QFile output(backup);
+            QVERIFY(output.open(QIODevice::WriteOnly | QIODevice::NewOnly));
+            QVERIFY(output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+            QCOMPARE(output.write(generated), qint64(generated.size()));
+            output.close();
+            m_settings->clearSettings();
+            repository->invalidateCache();
+            QVERIFY(!repository->serverJsonById(syntheticId));
+        }
 
         logEnvValueState("BACKUP_PATH");
         qInfo() << "BACKUP_PATH file exists:" << QFile::exists(backup)
                 << "size:" << QFileInfo(backup).size();
 
-        if (!isEnvValueConfigured(backup)) {
-            QSKIP("Set BACKUP_PATH");
-        }
         QVERIFY2(QFileInfo(backup).size() > 0,
                  "BACKUP_PATH file is empty - is the BACKUP_FILE_BASE64 secret configured?");
 
@@ -71,6 +127,16 @@ private slots:
 
         m_coreController->m_settingsUiController->restoreAppConfig(backup);
         QVERIFY2(errorOccurredSpy.count() == 0, "errorOccurred signal should NOT be emitted (default is already 0)");
+        if (!syntheticId.isEmpty()) {
+            const auto restored = m_coreController->m_serversRepository->serverJsonById(syntheticId);
+            QVERIFY(restored);
+            QCOMPARE(*restored, syntheticServer);
+            QVERIFY(!m_settings->value("Conf/twoHopDeployment/" + syntheticId).isValid());
+            QCOMPARE(m_settings->value("Conf/primaryDns").toString(), QStringLiteral("9.9.9.9"));
+            SecureServersRepository reopened(m_settings);
+            QCOMPARE(reopened.serverJsonById(syntheticId), restored);
+            QCOMPARE(reopened.defaultServerId(), syntheticId);
+        }
 
         QByteArray backupData = m_coreController->m_settingsController->backupAppConfig();
 
