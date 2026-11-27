@@ -863,6 +863,10 @@ private slots:
             << QString::fromUtf8("진단 상태를 알 수 없습니다. 현재 준비 상태는 확인되지 않았습니다.")
             << QString::fromUtf8("진입: %1\n%2\n\n출구: %3\n%4")
             << QString::fromUtf8("2홉");
+        QTest::newRow("hi_IN") << QString("hi_IN")
+            << QString::fromUtf8("निदान की स्थिति अज्ञात है। वर्तमान तैयारी की पुष्टि नहीं हुई है।")
+            << QString::fromUtf8("प्रवेश: %1\n%2\n\nनिकास: %3\n%4")
+            << QString::fromUtf8("टू-हॉप");
     }
     void diagnosticQmlLoadsRealCatalog()
     {

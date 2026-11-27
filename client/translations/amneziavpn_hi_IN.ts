@@ -4702,11 +4702,11 @@ Create one from the current settings.</source>
     </message>
     <message>
         <source>Manage two-hop pair</source>
-        <translation type="unfinished" />
+        <translation>टू-हॉप सर्वर जोड़ी प्रबंधित करें</translation>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation type="unfinished" />
+        <translation>दोनों नोड, प्रवेश सर्वर के उपयोगकर्ता, निजी प्रोफ़ाइल और सुरक्षित क्रम में हटाना</translation>
     </message>
 </context>
 <context>
@@ -7269,278 +7269,279 @@ Remove the server from the app to continue.</source>
     <name>PageSetupWizardTopology</name>
     <message>
         <source>Choose VPN topology</source>
-        <translation type="unfinished" />
+        <translation>VPN की संरचना चुनें</translation>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation type="unfinished" />
+        <translation>मानक मोड एक सर्वर का उपयोग करता है। टू-हॉप मोड ट्रैफ़िक को प्रवेश सर्वर और एक अलग निकास सर्वर से होकर भेजता है।</translation>
     </message>
     <message>
         <source>Standard</source>
-        <translation type="unfinished" />
+        <translation>मानक</translation>
     </message>
     <message>
         <source>Choose a protocol for one server</source>
-        <translation type="unfinished" />
+        <translation>एक सर्वर के लिए प्रोटोकॉल चुनें</translation>
     </message>
     <message>
         <source>Two-hop</source>
-        <translation type="unfinished" />
+        <translation>टू-हॉप</translation>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation type="unfinished" />
+        <translation>डिवाइस → प्रवेश → निकास; प्रवेश सर्वर से सीधे इंटरनेट पर जाने का वैकल्पिक रास्ता नहीं</translation>
     </message>
 </context>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
-        <translation type="unfinished" />
+        <translation>नवीनतम जाँच में नोडों के बीच लिंक तैयार होने की पुष्टि हुई है। यह डिवाइस के VPN की “कनेक्टेड” स्थिति की जाँच नहीं है।</translation>
     </message>
     <message>
         <source>Entry SSH control channel is unreachable. Transit and exit state are unknown.</source>
-        <translation type="unfinished" />
+        <translation>प्रवेश सर्वर के SSH नियंत्रण चैनल तक पहुँचा नहीं जा सकता। ट्रांज़िट और निकास की स्थिति अज्ञात है।</translation>
     </message>
     <message>
         <source>The exit authenticated a failed readiness check. Its configured Internet probes failed.</source>
-        <translation type="unfinished" />
+        <translation>निकास सर्वर से तैयारी की जाँच विफल होने का प्रमाणित उत्तर मिला है। उस पर कॉन्फ़िगर की गई इंटरनेट जाँचें विफल हुई हैं।</translation>
     </message>
     <message>
         <source>No authenticated hop response. Transit, exit availability or filtering may be responsible.</source>
-        <translation type="unfinished" />
+        <translation>नोडों के बीच लिंक से प्रमाणित उत्तर नहीं मिला। इसका कारण ट्रांज़िट, निकास की उपलब्धता या फ़िल्टरिंग हो सकता है।</translation>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation type="unfinished" />
+        <translation>प्रवेश सर्वर का ट्रांज़िट अडैप्टर उपलब्ध नहीं है।</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
-        <translation type="unfinished" />
+        <translation>निदान के परिणाम की वैधता समाप्त हो गई है। फिर से जाँचने के लिए रीफ़्रेश करें।</translation>
     </message>
     <message>
         <source>Diagnostic state is unknown. No current readiness is inferred.</source>
-        <translation type="unfinished" />
+        <translation>निदान की स्थिति अज्ञात है। वर्तमान तैयारी की पुष्टि नहीं हुई है।</translation>
     </message>
     <message>
         <source>Two-hop connection</source>
-        <translation type="unfinished" />
+        <translation>टू-हॉप कनेक्शन</translation>
     </message>
     <message>
         <source>Private two-hop profile</source>
-        <translation type="unfinished" />
+        <translation>निजी टू-हॉप प्रोफ़ाइल</translation>
     </message>
     <message>
         <source>Save AmneziaVPN config</source>
-        <translation type="unfinished" />
+        <translation>AmneziaVPN कॉन्फ़िगरेशन सहेजें</translation>
     </message>
     <message>
         <source>Two-hop installation</source>
-        <translation type="unfinished" />
+        <translation>टू-हॉप इंस्टॉलेशन</translation>
     </message>
     <message>
         <source>Use two independent SSH logins. Verify both fingerprints before approving installation.</source>
-        <translation type="unfinished" />
+        <translation>दो स्वतंत्र SSH लॉगिन का उपयोग करें। इंस्टॉलेशन की स्वीकृति देने से पहले दोनों कुंजियों के फ़िंगरप्रिंट सत्यापित करें।</translation>
     </message>
     <message>
         <source>In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.</source>
-        <translation type="unfinished" />
+        <translation>विकासाधीन: टू-हॉप डिप्लॉयमेंट के लिए दो Linux x86-64 सर्वर आवश्यक हैं। सभी प्रोटोकॉल संयोजनों, प्लेटफ़ॉर्म और इंटरनेट पहुँच की स्वीकृति जाँच अभी पूरी नहीं हुई है। प्रोडक्शन में उपयोग न करें।</translation>
     </message>
     <message>
         <source>Entry server</source>
-        <translation type="unfinished" />
+        <translation>प्रवेश सर्वर</translation>
     </message>
     <message>
         <source>Exit server</source>
-        <translation type="unfinished" />
+        <translation>निकास सर्वर</translation>
     </message>
     <message>
         <source>Exit readiness DNS servers (1–4 IPv4 addresses)</source>
-        <translation type="unfinished" />
+        <translation>निकास की तैयारी जाँचने के लिए DNS सर्वर (1–4 IPv4 पते)</translation>
     </message>
     <message>
         <source>Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.</source>
-        <translation type="unfinished" />
+        <translation>निकास के ज़रिए UDP और TCP, दोनों से जाँच की जाती है। डिवाइस का DNS और स्प्लिट टनलिंग स्थानीय सेटिंग बने रहते हैं।</translation>
     </message>
     <message>
         <source>Change protocols or rebuild pair</source>
-        <translation type="unfinished" />
+        <translation>प्रोटोकॉल बदलें या सर्वर जोड़ी फिर से बनाएँ</translation>
     </message>
     <message>
         <source>Retry saved replacement</source>
-        <translation type="unfinished" />
+        <translation>सहेजे गए प्रतिस्थापन का फिर प्रयास करें</translation>
     </message>
     <message>
         <source>Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.</source>
-        <translation type="unfinished" />
+        <translation>ऊपर नए प्रोटोकॉल, पोर्ट या निकास की तैयारी जाँचने के लिए DNS चुनें। प्रतिस्थापन या पुनर्निर्माण में पहले पुराना प्रवेश और फिर निकास हटाया जाता है। सभी पुरानी प्रोफ़ाइल काम करना बंद कर देंगी; हर डिवाइस को नई प्रोफ़ाइल चाहिए। इस अपडेट से सेवा बाधित होगी और स्वतः रोलबैक नहीं होगा।</translation>
     </message>
     <message>
         <source>Review destructive replacement</source>
-        <translation type="unfinished" />
+        <translation>पुरानी जोड़ी को हटाने वाले प्रतिस्थापन की समीक्षा करें</translation>
     </message>
     <message>
         <source>Cancel settings changes</source>
-        <translation type="unfinished" />
+        <translation>सेटिंग में किए गए बदलाव रद्द करें</translation>
     </message>
     <message>
         <source>Review SSH fingerprints</source>
-        <translation type="unfinished" />
+        <translation>SSH फ़िंगरप्रिंट की समीक्षा करें</translation>
     </message>
     <message>
         <source>Approve both keys and install</source>
-        <translation type="unfinished" />
+        <translation>दोनों कुंजियाँ स्वीकृत करें और इंस्टॉल करें</translation>
     </message>
     <message>
         <source>Enter one to four exit readiness DNS IPv4 addresses.</source>
-        <translation type="unfinished" />
+        <translation>निकास की तैयारी जाँचने के लिए DNS सर्वर के एक से चार IPv4 पते दर्ज करें।</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation type="unfinished" />
+        <translation>यह इंस्टॉलेशन सहेजा नहीं जा सकता। चुनी गई सेटिंग जाँचें।</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
-        <translation type="unfinished" />
+        <translation>इन SSH लॉगिन से सहेजी गई जोड़ी का काम फिर शुरू करें</translation>
     </message>
     <message>
         <source>The logins do not match the saved pair.</source>
-        <translation type="unfinished" />
+        <translation>लॉगिन विवरण सहेजी गई जोड़ी से मेल नहीं खाते।</translation>
     </message>
     <message>
         <source>Installation state: %1. VPN Connected is verified separately through the exit.</source>
-        <translation type="unfinished" />
+        <translation>इंस्टॉलेशन की स्थिति: %1। VPN की “कनेक्टेड” स्थिति निकास के ज़रिए अलग से सत्यापित की जाती है।</translation>
     </message>
     <message>
         <source>Saved pair: %1
 Step: %2</source>
-        <translation type="unfinished" />
+        <translation>सहेजी गई जोड़ी: %1
+चरण: %2</translation>
     </message>
     <message>
         <source>Refresh entry and hop diagnostics</source>
-        <translation type="unfinished" />
+        <translation>प्रवेश और नोडों के बीच लिंक का निदान रीफ़्रेश करें</translation>
     </message>
     <message>
         <source>Entry users</source>
-        <translation type="unfinished" />
+        <translation>प्रवेश सर्वर के उपयोगकर्ता</translation>
     </message>
     <message>
         <source>Refresh users</source>
-        <translation type="unfinished" />
+        <translation>उपयोगकर्ता सूची रीफ़्रेश करें</translation>
     </message>
     <message>
         <source>Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.</source>
-        <translation type="unfinished" />
+        <translation>Shadowsocks एक साझा पासवर्ड का उपयोग करता है। इसे बदलने पर किसी एक उपयोगकर्ता के बजाय सभी पुरानी प्रतियों की पहुँच रद्द होती है। बदलाव लागू होने की पुष्टि के बाद ही यह डिवाइस अपडेट होता है; हर दूसरे डिवाइस को नई प्रोफ़ाइल चाहिए।</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished" />
+        <translation>उपयोगकर्ता नाम</translation>
     </message>
     <message>
         <source>Add user</source>
-        <translation type="unfinished" />
+        <translation>उपयोगकर्ता जोड़ें</translation>
     </message>
     <message>
         <source>Rotate shared password and revoke all old profiles</source>
-        <translation type="unfinished" />
+        <translation>साझा पासवर्ड बदलें और सभी पुरानी प्रोफ़ाइल की पहुँच रद्द करें</translation>
     </message>
     <message>
         <source> (revoked)</source>
-        <translation type="unfinished" />
+        <translation> (पहुँच रद्द)</translation>
     </message>
     <message>
         <source>Share</source>
-        <translation type="unfinished" />
+        <translation>साझा करें</translation>
     </message>
     <message>
         <source>Revoke</source>
-        <translation type="unfinished" />
+        <translation>पहुँच रद्द करें</translation>
     </message>
     <message>
         <source>Retry saved user operation</source>
-        <translation type="unfinished" />
+        <translation>सहेजी गई उपयोगकर्ता कार्रवाई का फिर प्रयास करें</translation>
     </message>
     <message>
         <source>Cancel saved profile export</source>
-        <translation type="unfinished" />
+        <translation>सहेजा गया प्रोफ़ाइल निर्यात रद्द करें</translation>
     </message>
     <message>
         <source>Keep edited local settings and retry rotation</source>
-        <translation type="unfinished" />
+        <translation>बदली हुई स्थानीय सेटिंग रखें और पासवर्ड बदलने का फिर प्रयास करें</translation>
     </message>
     <message>
         <source>Retry current step</source>
-        <translation type="unfinished" />
+        <translation>वर्तमान चरण का फिर प्रयास करें</translation>
     </message>
     <message>
         <source>Stop pair: entry first, then exit</source>
-        <translation type="unfinished" />
+        <translation>जोड़ी रोकें: पहले प्रवेश, फिर निकास</translation>
     </message>
     <message>
         <source>Cannot save the stop request. Retry after the current action returns.</source>
-        <translation type="unfinished" />
+        <translation>रोकने का अनुरोध सहेजा नहीं जा सकता। वर्तमान कार्रवाई पूरी होने के बाद फिर प्रयास करें।</translation>
     </message>
     <message>
         <source>Replace the pair and revoke all profiles?</source>
-        <translation type="unfinished" />
+        <translation>सर्वर जोड़ी बदलें और सभी प्रोफ़ाइल की पहुँच रद्द करें?</translation>
     </message>
     <message>
         <source>The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.</source>
-        <translation type="unfinished" />
+        <translation>नई सेटिंग इंस्टॉल करने से पहले पुरानी जोड़ी हटाई जाएगी: पहले प्रवेश, फिर निकास। नई कुंजियाँ और निकास की नई पहचान बनाई जाएगी। हर डिवाइस को नई प्रोफ़ाइल दें। काम पूरा होने तक दोनों नोड का SSH एक्सेस बनाए रखें।</translation>
     </message>
     <message>
         <source>Disconnect the VPN and finish any pending operation before replacing the pair.</source>
-        <translation type="unfinished" />
+        <translation>जोड़ी बदलने से पहले VPN डिस्कनेक्ट करें और सभी लंबित कार्रवाइयाँ पूरी करें।</translation>
     </message>
     <message>
         <source>Cannot save the replacement. The old pair is not replaced; retry any saved operation.</source>
-        <translation type="unfinished" />
+        <translation>प्रतिस्थापन सहेजा नहीं जा सकता। पुरानी जोड़ी बदली नहीं गई है; कोई कार्रवाई सहेजी गई हो तो फिर प्रयास करें।</translation>
     </message>
     <message>
         <source>Keep your local changes?</source>
-        <translation type="unfinished" />
+        <translation>अपने स्थानीय बदलाव रखें?</translation>
     </message>
     <message>
         <source>Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.</source>
-        <translation type="unfinished" />
+        <translation>वर्तमान नाम और DNS सेटिंग रखते हुए सहेजे गए पासवर्ड बदलाव का फिर प्रयास करें। कनेक्शन का पता, क्रेडेंशियल और निकास की पहचान अपरिवर्तित होने चाहिए। इससे पासवर्ड बदलने की नई कार्रवाई शुरू नहीं होती।</translation>
     </message>
     <message>
         <source>Revoke every shared profile?</source>
-        <translation type="unfinished" />
+        <translation>साझा प्रोफ़ाइल की सभी प्रतियों की पहुँच रद्द करें?</translation>
     </message>
     <message>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
-        <translation type="unfinished" />
+        <translation>वर्तमान Shadowsocks पासवर्ड का उपयोग करने वाले सभी डिवाइस की पहुँच समाप्त हो जाएगी। यह डिवाइस सत्यापित नई प्रोफ़ाइल सहेजेगा; पासवर्ड बदलने के बाद दूसरे डिवाइस को नई प्रोफ़ाइल दें।</translation>
     </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
     <message>
         <source>SSH host</source>
-        <translation type="unfinished" />
+        <translation>SSH होस्ट</translation>
     </message>
     <message>
         <source>SSH username</source>
-        <translation type="unfinished" />
+        <translation>SSH उपयोगकर्ता नाम</translation>
     </message>
     <message>
         <source>SSH port</source>
-        <translation type="unfinished" />
+        <translation>SSH पोर्ट</translation>
     </message>
     <message>
         <source>Password or SSH private key</source>
-        <translation type="unfinished" />
+        <translation>पासवर्ड या SSH निजी कुंजी</translation>
     </message>
     <message>
         <source>VPN protocol</source>
-        <translation type="unfinished" />
+        <translation>VPN प्रोटोकॉल</translation>
     </message>
     <message>
         <source>Generate AWG 3 header protection key (compatible clients required)</source>
-        <translation type="unfinished" />
+        <translation>AWG 3 हेडर सुरक्षा कुंजी बनाएँ (संगत क्लाइंट आवश्यक हैं)</translation>
     </message>
     <message>
         <source>VPN port</source>
-        <translation type="unfinished" />
+        <translation>VPN पोर्ट</translation>
     </message>
 </context>
 <context>
@@ -7551,55 +7552,59 @@ Step: %2</source>
 
 Exit: %3
 %4</source>
-        <translation type="unfinished" />
+        <translation>प्रवेश: %1
+%2
+
+निकास: %3
+%4</translation>
     </message>
     <message>
         <source>The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.</source>
-        <translation type="unfinished" />
+        <translation>पुरानी जोड़ी हटा दी गई है। दोनों सत्यापित SSH लॉगिन फिर दर्ज करें और सहेजे गए प्रतिस्थापन का फिर प्रयास करें।</translation>
     </message>
     <message>
         <source>Invalid SSH credentials.</source>
-        <translation type="unfinished" />
+        <translation>SSH क्रेडेंशियल अमान्य हैं।</translation>
     </message>
     <message>
         <source>Cannot discover both SSH identities.</source>
-        <translation type="unfinished" />
+        <translation>दोनों नोड की SSH पहचान प्राप्त नहीं की जा सकती।</translation>
     </message>
     <message>
         <source>Disconnect the VPN before advancing the two-hop deployment.</source>
-        <translation type="unfinished" />
+        <translation>टू-हॉप डिप्लॉयमेंट आगे बढ़ाने से पहले VPN डिस्कनेक्ट करें।</translation>
     </message>
     <message>
         <source>Cannot resume the saved replacement removal.</source>
-        <translation type="unfinished" />
+        <translation>सहेजे गए प्रतिस्थापन का हटाने वाला चरण फिर शुरू नहीं किया जा सकता।</translation>
     </message>
     <message>
         <source>Cannot finish clearing this pair's private transfer cache. Retry.</source>
-        <translation type="unfinished" />
+        <translation>इस जोड़ी के निजी ट्रांसफ़र कैश की सफ़ाई पूरी नहीं की जा सकती। फिर प्रयास करें।</translation>
     </message>
     <message>
         <source>Two-hop step failed. The saved operation can be retried.</source>
-        <translation type="unfinished" />
+        <translation>टू-हॉप डिप्लॉयमेंट का चरण विफल हुआ। सहेजी गई कार्रवाई का फिर प्रयास किया जा सकता है।</translation>
     </message>
     <message>
         <source>Cannot save the pending private profile export.</source>
-        <translation type="unfinished" />
+        <translation>लंबित निजी प्रोफ़ाइल निर्यात सहेजा नहीं जा सकता।</translation>
     </message>
     <message>
         <source>Cannot save the profile export cancellation.</source>
-        <translation type="unfinished" />
+        <translation>प्रोफ़ाइल निर्यात का रद्दीकरण सहेजा नहीं जा सकता।</translation>
     </message>
     <message>
         <source>Cannot save the user operation acknowledgement. Retry the saved operation.</source>
-        <translation type="unfinished" />
+        <translation>उपयोगकर्ता कार्रवाई की पुष्टि सहेजी नहीं जा सकती। सहेजी गई कार्रवाई का फिर प्रयास करें।</translation>
     </message>
     <message>
         <source>Cannot save the private profile export acknowledgement.</source>
-        <translation type="unfinished" />
+        <translation>निजी प्रोफ़ाइल निर्यात की पुष्टि सहेजी नहीं जा सकती।</translation>
     </message>
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
-        <translation type="unfinished" />
+        <translation>टू-हॉप उपयोगकर्ता कार्रवाई विफल हुई। सहेजी गई कार्रवाई का फिर प्रयास करें; सीधे इंटरनेट पर जाने का कोई वैकल्पिक रास्ता सक्षम नहीं किया जाता।</translation>
     </message>
 </context>
 </TS>
