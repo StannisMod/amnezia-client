@@ -296,14 +296,18 @@ private slots:
     void testServerEditTriggersHandlers() {
         QString awgKey = getEnvValue("THIRD_PARTY_AWG_VPN_KEY");
 
-        if (!isEnvValueConfigured(awgKey)) {
-            QSKIP("Set THIRD_PARTY_AWG_VPN_KEY");
-        }
+        if (!isEnvValueConfigured(awgKey)) awgKey = syntheticNativeKey(DockerContainer::Awg2);
 
         QSignalSpy importFinishedSpy(m_coreController->m_importCoreController, &ImportController::importFinished);
         auto importResult = m_coreController->m_importCoreController->extractConfigFromData(awgKey);
+        QCOMPARE(importResult.errorCode, ErrorCode::NoError);
         m_coreController->m_importCoreController->importConfig(importResult.config);
         QVERIFY2(importFinishedSpy.count() == 1, "Import should succeed");
+        const auto id = m_coreController->m_serversRepository->defaultServerId();
+        const auto original = m_coreController->m_serversRepository->nativeConfig(id);
+        QVERIFY(original);
+        auto expected = original->toJson();
+        expected.insert(configKey::description, "Edited AWG Server");
 
         QSignalSpy serverEditedSpy(m_coreController->m_serversRepository, &SecureServersRepository::serverEdited);
 
@@ -319,26 +323,49 @@ private slots:
         QVERIFY2(editedDescription.has_value(), "Server config should exist");
         QVERIFY2(*editedDescription == "Edited AWG Server", "Server description should be updated");
 
-        if (m_coreController->m_serversModel) {
+        QVERIFY(m_coreController->m_serversModel);
+        {
             QString modelDesc = m_coreController->m_serversModel->data(m_coreController->m_serversModel->index(0, 0), ServersModel::NameRole).toString();
             QVERIFY2(modelDesc == "Edited AWG Server", "Server description in model should be updated");
         }
+        const auto current = m_coreController->m_serversRepository->nativeConfig(id);
+        QVERIFY(current);
+        QVERIFY(current->toJson() == expected); // No private record dump.
+        QCOMPARE(m_coreController->m_serversRepository->defaultServerId(), id);
+        const auto raw = m_coreController->m_serversRepository->serverJsonById(id);
+        QVERIFY(raw);
+        SecureServersRepository reopened(m_settings);
+        QCOMPARE(reopened.defaultServerId(), id);
+        const auto persisted = reopened.serverJsonById(id);
+        QVERIFY(persisted);
+        QVERIFY(*persisted == *raw);
     }
 
     void testServerEditPreservesDefault() {
         QString awgKey = getEnvValue("THIRD_PARTY_AWG_VPN_KEY");
         QString xrayKey = getEnvValue("THIRD_PARTY_XRAY_VPN_KEY");
 
-        if (!isEnvValueConfigured(awgKey) || !isEnvValueConfigured(xrayKey)) {
-            QSKIP("Set THIRD_PARTY_AWG_VPN_KEY and THIRD_PARTY_XRAY_VPN_KEY");
-        }
+        if (!isEnvValueConfigured(awgKey)) awgKey = syntheticNativeKey(DockerContainer::Awg2);
+        if (!isEnvValueConfigured(xrayKey)) xrayKey = syntheticNativeKey(DockerContainer::Xray);
 
         auto importResult1 = m_coreController->m_importCoreController->extractConfigFromData(awgKey);
+        QCOMPARE(importResult1.errorCode, ErrorCode::NoError);
         m_coreController->m_importCoreController->importConfig(importResult1.config);
         auto importResult2 = m_coreController->m_importCoreController->extractConfigFromData(xrayKey);
+        QCOMPARE(importResult2.errorCode, ErrorCode::NoError);
         m_coreController->m_importCoreController->importConfig(importResult2.config);
 
         QVERIFY2(m_coreController->m_serversRepository->defaultServerIndex() == 1, "Default server should be index 1");
+        const auto firstId = m_coreController->m_serversRepository->serverIdAt(0);
+        const auto defaultId = m_coreController->m_serversRepository->defaultServerId();
+        QVERIFY(firstId != defaultId);
+        const auto first = m_coreController->m_serversRepository->nativeConfig(firstId);
+        const auto second = m_coreController->m_serversRepository->nativeConfig(defaultId);
+        QVERIFY(first && second);
+        auto expectedFirst = first->toJson();
+        auto expectedSecond = second->toJson();
+        expectedFirst.insert(configKey::description, "Edited Non-Default Server");
+        expectedSecond.insert(configKey::description, "Edited Default Server");
 
         QSignalSpy defaultServerChangedSpy(m_coreController->m_serversRepository, &SecureServersRepository::defaultServerChanged);
 
@@ -353,6 +380,27 @@ private slots:
 
         QVERIFY2(defaultServerChangedSpy.count() == 0, "defaultServerChanged should NOT be emitted when editing non-default server");
         QVERIFY2(m_coreController->m_serversRepository->defaultServerIndex() == 1, "Default server index should remain 1");
+        QCOMPARE(m_coreController->m_serversRepository->defaultServerId(), defaultId);
+        QVERIFY(m_coreController->m_serversModel);
+        QCOMPARE(m_coreController->m_serversModel->rowCount(), 2);
+        SecureServersRepository reopened(m_settings);
+        QCOMPARE(reopened.defaultServerId(), defaultId);
+        QCOMPARE(reopened.serversCount(), 2);
+        for (int row = 0; row < 2; ++row) {
+            const auto id = row == 0 ? firstId : defaultId;
+            const auto expected = row == 0 ? expectedFirst : expectedSecond;
+            const auto current = m_coreController->m_serversRepository->nativeConfig(id);
+            QVERIFY(current);
+            QVERIFY(current->toJson() == expected);
+            const auto persisted = reopened.nativeConfig(id);
+            QVERIFY(persisted);
+            QVERIFY(persisted->toJson() == expected);
+            const auto index = m_coreController->m_serversModel->index(row, 0);
+            QCOMPARE(m_coreController->m_serversModel->data(index, ServersModel::ServerIdRole).toString(), id);
+            QCOMPARE(m_coreController->m_serversModel->data(index, ServersModel::NameRole).toString(),
+                     expected.value(configKey::description).toString());
+            QCOMPARE(m_coreController->m_serversModel->data(index, ServersModel::IsDefaultRole).toBool(), row == 1);
+        }
     }
 };
 

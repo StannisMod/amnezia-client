@@ -336,6 +336,13 @@ alterId/cipher, TLS verification/SNI, WebSocket path/Host, production import,
 exact stored outbound and full record after reopen. The decoder now emits
 `inbounds`, not the invalid singular `inbound`; production already has a
 dedicated VMess-new dispatch branch.
+
+`ServerEditTest` handler/default-preservation cases use shared synthetic AWG2
+and Xray keys when external overrides are absent. They check production rename,
+edited signal identity, model names/IDs/default flags, unchanged typed profile
+contents apart from description and repository reopen. Private record equality
+uses boolean assertions, not raw profile dumps. This is local storage/UI-model
+coverage, not network connectivity evidence.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
