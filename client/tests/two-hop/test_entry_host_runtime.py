@@ -219,6 +219,44 @@ class ShadowsocksEntryHostRuntimeTest(OpenVpnUdpEntryHostRuntimeTest):
     entry_protocol = "amnezia-ssxray"
     transport = "tcp+udp"
 
+    def test_shared_rotation_pending_until_exact_fresh_listener_membership(self):
+        import uuid
+        self.owner.users_directory.mkdir(mode=0o700)
+        owner = self.owner.users_owner()
+        old = owner.desired()
+        self.owner.listener_work.mkdir(mode=0o700)
+        instance = str(uuid.uuid4())
+        container = {"Config": {"Labels": {self.owner.INSTANCE_LABEL: instance}}}
+        status = {**self.owner.listener_config, "processesRunning": True,
+                  "instanceId": instance, "observedMonotonicMs": 100000,
+                  "usersRevision": old["revision"], "usersConfigDigest": old["configDigest"]}
+        path = self.owner.listener_work / "status.json"
+        publish_record(path, status)
+        self.assertTrue(self.owner.listener_running(container))
+        action = {"version": 1, "baseDigest": owner.binding, "operationId": str(uuid.uuid4()),
+                  "expectedRevision": "0", "action": "rotate-shared",
+                  "userId": owner.shared_id, "name": ""}
+        receipt = owner.apply(action)
+        desired = owner.desired()
+        self.assertEqual(desired["revision"], "1")
+        self.assertNotEqual(desired["configDigest"], old["configDigest"])
+        # A live, fresh listener alone cannot acknowledge committed membership.
+        self.assertFalse(self.owner.listener_running(container))
+        for _ in range(30):
+            self.assertEqual(owner.apply(action), receipt)
+            self.assertEqual(owner.desired(), desired)
+            self.assertFalse(self.owner.listener_running(container))
+        current = {**status, "usersRevision": desired["revision"],
+                   "usersConfigDigest": desired["configDigest"]}
+        for changes in ({"usersConfigDigest": old["configDigest"]},
+                        {"observedMonotonicMs": 95000},
+                        {"instanceId": str(uuid.uuid4())}):
+            with self.subTest(changes=changes):
+                publish_record(path, {**current, **changes})
+                self.assertFalse(self.owner.listener_running(container))
+        publish_record(path, current)
+        self.assertTrue(self.owner.listener_running(container))
+
     def test_bound_targets_rendered_on_restart_and_template_refused(self):
         import json
         from entry_runtime import Spec
