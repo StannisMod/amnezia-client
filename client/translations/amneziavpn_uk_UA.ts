@@ -4702,11 +4702,11 @@ Create one from the current settings.</source>
     </message>
     <message>
         <source>Manage two-hop pair</source>
-        <translation type="unfinished" />
+        <translation>Керування двовузловим ланцюжком</translation>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation type="unfinished" />
+        <translation>Обидва вузли, користувачі вхідного сервера, приватні профілі та безпечне послідовне видалення</translation>
     </message>
 </context>
 <context>
@@ -7272,278 +7272,279 @@ Remove the server from the app to continue.</source>
     <name>PageSetupWizardTopology</name>
     <message>
         <source>Choose VPN topology</source>
-        <translation type="unfinished" />
+        <translation>Виберіть схему VPN</translation>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation type="unfinished" />
+        <translation>Стандартна схема використовує один сервер. Двовузловий ланцюжок спрямовує трафік через вхідний сервер і окремий вихідний сервер.</translation>
     </message>
     <message>
         <source>Standard</source>
-        <translation type="unfinished" />
+        <translation>Стандартна</translation>
     </message>
     <message>
         <source>Choose a protocol for one server</source>
-        <translation type="unfinished" />
+        <translation>Виберіть протокол для одного сервера</translation>
     </message>
     <message>
         <source>Two-hop</source>
-        <translation type="unfinished" />
+        <translation>Двовузловий ланцюжок</translation>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation type="unfinished" />
+        <translation>Пристрій → вхід → вихід, без резервного прямого виходу через вхідний сервер</translation>
     </message>
 </context>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
-        <translation type="unfinished" />
+        <translation>Отримано свіже підтвердження готовності ділянки між вузлами. Це не перевірка стану VPN «Підключено» на пристрої.</translation>
     </message>
     <message>
         <source>Entry SSH control channel is unreachable. Transit and exit state are unknown.</source>
-        <translation type="unfinished" />
+        <translation>Керувальний SSH-канал вхідного сервера недоступний. Стан транзиту та вихідного сервера невідомий.</translation>
     </message>
     <message>
         <source>The exit authenticated a failed readiness check. Its configured Internet probes failed.</source>
-        <translation type="unfinished" />
+        <translation>Отримано автентифіковану відповідь вихідного сервера про невдалу перевірку готовності. Налаштовані на ньому перевірки доступу до Інтернету не пройдено.</translation>
     </message>
     <message>
         <source>No authenticated hop response. Transit, exit availability or filtering may be responsible.</source>
-        <translation type="unfinished" />
+        <translation>Немає автентифікованої відповіді з ділянки між вузлами. Причиною можуть бути транзит, доступність вихідного сервера або фільтрація.</translation>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation type="unfinished" />
+        <translation>Транзитний адаптер вхідного сервера недоступний.</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
-        <translation type="unfinished" />
+        <translation>Термін дії діагностичних даних минув. Оновіть їх для повторної перевірки.</translation>
     </message>
     <message>
         <source>Diagnostic state is unknown. No current readiness is inferred.</source>
-        <translation type="unfinished" />
+        <translation>Діагностичний стан невідомий. Поточну готовність не підтверджено.</translation>
     </message>
     <message>
         <source>Two-hop connection</source>
-        <translation type="unfinished" />
+        <translation>Двовузлове підключення</translation>
     </message>
     <message>
         <source>Private two-hop profile</source>
-        <translation type="unfinished" />
+        <translation>Приватний профіль двовузлового ланцюжка</translation>
     </message>
     <message>
         <source>Save AmneziaVPN config</source>
-        <translation type="unfinished" />
+        <translation>Зберегти конфігурацію AmneziaVPN</translation>
     </message>
     <message>
         <source>Two-hop installation</source>
-        <translation type="unfinished" />
+        <translation>Встановлення двовузлового ланцюжка</translation>
     </message>
     <message>
         <source>Use two independent SSH logins. Verify both fingerprints before approving installation.</source>
-        <translation type="unfinished" />
+        <translation>Використовуйте окремі SSH-доступи до двох вузлів. Перед підтвердженням встановлення перевірте обидва відбитки ключів.</translation>
     </message>
     <message>
         <source>In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.</source>
-        <translation type="unfinished" />
+        <translation>У розробці: для двовузлового ланцюжка потрібні два сервери Linux x86-64. Повну перевірку поєднань протоколів, платформ і доступу до Інтернету ще не завершено. Не використовуйте в робочому середовищі.</translation>
     </message>
     <message>
         <source>Entry server</source>
-        <translation type="unfinished" />
+        <translation>Вхідний сервер</translation>
     </message>
     <message>
         <source>Exit server</source>
-        <translation type="unfinished" />
+        <translation>Вихідний сервер</translation>
     </message>
     <message>
         <source>Exit readiness DNS servers (1–4 IPv4 addresses)</source>
-        <translation type="unfinished" />
+        <translation>DNS-сервери для перевірки готовності виходу (1–4 адреси IPv4)</translation>
     </message>
     <message>
         <source>Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.</source>
-        <translation type="unfinished" />
+        <translation>Перевіряються через вихідний сервер за UDP і TCP. DNS пристрою та роздільне тунелювання залишаються локальними налаштуваннями.</translation>
     </message>
     <message>
         <source>Change protocols or rebuild pair</source>
-        <translation type="unfinished" />
+        <translation>Змінити протоколи або створити ланцюжок заново</translation>
     </message>
     <message>
         <source>Retry saved replacement</source>
-        <translation type="unfinished" />
+        <translation>Повторити збережену заміну</translation>
     </message>
     <message>
         <source>Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.</source>
-        <translation type="unfinished" />
+        <translation>Виберіть вище нові протоколи, порти або DNS для перевірки готовності виходу. Під час заміни або повторного створення спочатку видаляється старий вхідний сервер, потім вихідний. Усі старі профілі припинять працювати; кожному пристрою потрібен новий профіль. Це не безшовне оновлення, автоматичного відкату немає.</translation>
     </message>
     <message>
         <source>Review destructive replacement</source>
-        <translation type="unfinished" />
+        <translation>Перевірити заміну з видаленням старого ланцюжка</translation>
     </message>
     <message>
         <source>Cancel settings changes</source>
-        <translation type="unfinished" />
+        <translation>Скасувати зміни налаштувань</translation>
     </message>
     <message>
         <source>Review SSH fingerprints</source>
-        <translation type="unfinished" />
+        <translation>Перевірити відбитки SSH-ключів</translation>
     </message>
     <message>
         <source>Approve both keys and install</source>
-        <translation type="unfinished" />
+        <translation>Підтвердити обидва ключі та встановити</translation>
     </message>
     <message>
         <source>Enter one to four exit readiness DNS IPv4 addresses.</source>
-        <translation type="unfinished" />
+        <translation>Введіть від однієї до чотирьох адрес IPv4 DNS-серверів для перевірки готовності виходу.</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося зберегти встановлення. Перевірте вибрані налаштування.</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
-        <translation type="unfinished" />
+        <translation>Продовжити роботу зі збереженим ланцюжком із цими SSH-доступами</translation>
     </message>
     <message>
         <source>The logins do not match the saved pair.</source>
-        <translation type="unfinished" />
+        <translation>Дані SSH-доступу не відповідають збереженому ланцюжку.</translation>
     </message>
     <message>
         <source>Installation state: %1. VPN Connected is verified separately through the exit.</source>
-        <translation type="unfinished" />
+        <translation>Стан встановлення: %1. Стан VPN «Підключено» перевіряється окремо через вихідний сервер.</translation>
     </message>
     <message>
         <source>Saved pair: %1
 Step: %2</source>
-        <translation type="unfinished" />
+        <translation>Збережений ланцюжок: %1
+Етап: %2</translation>
     </message>
     <message>
         <source>Refresh entry and hop diagnostics</source>
-        <translation type="unfinished" />
+        <translation>Оновити діагностику входу та ділянки між вузлами</translation>
     </message>
     <message>
         <source>Entry users</source>
-        <translation type="unfinished" />
+        <translation>Користувачі вхідного сервера</translation>
     </message>
     <message>
         <source>Refresh users</source>
-        <translation type="unfinished" />
+        <translation>Оновити список користувачів</translation>
     </message>
     <message>
         <source>Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.</source>
-        <translation type="unfinished" />
+        <translation>Shadowsocks використовує один спільний пароль. Його зміна відкликає всі старі копії профілю, а не окремого користувача. Цей пристрій оновлюється лише після підтвердження застосування змін; усім іншим пристроям потрібен новий профіль.</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished" />
+        <translation>Ім’я користувача</translation>
     </message>
     <message>
         <source>Add user</source>
-        <translation type="unfinished" />
+        <translation>Додати користувача</translation>
     </message>
     <message>
         <source>Rotate shared password and revoke all old profiles</source>
-        <translation type="unfinished" />
+        <translation>Змінити спільний пароль і відкликати всі старі профілі</translation>
     </message>
     <message>
         <source> (revoked)</source>
-        <translation type="unfinished" />
+        <translation> (відкликано)</translation>
     </message>
     <message>
         <source>Share</source>
-        <translation type="unfinished" />
+        <translation>Поділитися</translation>
     </message>
     <message>
         <source>Revoke</source>
-        <translation type="unfinished" />
+        <translation>Відкликати</translation>
     </message>
     <message>
         <source>Retry saved user operation</source>
-        <translation type="unfinished" />
+        <translation>Повторити збережену операцію з користувачем</translation>
     </message>
     <message>
         <source>Cancel saved profile export</source>
-        <translation type="unfinished" />
+        <translation>Скасувати збережений експорт профілю</translation>
     </message>
     <message>
         <source>Keep edited local settings and retry rotation</source>
-        <translation type="unfinished" />
+        <translation>Зберегти локальні зміни та повторити зміну пароля</translation>
     </message>
     <message>
         <source>Retry current step</source>
-        <translation type="unfinished" />
+        <translation>Повторити поточний етап</translation>
     </message>
     <message>
         <source>Stop pair: entry first, then exit</source>
-        <translation type="unfinished" />
+        <translation>Зупинити ланцюжок: спочатку вхід, потім вихід</translation>
     </message>
     <message>
         <source>Cannot save the stop request. Retry after the current action returns.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося зберегти запит на зупинку. Повторіть після завершення поточної дії.</translation>
     </message>
     <message>
         <source>Replace the pair and revoke all profiles?</source>
-        <translation type="unfinished" />
+        <translation>Замінити ланцюжок і відкликати всі профілі?</translation>
     </message>
     <message>
         <source>The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.</source>
-        <translation type="unfinished" />
+        <translation>Перед встановленням із новими налаштуваннями старий ланцюжок буде видалено: спочатку вхід, потім вихід. Будуть створені нові ключі та ідентифікатор вихідного сервера. Видайте нові профілі всім пристроям. Зберігайте SSH-доступ до обох вузлів до завершення.</translation>
     </message>
     <message>
         <source>Disconnect the VPN and finish any pending operation before replacing the pair.</source>
-        <translation type="unfinished" />
+        <translation>Перед заміною ланцюжка відключіть VPN і завершіть незакінчені операції.</translation>
     </message>
     <message>
         <source>Cannot save the replacement. The old pair is not replaced; retry any saved operation.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося зберегти заміну. Старий ланцюжок не замінено; повторіть збережену операцію, якщо вона є.</translation>
     </message>
     <message>
         <source>Keep your local changes?</source>
-        <translation type="unfinished" />
+        <translation>Зберегти локальні зміни?</translation>
     </message>
     <message>
         <source>Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.</source>
-        <translation type="unfinished" />
+        <translation>Повторіть збережену зміну пароля, зберігши поточне ім’я та налаштування DNS. Адреса підключення, облікові дані та ідентифікатор виходу мають залишатися незмінними. Нова зміна пароля не запускається.</translation>
     </message>
     <message>
         <source>Revoke every shared profile?</source>
-        <translation type="unfinished" />
+        <translation>Відкликати всі копії спільного профілю?</translation>
     </message>
     <message>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
-        <translation type="unfinished" />
+        <translation>Усі пристрої з поточним паролем Shadowsocks втратять доступ. Цей пристрій збереже перевірений новий профіль; після зміни пароля передайте нові профілі іншим пристроям.</translation>
     </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
     <message>
         <source>SSH host</source>
-        <translation type="unfinished" />
+        <translation>Адреса SSH-сервера</translation>
     </message>
     <message>
         <source>SSH username</source>
-        <translation type="unfinished" />
+        <translation>Ім’я користувача SSH</translation>
     </message>
     <message>
         <source>SSH port</source>
-        <translation type="unfinished" />
+        <translation>Порт SSH</translation>
     </message>
     <message>
         <source>Password or SSH private key</source>
-        <translation type="unfinished" />
+        <translation>Пароль або приватний SSH-ключ</translation>
     </message>
     <message>
         <source>VPN protocol</source>
-        <translation type="unfinished" />
+        <translation>Протокол VPN</translation>
     </message>
     <message>
         <source>Generate AWG 3 header protection key (compatible clients required)</source>
-        <translation type="unfinished" />
+        <translation>Створити ключ захисту заголовків AWG 3 (потрібні сумісні клієнти)</translation>
     </message>
     <message>
         <source>VPN port</source>
-        <translation type="unfinished" />
+        <translation>Порт VPN</translation>
     </message>
 </context>
 <context>
@@ -7554,55 +7555,59 @@ Step: %2</source>
 
 Exit: %3
 %4</source>
-        <translation type="unfinished" />
+        <translation>Вхід: %1
+%2
+
+Вихід: %3
+%4</translation>
     </message>
     <message>
         <source>The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.</source>
-        <translation type="unfinished" />
+        <translation>Старий ланцюжок видалено. Повторно введіть обидва перевірені SSH-доступи та повторіть збережену заміну.</translation>
     </message>
     <message>
         <source>Invalid SSH credentials.</source>
-        <translation type="unfinished" />
+        <translation>Некоректні дані SSH-доступу.</translation>
     </message>
     <message>
         <source>Cannot discover both SSH identities.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося отримати SSH-ключі обох вузлів.</translation>
     </message>
     <message>
         <source>Disconnect the VPN before advancing the two-hop deployment.</source>
-        <translation type="unfinished" />
+        <translation>Перед продовженням розгортання двовузлового ланцюжка відключіть VPN.</translation>
     </message>
     <message>
         <source>Cannot resume the saved replacement removal.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося продовжити видалення в межах збереженої заміни.</translation>
     </message>
     <message>
         <source>Cannot finish clearing this pair's private transfer cache. Retry.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося завершити очищення кешу приватних передавань цього ланцюжка. Повторіть спробу.</translation>
     </message>
     <message>
         <source>Two-hop step failed. The saved operation can be retried.</source>
-        <translation type="unfinished" />
+        <translation>Помилка етапу двовузлового встановлення. Збережену операцію можна повторити.</translation>
     </message>
     <message>
         <source>Cannot save the pending private profile export.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося зберегти незавершений експорт приватного профілю.</translation>
     </message>
     <message>
         <source>Cannot save the profile export cancellation.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося зберегти скасування експорту профілю.</translation>
     </message>
     <message>
         <source>Cannot save the user operation acknowledgement. Retry the saved operation.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося зберегти підтвердження операції з користувачем. Повторіть збережену операцію.</translation>
     </message>
     <message>
         <source>Cannot save the private profile export acknowledgement.</source>
-        <translation type="unfinished" />
+        <translation>Не вдалося зберегти підтвердження експорту приватного профілю.</translation>
     </message>
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
-        <translation type="unfinished" />
+        <translation>Помилка операції з користувачем двовузлового ланцюжка. Повторіть збережену операцію; резервний прямий вихід не вмикається.</translation>
     </message>
 </context>
 </TS>
