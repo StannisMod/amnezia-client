@@ -308,8 +308,13 @@ TLS/WebSocket URI; `THIRD_PARTY_VLESS_IMPORT_DATA` still overrides it. Checks
 include endpoint, UUID, encryption, TLS SNI, WebSocket path/Host, production
 import, exact persisted outbound and repository reopen. Random local SOCKS
 inbound credentials are deliberately not compared across separate decodes.
-The codec test resets the repository cache between cases. Four other codec
+The codec test resets the repository cache between cases. Three other codec
 fixture gaps remain; these tests do not establish live protocol connectivity.
+
+`XraySerializationTest::testTrojan` defaults to a synthetic TEST-NET TLS URI,
+retaining `THIRD_PARTY_TROJAN_IMPORT_DATA` overrides. It checks decoded
+endpoint/password/SNI/alias, production import, exact stored outbound and full
+record equality after repository reopen, without dumping credentials.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all

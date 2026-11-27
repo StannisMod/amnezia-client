@@ -217,33 +217,54 @@ private slots:
 
     void testTrojan()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_TROJAN_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_TROJAN_IMPORT_DATA is not configured");
+        QString config = getEnvValue("THIRD_PARTY_TROJAN_IMPORT_DATA");
+        const bool synthetic = !isEnvValueConfigured(config);
+        if (synthetic) {
+            config = "trojan://synthetic-trojan-password@192.0.2.33:443"
+                "?security=tls&sni=example.org#SyntheticTrojan";
         }
-
-        QString clientName = "Test Client (trojan deserialization)";
-
-        ImportController::ImportResult importResult;
-
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
-
-        QString config = configData;
+        QVERIFY(config.startsWith("trojan://"));
         QString prefix;
         QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("trojan://")) {
-            configType = ConfigTypes::Xray;
-            importResult.config = extractXrayConfig(
-                Utils::JsonToString(serialization::trojan::Deserialize(config, &prefix, &errormsg), QJsonDocument::JsonFormat::Compact),
-                configType, prefix);
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with trojan://");
+        const auto decoded = serialization::trojan::Deserialize(config, &prefix, &errormsg);
+        QVERIFY(errormsg.isEmpty());
+        QVERIFY(decoded.value("inbounds").isArray());
+        const auto outbounds = decoded.value("outbounds").toArray();
+        QCOMPARE(outbounds.size(), 1);
+        const auto outbound = outbounds.first().toObject();
+        QCOMPARE(outbound.value("protocol").toString(), QString("trojan"));
+        if (synthetic) {
+            const auto servers = outbound.value("settings").toObject().value("servers").toArray();
+            QCOMPARE(servers.size(), 1);
+            const auto server = servers.first().toObject();
+            QCOMPARE(server.value("address").toString(), QString("192.0.2.33"));
+            QCOMPARE(server.value("port").toInt(), 443);
+            QVERIFY(server.value("password").toString() == "synthetic-trojan-password");
+            const auto stream = outbound.value("streamSettings").toObject();
+            QCOMPARE(stream.value("security").toString(), QString("tls"));
+            QCOMPARE(stream.value("tlsSettings").toObject().value("serverName").toString(), QString("example.org"));
+            QCOMPARE(prefix, QString("SyntheticTrojan"));
         }
-
-        QCOMPARE(importResult.config, config);
+        const auto result = m_coreController->m_importCoreController->extractConfigFromData(config);
+        QCOMPARE(result.errorCode, ErrorCode::NoError);
+        QVERIFY(!result.config.isEmpty());
+        QCOMPARE(result.config.value(configKey::defaultContainer).toString(), configKey::amneziaXray);
+        m_coreController->m_importCoreController->importConfig(result.config);
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), 1);
+        const auto id = m_coreController->m_serversRepository->defaultServerId();
+        const auto stored = m_coreController->m_serversRepository->serverJsonById(id);
+        QVERIFY(stored);
+        const auto containers = stored->value(configKey::containers).toArray();
+        QCOMPARE(containers.size(), 1);
+        const auto cached = containers.first().toObject().value(configKey::xray).toObject()
+                                .value(configKey::lastConfig).toString();
+        const auto storedPayload = QJsonDocument::fromJson(cached.toUtf8()).object();
+        QVERIFY(storedPayload.value("outbounds").toArray() == outbounds);
+        SecureServersRepository reopened(m_settings);
+        QCOMPARE(reopened.defaultServerId(), id);
+        const auto persisted = reopened.serverJsonById(id);
+        QVERIFY(persisted);
+        QVERIFY(*persisted == *stored);
     }
 
     void testSS()
