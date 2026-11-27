@@ -352,6 +352,28 @@ unique default flag and exact private record equality after reopen.
 OpenVPN/Cloak fixtures are storage profiles, not connectable certificate sets.
 Premium contains no working gateway endpoint: the missing gateway-client
 diagnostic is expected and remains visible; live gateway acceptance is separate.
+
+### Installed codec import regression
+
+Build `AmneziaVPN` and package into a new directory, preserving accepted artifacts:
+`cpack -G IFW -D QTIFWDIR=/ifw/build-ifw -B /work/codec-import-package`
+inside the serialized 2-CPU/4-GiB builder. Build `installed_codec_probe` separately.
+Cache the real IFW installation with
+`AMNEZIA_TWO_HOP_INSTALL_PACKAGE_SUBDIR=codec-import-package bash scripts/local-tests/two-hop-pending-installed-image.sh`.
+Then run:
+
+```sh
+AMNEZIA_CODEC_APP_IMAGE=<returned-image> bash scripts/local-tests/installed-codec-regression.sh
+```
+
+This starts the installed executable twice in one disposable offline container.
+The test-only Qt preload calls the application's real UI importer through its
+QML context, checks persisted SSD/VMess-new fields, then checks the full record
+snapshot, model IDs and default after process restart. No importer/repository
+implementation is linked into the probe. Private settings/snapshots/logs stay
+inside the disposable container; only package hash and pass markers are printed.
+The offscreen plugin is fixture-supplied. This is not native visual, service/VPN,
+Internet, physical reboot or complete installed lifecycle acceptance.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
