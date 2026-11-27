@@ -26,58 +26,6 @@ private:
     TestCoreController* m_coreController;
     SecureQSettings* m_settings;
 
-    static QString syntheticNativeKey(DockerContainer type) {
-        NativeServerConfig config;
-        config.description = type == DockerContainer::Awg2 ? "AWG Server" : "Xray Server";
-        config.hostName = type == DockerContainer::Awg2 ? "192.0.2.20" : "192.0.2.21";
-        config.defaultContainer = type;
-        ContainerConfig container;
-        container.container = type;
-        if (type == DockerContainer::Awg2) {
-            AwgProtocolConfig protocol;
-            protocol.serverConfig.isThirdPartyConfig = true;
-            protocol.serverConfig.protocolVersion = "2";
-            protocol.serverConfig.port = "51820";
-            protocol.serverConfig.transportProto = "udp";
-            AwgClientConfig client{};
-            client.hostName = config.hostName;
-            client.port = 51820;
-            client.clientIp = "10.8.0.2";
-            client.clientPrivateKey = QString::fromLatin1(QByteArray(32, 'a').toBase64());
-            client.serverPublicKey = QString::fromLatin1(QByteArray(32, 'b').toBase64());
-            client.nativeConfig = "[Interface]\nPrivateKey = " + client.clientPrivateKey
-                + "\nAddress = 10.8.0.2/32\nJc = 4\nJmin = 40\nJmax = 70\n"
-                  "S1 = 0\nS2 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n"
-                  "[Peer]\nPublicKey = " + client.serverPublicKey
-                + "\nEndpoint = 192.0.2.20:51820\nAllowedIPs = 0.0.0.0/0\n";
-            protocol.setClientConfig(client);
-            container.protocolConfig = protocol;
-        } else {
-            XrayProtocolConfig protocol;
-            protocol.serverConfig.isThirdPartyConfig = true;
-            protocol.serverConfig.port = "443";
-            protocol.serverConfig.transport = "tcp";
-            protocol.serverConfig.security = "none";
-            XrayClientConfig client;
-            client.id = "b1223344-5566-4788-9900-aabbccddeeff";
-            client.nativeConfig = QString::fromUtf8(QJsonDocument(QJsonObject {
-                {"outbounds", QJsonArray {QJsonObject {
-                    {"protocol", "vless"},
-                    {"settings", QJsonObject {{"vnext", QJsonArray {QJsonObject {
-                        {"address", config.hostName}, {"port", 443},
-                        {"users", QJsonArray {QJsonObject {{"id", client.id}, {"encryption", "none"}}}}
-                    }}}}},
-                    {"streamSettings", QJsonObject {{"network", "tcp"}, {"security", "none"}}}
-                }}}
-            }).toJson(QJsonDocument::Compact));
-            protocol.setClientConfig(client);
-            container.protocolConfig = protocol;
-        }
-        config.containers[type] = container;
-        return "vpn://" + QString::fromLatin1(qCompress(QJsonDocument(config.toJson()).toJson(), 8)
-            .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
-    }
-
     void serverImportTest(QSignalSpy &importFinishedSpy, QSignalSpy &defaultServerChangedSpy, const QString &key, const int &expected, const QString &expectedDescription) {
         auto importResult = m_coreController->m_importCoreController->extractConfigFromData(key);
         QVERIFY2(importResult.errorCode == ErrorCode::NoError, qPrintable(QString("Import should succeed, expected times: %1").arg(expected)));

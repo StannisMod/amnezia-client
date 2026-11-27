@@ -4,6 +4,7 @@
 #include <optional>
 
 #include <QString>
+#include "core/utils/containerEnum.h"
 
 class SecureServersRepository;
 
@@ -14,9 +15,10 @@ QString getEnvValue(const QString &key);
 
 bool isEnvValueConfigured(const QString &value);
 
-// Logs the env var state and value. Secret values coming from GitHub Actions
-// secrets are masked as *** in CI logs automatically.
+// Logs presence/length only, never the value; no CI masking dependency.
 void logEnvValueState(const QString &key);
+// Offline codec/repository fixtures only; no VPN connectivity claim.
+QString syntheticNativeKey(amnezia::ContainerEnumNS::DockerContainer type);
 
 std::optional<QString> serverDescription(SecureServersRepository *repo, const QString &serverId);
 std::optional<QString> serverDescriptionAt(SecureServersRepository *repo, int index);

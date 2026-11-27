@@ -262,6 +262,14 @@ UI model counts, default-index transitions and stable default ID, exact imported
 descriptions, and an empty reopened repository after removing both records.
 External overrides remain supported. The separate seven-profile import scenario
 still needs its original fixtures; this test is not VPN connectivity evidence.
+
+`ServerRenameTest` now runs ordinary AWG and pinned two-hop AWG rows without
+external keys, using the shared `syntheticNativeKey` test utility. It verifies
+model/repository names, unchanged default identity and unchanged record contents
+apart from description, followed by repository reopen. Only whitespace in the
+JSON-encoded `last_config` is normalized for comparison; all client fields,
+native-config strings and health metadata remain compared. External AWG input
+is still supported for the ordinary row; the pinned row is always synthetic.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
