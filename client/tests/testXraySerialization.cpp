@@ -343,39 +343,59 @@ private slots:
 
     void testSSd()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_SHADOWSOCKS_SUBSCRIPTION_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_SHADOWSOCKS_SUBSCRIPTION_IMPORT_DATA is not configured");
+        QString config = getEnvValue("THIRD_PARTY_SHADOWSOCKS_SUBSCRIPTION_IMPORT_DATA");
+        const bool synthetic = !isEnvValueConfigured(config);
+        if (synthetic) {
+            const QJsonObject subscription {
+                {"airport", "SyntheticSSD"}, {"port", 8388}, {"encryption", "aes-256-gcm"},
+                {"password", "synthetic-ssd-password"},
+                {"servers", QJsonArray {
+                    QJsonObject {{"server", "192.0.2.35"}, {"remarks", "First"}},
+                    QJsonObject {{"server", "192.0.2.36"}, {"port", 8389}, {"remarks", "Second"}}
+                }}
+            };
+            config = "ssd://" + QString::fromLatin1(QJsonDocument(subscription).toJson(QJsonDocument::Compact).toBase64());
         }
-
-        QString clientName = "Test Client (ssd deserialization)";
-
-        ImportController::ImportResult importResult;
-
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
-
-        QString config = configData;
+        QVERIFY(config.startsWith("ssd://"));
         QString prefix;
-        QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("ssd://")) {
-            QStringList tmp;
-            QList<std::pair<QString, QJsonObject>> servers = serialization::ssd::Deserialize(config, &prefix, &tmp);
-            configType = ConfigTypes::ShadowSocks;
-            // Took only first config from list
-            if (!servers.isEmpty()) {
-                importResult.config = extractXrayConfig(servers.first().first, configType);
+        QStringList errors;
+        const auto servers = serialization::ssd::Deserialize(config, &prefix, &errors);
+        QVERIFY(errors.isEmpty());
+        QVERIFY(!servers.isEmpty());
+        if (synthetic) {
+            QCOMPARE(prefix, QString("SyntheticSSD"));
+            QCOMPARE(servers.size(), 2);
+            for (int i = 0; i < 2; ++i) {
+                const auto outbound = servers.at(i).second.value("outbounds").toArray().first().toObject();
+                QCOMPARE(outbound.value("protocol").toString(), QString("shadowsocks"));
+                const auto server = outbound.value("settings").toObject().value("servers").toArray().first().toObject();
+                QCOMPARE(server.value("address").toString(), QString("192.0.2.%1").arg(35 + i));
+                QCOMPARE(server.value("port").toInt(), 8388 + i);
+                QCOMPARE(server.value("method").toString(), QString("aes-256-gcm"));
+                QVERIFY(server.value("password").toString() == "synthetic-ssd-password");
             }
-            if (!importResult.config.empty()) {
-                importResult.configType = configType;
-            }
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with ssd://");
         }
-
-        QCOMPARE(importResult.config, config);
+        const auto result = m_coreController->m_importCoreController->extractConfigFromData(config);
+        QCOMPARE(result.errorCode, ErrorCode::NoError);
+        QVERIFY(!result.config.isEmpty());
+        QCOMPARE(result.config.value(configKey::defaultContainer).toString(), configKey::amneziaSsxray);
+        QCOMPARE(result.config.value(configKey::description).toString(), servers.first().first);
+        m_coreController->m_importCoreController->importConfig(result.config);
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), 1);
+        const auto id = m_coreController->m_serversRepository->defaultServerId();
+        const auto stored = m_coreController->m_serversRepository->serverJsonById(id);
+        QVERIFY(stored);
+        const auto containers = stored->value(configKey::containers).toArray();
+        QCOMPARE(containers.size(), 1);
+        const auto cached = containers.first().toObject().value(configKey::ssxray).toObject()
+                                .value(configKey::lastConfig).toString();
+        const auto payload = QJsonDocument::fromJson(cached.toUtf8()).object();
+        QVERIFY(payload.value("outbounds") == servers.first().second.value("outbounds"));
+        SecureServersRepository reopened(m_settings);
+        QCOMPARE(reopened.defaultServerId(), id);
+        const auto persisted = reopened.serverJsonById(id);
+        QVERIFY(persisted);
+        QVERIFY(*persisted == *stored);
     }
 };
 
