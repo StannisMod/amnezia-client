@@ -14,6 +14,19 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+Server diagnostic telemetry now distinguishes authenticated exit readiness
+failure (`exit-readiness-failed`) from missing/invalid hop evidence
+(`transit-unconfirmed`), and records adapter unavailability separately.
+Only a fresh challenge-bound authenticated positive reply remains admissible.
+`hopDiagnostic` in private gateway status is observational, never authority for
+Connected/admission. The projection accepts only fixed codes, current pair/
+instance and observations less than five seconds old; everything else is unknown.
+Entry-control unreachability can be projected separately, without claiming the
+remote host is down. A negative exit reply means configured readiness probes
+failed, not proof that all Internet connectivity is absent. UI/SSH transport of
+these diagnostics remains unfinished; this server increment has Python unit
+evidence (298/298, 24.604s), not rebuilt-package/installed acceptance.
+
 Current requirement-by-requirement gaps and local next checks:
 [acceptance review](two-hop-acceptance-review.md). Historical suite PASS counts
 below include fixture-dependent skips; they are not full product acceptance.

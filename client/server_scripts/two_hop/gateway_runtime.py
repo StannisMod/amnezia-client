@@ -20,7 +20,7 @@ import time
 import uuid
 
 from client_config import PROTOCOLS, address, render
-from health import Admission, probe
+from health import Admission
 from network_policy import interface, plan
 
 ENTRY_INTERFACES = {
@@ -256,13 +256,19 @@ class Gateway:
         self.spec, self.directory = spec, directory
         self.processes = processes or Processes(spec, directory)
         self.admission = admission or Admission(spec.wan, "hop0", spec.entry)
-        self.health_check = health_check or (
-            lambda: probe(spec.pair_id, spec.health_key, spec.health_address, spec.health_port))
+        self.hop_diagnostic = "unknown"
+        self.health_check = health_check or self.check_health
         self.stop_event = threading.Event()
         self.instance_id = os.environ.get("AMNEZIA_TWO_HOP_GATEWAY_INSTANCE", str(uuid.uuid4()))
         require(str(uuid.UUID(self.instance_id)) == self.instance_id and uuid.UUID(self.instance_id).int,
                 "invalid_gateway_instance")
         self.adapter_generation = 0
+
+    def check_health(self):
+        from health import probe_result
+        self.hop_diagnostic = probe_result(
+            self.spec.pair_id, self.spec.health_key, self.spec.health_address, self.spec.health_port)
+        return self.hop_diagnostic == "ready"
 
     def status(self, healthy, admitted):
         # A file is diagnostic evidence, not a permanent readiness receipt. The
@@ -273,6 +279,8 @@ class Gateway:
             "observedMonotonicMs": int(time.monotonic() * 1000),
             "adapterGeneration": self.adapter_generation,
             "hopHealthy": healthy, "admitted": admitted,
+            "hopDiagnostic": "ready" if healthy else (
+                self.hop_diagnostic if self.hop_diagnostic != "ready" else "unknown"),
         })
 
     def admitted_by_operator(self):
@@ -286,6 +294,7 @@ class Gateway:
 
     def step(self):
         if not self.processes.viable():
+            self.hop_diagnostic = "adapter-unavailable"
             self.admission.close()
             self.status(False, False)
             self.processes.stop()
@@ -307,6 +316,7 @@ class Gateway:
                     # Do not log profiles, tool output or exceptions containing
                     # native configuration. The host owner reconciles/retries.
                     self.admission.close()
+                    self.hop_diagnostic = "unknown"
                     self.status(False, False)
                 self.stop_event.wait(2)
         finally:

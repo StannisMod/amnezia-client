@@ -50,15 +50,24 @@ def response(pair_id, key, packet, healthy):
     return MAGIC + payload + signature(pair_id, key, b"response", payload)
 
 
-def accepted(pair_id, key, nonce, packet):
-    return (
+def authenticated_state(pair_id, key, nonce, packet):
+    """Tri-state observation; only authenticated, nonce-bound 0/1 is evidence."""
+    valid = (
         len(packet) == RESPONSE_SIZE and packet[:4] == MAGIC and packet[4:36] == nonce
-        and packet[36] == 1
+        and packet[36] in (0, 1)
         and hmac.compare_digest(packet[37:], signature(pair_id, key, b"response", packet[4:37]))
     )
+    return bool(packet[36]) if valid else None
 
 
-def probe(pair_id, key, host, port, timeout=1.5):
+def accepted(pair_id, key, nonce, packet):
+    return authenticated_state(pair_id, key, nonce, packet) is True
+
+
+def probe_result(pair_id, key, host, port, timeout=1.5):
+    """Bounded secret-free codes; timeout is not proof of a broken transit."""
+    if type(timeout) not in (int, float) or not 0 < timeout <= 1.5:
+        raise ValueError("invalid_health_timeout")
     host = str(ipaddress.IPv4Address(host))
     nonce = secrets.token_bytes(CHALLENGE_SIZE)
     try:
@@ -70,9 +79,39 @@ def probe(pair_id, key, host, port, timeout=1.5):
             connection.connect((host, port))
             connection.send(request(pair_id, key, nonce))
             packet = connection.recv(RESPONSE_SIZE + 1)
-            return accepted(pair_id, key, nonce, packet)
+            state = authenticated_state(pair_id, key, nonce, packet)
+            return "ready" if state is True else (
+                "exit-readiness-failed" if state is False else "transit-unconfirmed")
     except OSError:
-        return False
+        return "transit-unconfirmed"
+
+
+def probe(pair_id, key, host, port, timeout=1.5):
+    return probe_result(pair_id, key, host, port, timeout) == "ready"
+
+
+def path_diagnostic(entry_reachable, observation, pair_id, instance_id, now_ms):
+    """Project whitelisted observations only; never forward tool/remote output.
+
+    False entry_reachable means a failed entry control-channel connection, not
+    authenticated knowledge of the host being down. Observation age is local
+    to the remote monotonic clock; callers must supply that same clock.
+    """
+    if entry_reachable is False:
+        return "entry-unreachable"
+    if entry_reachable is not True or not isinstance(observation, dict):
+        return "unknown"
+    observed = observation.get("observedMonotonicMs")
+    if type(observed) is not int or type(now_ms) is not int \
+            or not 0 <= now_ms - observed < 5000 \
+            or observation.get("pairId") != pair_id or observation.get("instanceId") != instance_id:
+        return "unknown"
+    reason = observation.get("hopDiagnostic")
+    if type(observation.get("hopHealthy")) is not bool \
+            or (reason == "ready") != observation["hopHealthy"]:
+        return "unknown"
+    return reason if reason in ("ready", "exit-readiness-failed", "transit-unconfirmed",
+                                "adapter-unavailable") else "unknown"
 
 
 def name_end(packet, start):

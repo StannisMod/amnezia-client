@@ -65,6 +65,26 @@ class FakeAdmission:
 
 
 class GatewayRuntimeTest(unittest.TestCase):
+    def test_production_probe_publishes_only_bounded_diagnostic_codes(self):
+        from health import path_diagnostic
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            events = []
+            gateway = Gateway(Spec(config()), directory, FakeProcesses(events), FakeAdmission(events))
+            for reason in ("ready", "exit-readiness-failed", "transit-unconfirmed"):
+                with self.subTest(reason=reason), patch("health.probe_result", return_value=reason):
+                    healthy = gateway.check_health()
+                    gateway.status(healthy, False)
+                    status = private_json(directory / "status.json")
+                    self.assertEqual(status["hopDiagnostic"], reason)
+                    self.assertEqual(path_diagnostic(True, status, gateway.spec.pair_id,
+                                                     gateway.instance_id, status["observedMonotonicMs"]), reason)
+                    self.assertNotIn("healthKey", status)
+                    self.assertNotIn("client", status)
+            gateway.hop_diagnostic = "ready"
+            gateway.status(False, False)  # A stopped gateway must not retain a ready diagnosis.
+            self.assertEqual(private_json(directory / "status.json")["hopDiagnostic"], "unknown")
+
     def test_startup_grace_does_not_hide_disappearance_of_live_interface(self):
         with tempfile.TemporaryDirectory() as temporary:
             processes = Processes(Spec(config()), Path(temporary))
