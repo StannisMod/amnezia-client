@@ -847,6 +847,10 @@ private slots:
             << QString::fromUtf8("L’état du diagnostic est inconnu. La disponibilité actuelle n’est pas confirmée.")
             << QString::fromUtf8("Entrée : %1\n%2\n\nSortie : %3\n%4")
             << QString::fromUtf8("Deux sauts");
+        QTest::newRow("es_ES") << QString("es_ES")
+            << QString::fromUtf8("Se desconoce el estado del diagnóstico. No se confirma la disponibilidad actual.")
+            << QString::fromUtf8("Entrada: %1\n%2\n\nSalida: %3\n%4")
+            << QString::fromUtf8("Dos saltos");
     }
     void diagnosticQmlLoadsRealCatalog()
     {

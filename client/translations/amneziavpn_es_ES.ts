@@ -4702,11 +4702,11 @@ Cree una a partir de los ajustes actuales.</translation>
     </message>
     <message>
         <source>Manage two-hop pair</source>
-        <translation type="unfinished" />
+        <translation>Gestionar el par de servidores de dos saltos</translation>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation type="unfinished" />
+        <translation>Ambos nodos, usuarios del servidor de entrada, perfiles privados y eliminación en un orden seguro</translation>
     </message>
 </context>
 <context>
@@ -7269,278 +7269,279 @@ Quite el servidor de la aplicación para continuar.</translation>
     <name>PageSetupWizardTopology</name>
     <message>
         <source>Choose VPN topology</source>
-        <translation type="unfinished" />
+        <translation>Elegir la topología de VPN</translation>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation type="unfinished" />
+        <translation>El modo estándar usa un solo servidor. El modo de dos saltos dirige el tráfico a través de un servidor de entrada y otro servidor de salida independiente.</translation>
     </message>
     <message>
         <source>Standard</source>
-        <translation type="unfinished" />
+        <translation>Estándar</translation>
     </message>
     <message>
         <source>Choose a protocol for one server</source>
-        <translation type="unfinished" />
+        <translation>Elegir un protocolo para un solo servidor</translation>
     </message>
     <message>
         <source>Two-hop</source>
-        <translation type="unfinished" />
+        <translation>Dos saltos</translation>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation type="unfinished" />
+        <translation>Dispositivo → entrada → salida, sin recurrir a una salida directa por el servidor de entrada</translation>
     </message>
 </context>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
-        <translation type="unfinished" />
+        <translation>Una comprobación reciente confirma que el enlace entre nodos está listo. No es la comprobación del estado «Conectado» de la VPN del dispositivo.</translation>
     </message>
     <message>
         <source>Entry SSH control channel is unreachable. Transit and exit state are unknown.</source>
-        <translation type="unfinished" />
+        <translation>No se puede acceder al canal de control SSH del servidor de entrada. Se desconoce el estado del tránsito y de la salida.</translation>
     </message>
     <message>
         <source>The exit authenticated a failed readiness check. Its configured Internet probes failed.</source>
-        <translation type="unfinished" />
+        <translation>El servidor de salida envió una respuesta autenticada que indica un fallo en la comprobación de disponibilidad. Sus pruebas de acceso a Internet configuradas fallaron.</translation>
     </message>
     <message>
         <source>No authenticated hop response. Transit, exit availability or filtering may be responsible.</source>
-        <translation type="unfinished" />
+        <translation>No hay respuesta autenticada del enlace entre nodos. La causa puede ser el tránsito, la disponibilidad de la salida o el filtrado.</translation>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation type="unfinished" />
+        <translation>El adaptador de tránsito del servidor de entrada no está disponible.</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
-        <translation type="unfinished" />
+        <translation>La observación de diagnóstico ha caducado. Actualice para volver a comprobar.</translation>
     </message>
     <message>
         <source>Diagnostic state is unknown. No current readiness is inferred.</source>
-        <translation type="unfinished" />
+        <translation>Se desconoce el estado del diagnóstico. No se confirma la disponibilidad actual.</translation>
     </message>
     <message>
         <source>Two-hop connection</source>
-        <translation type="unfinished" />
+        <translation>Conexión de dos saltos</translation>
     </message>
     <message>
         <source>Private two-hop profile</source>
-        <translation type="unfinished" />
+        <translation>Perfil privado de dos saltos</translation>
     </message>
     <message>
         <source>Save AmneziaVPN config</source>
-        <translation type="unfinished" />
+        <translation>Guardar la configuración de AmneziaVPN</translation>
     </message>
     <message>
         <source>Two-hop installation</source>
-        <translation type="unfinished" />
+        <translation>Instalación de dos saltos</translation>
     </message>
     <message>
         <source>Use two independent SSH logins. Verify both fingerprints before approving installation.</source>
-        <translation type="unfinished" />
+        <translation>Use dos accesos SSH independientes. Verifique ambas huellas de las claves antes de aprobar la instalación.</translation>
     </message>
     <message>
         <source>In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.</source>
-        <translation type="unfinished" />
+        <translation>En desarrollo: el despliegue de dos saltos requiere dos servidores Linux x86-64. Aún no se ha completado la validación de todas las combinaciones de protocolos, plataformas y acceso a Internet. No lo use en producción.</translation>
     </message>
     <message>
         <source>Entry server</source>
-        <translation type="unfinished" />
+        <translation>Servidor de entrada</translation>
     </message>
     <message>
         <source>Exit server</source>
-        <translation type="unfinished" />
+        <translation>Servidor de salida</translation>
     </message>
     <message>
         <source>Exit readiness DNS servers (1–4 IPv4 addresses)</source>
-        <translation type="unfinished" />
+        <translation>Servidores DNS para comprobar la disponibilidad de la salida (de 1 a 4 direcciones IPv4)</translation>
     </message>
     <message>
         <source>Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.</source>
-        <translation type="unfinished" />
+        <translation>Se comprueban a través de la salida tanto por UDP como por TCP. El DNS del dispositivo y el túnel dividido siguen siendo ajustes locales.</translation>
     </message>
     <message>
         <source>Change protocols or rebuild pair</source>
-        <translation type="unfinished" />
+        <translation>Cambiar los protocolos o recrear el par</translation>
     </message>
     <message>
         <source>Retry saved replacement</source>
-        <translation type="unfinished" />
+        <translation>Reintentar la sustitución guardada</translation>
     </message>
     <message>
         <source>Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.</source>
-        <translation type="unfinished" />
+        <translation>Elija arriba nuevos protocolos, puertos o servidores DNS para comprobar la disponibilidad de la salida. La sustitución o recreación elimina primero la entrada anterior y después la salida. Todos los perfiles anteriores dejarán de funcionar; cada dispositivo necesitará un perfil nuevo. Esta actualización interrumpe el servicio y no dispone de reversión automática.</translation>
     </message>
     <message>
         <source>Review destructive replacement</source>
-        <translation type="unfinished" />
+        <translation>Revisar la sustitución que elimina el par anterior</translation>
     </message>
     <message>
         <source>Cancel settings changes</source>
-        <translation type="unfinished" />
+        <translation>Cancelar los cambios de ajustes</translation>
     </message>
     <message>
         <source>Review SSH fingerprints</source>
-        <translation type="unfinished" />
+        <translation>Revisar las huellas SSH</translation>
     </message>
     <message>
         <source>Approve both keys and install</source>
-        <translation type="unfinished" />
+        <translation>Aprobar ambas claves e instalar</translation>
     </message>
     <message>
         <source>Enter one to four exit readiness DNS IPv4 addresses.</source>
-        <translation type="unfinished" />
+        <translation>Introduzca de una a cuatro direcciones IPv4 de servidores DNS para comprobar la disponibilidad de la salida.</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation type="unfinished" />
+        <translation>No se puede guardar esta instalación. Compruebe los ajustes seleccionados.</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
-        <translation type="unfinished" />
+        <translation>Reanudar el par guardado con estos accesos SSH</translation>
     </message>
     <message>
         <source>The logins do not match the saved pair.</source>
-        <translation type="unfinished" />
+        <translation>Los datos de acceso no coinciden con el par guardado.</translation>
     </message>
     <message>
         <source>Installation state: %1. VPN Connected is verified separately through the exit.</source>
-        <translation type="unfinished" />
+        <translation>Estado de la instalación: %1. El estado «Conectado» de la VPN se verifica por separado a través de la salida.</translation>
     </message>
     <message>
         <source>Saved pair: %1
 Step: %2</source>
-        <translation type="unfinished" />
+        <translation>Par guardado: %1
+Paso: %2</translation>
     </message>
     <message>
         <source>Refresh entry and hop diagnostics</source>
-        <translation type="unfinished" />
+        <translation>Actualizar los diagnósticos de la entrada y del enlace entre nodos</translation>
     </message>
     <message>
         <source>Entry users</source>
-        <translation type="unfinished" />
+        <translation>Usuarios del servidor de entrada</translation>
     </message>
     <message>
         <source>Refresh users</source>
-        <translation type="unfinished" />
+        <translation>Actualizar los usuarios</translation>
     </message>
     <message>
         <source>Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.</source>
-        <translation type="unfinished" />
+        <translation>Shadowsocks usa una única contraseña compartida. Cambiarla revoca todas las copias anteriores, no a un usuario individual. Este dispositivo solo se actualiza tras verificar que el cambio se ha aplicado; todos los demás dispositivos necesitan un perfil nuevo.</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished" />
+        <translation>Nombre de usuario</translation>
     </message>
     <message>
         <source>Add user</source>
-        <translation type="unfinished" />
+        <translation>Añadir usuario</translation>
     </message>
     <message>
         <source>Rotate shared password and revoke all old profiles</source>
-        <translation type="unfinished" />
+        <translation>Cambiar la contraseña compartida y revocar todos los perfiles anteriores</translation>
     </message>
     <message>
         <source> (revoked)</source>
-        <translation type="unfinished" />
+        <translation> (revocado)</translation>
     </message>
     <message>
         <source>Share</source>
-        <translation type="unfinished" />
+        <translation>Compartir</translation>
     </message>
     <message>
         <source>Revoke</source>
-        <translation type="unfinished" />
+        <translation>Revocar</translation>
     </message>
     <message>
         <source>Retry saved user operation</source>
-        <translation type="unfinished" />
+        <translation>Reintentar la operación de usuario guardada</translation>
     </message>
     <message>
         <source>Cancel saved profile export</source>
-        <translation type="unfinished" />
+        <translation>Cancelar la exportación de perfil guardada</translation>
     </message>
     <message>
         <source>Keep edited local settings and retry rotation</source>
-        <translation type="unfinished" />
+        <translation>Conservar los ajustes locales modificados y reintentar el cambio de contraseña</translation>
     </message>
     <message>
         <source>Retry current step</source>
-        <translation type="unfinished" />
+        <translation>Reintentar el paso actual</translation>
     </message>
     <message>
         <source>Stop pair: entry first, then exit</source>
-        <translation type="unfinished" />
+        <translation>Detener el par: primero la entrada y después la salida</translation>
     </message>
     <message>
         <source>Cannot save the stop request. Retry after the current action returns.</source>
-        <translation type="unfinished" />
+        <translation>No se puede guardar la solicitud de parada. Reinténtelo cuando termine la acción actual.</translation>
     </message>
     <message>
         <source>Replace the pair and revoke all profiles?</source>
-        <translation type="unfinished" />
+        <translation>¿Sustituir el par y revocar todos los perfiles?</translation>
     </message>
     <message>
         <source>The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.</source>
-        <translation type="unfinished" />
+        <translation>Se eliminará el par anterior, primero la entrada y después la salida, antes de instalar los nuevos ajustes. Se generarán nuevas claves y una nueva identidad de salida. Distribuya los nuevos perfiles a todos los dispositivos. Mantenga el acceso SSH a ambos nodos hasta que termine la operación.</translation>
     </message>
     <message>
         <source>Disconnect the VPN and finish any pending operation before replacing the pair.</source>
-        <translation type="unfinished" />
+        <translation>Desconecte la VPN y finalice cualquier operación pendiente antes de sustituir el par.</translation>
     </message>
     <message>
         <source>Cannot save the replacement. The old pair is not replaced; retry any saved operation.</source>
-        <translation type="unfinished" />
+        <translation>No se puede guardar la sustitución. El par anterior no se ha sustituido; reintente cualquier operación guardada.</translation>
     </message>
     <message>
         <source>Keep your local changes?</source>
-        <translation type="unfinished" />
+        <translation>¿Conservar sus cambios locales?</translation>
     </message>
     <message>
         <source>Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.</source>
-        <translation type="unfinished" />
+        <translation>Reintente el cambio de contraseña guardado conservando el nombre y los ajustes DNS actuales. El punto de conexión, las credenciales y la identidad de salida deben permanecer sin cambios. Esto no inicia otro cambio de contraseña.</translation>
     </message>
     <message>
         <source>Revoke every shared profile?</source>
-        <translation type="unfinished" />
+        <translation>¿Revocar todas las copias del perfil compartido?</translation>
     </message>
     <message>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
-        <translation type="unfinished" />
+        <translation>Todos los dispositivos que usen la contraseña actual de Shadowsocks perderán el acceso. Este dispositivo guardará el nuevo perfil verificado; comparta los nuevos perfiles con los demás dispositivos después del cambio de contraseña.</translation>
     </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
     <message>
         <source>SSH host</source>
-        <translation type="unfinished" />
+        <translation>Servidor SSH</translation>
     </message>
     <message>
         <source>SSH username</source>
-        <translation type="unfinished" />
+        <translation>Nombre de usuario SSH</translation>
     </message>
     <message>
         <source>SSH port</source>
-        <translation type="unfinished" />
+        <translation>Puerto SSH</translation>
     </message>
     <message>
         <source>Password or SSH private key</source>
-        <translation type="unfinished" />
+        <translation>Contraseña o clave privada SSH</translation>
     </message>
     <message>
         <source>VPN protocol</source>
-        <translation type="unfinished" />
+        <translation>Protocolo VPN</translation>
     </message>
     <message>
         <source>Generate AWG 3 header protection key (compatible clients required)</source>
-        <translation type="unfinished" />
+        <translation>Generar una clave de protección de cabeceras AWG 3 (se requieren clientes compatibles)</translation>
     </message>
     <message>
         <source>VPN port</source>
-        <translation type="unfinished" />
+        <translation>Puerto VPN</translation>
     </message>
 </context>
 <context>
@@ -7551,55 +7552,59 @@ Step: %2</source>
 
 Exit: %3
 %4</source>
-        <translation type="unfinished" />
+        <translation>Entrada: %1
+%2
+
+Salida: %3
+%4</translation>
     </message>
     <message>
         <source>The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.</source>
-        <translation type="unfinished" />
+        <translation>Se ha eliminado el par anterior. Vuelva a introducir ambos accesos SSH verificados y reintente la sustitución guardada.</translation>
     </message>
     <message>
         <source>Invalid SSH credentials.</source>
-        <translation type="unfinished" />
+        <translation>Credenciales SSH no válidas.</translation>
     </message>
     <message>
         <source>Cannot discover both SSH identities.</source>
-        <translation type="unfinished" />
+        <translation>No se pueden obtener las identidades SSH de ambos nodos.</translation>
     </message>
     <message>
         <source>Disconnect the VPN before advancing the two-hop deployment.</source>
-        <translation type="unfinished" />
+        <translation>Desconecte la VPN antes de continuar el despliegue de dos saltos.</translation>
     </message>
     <message>
         <source>Cannot resume the saved replacement removal.</source>
-        <translation type="unfinished" />
+        <translation>No se puede reanudar la eliminación prevista en la sustitución guardada.</translation>
     </message>
     <message>
         <source>Cannot finish clearing this pair's private transfer cache. Retry.</source>
-        <translation type="unfinished" />
+        <translation>No se puede terminar de borrar la caché de transferencias privadas de este par. Reinténtelo.</translation>
     </message>
     <message>
         <source>Two-hop step failed. The saved operation can be retried.</source>
-        <translation type="unfinished" />
+        <translation>Ha fallado un paso del despliegue de dos saltos. Se puede reintentar la operación guardada.</translation>
     </message>
     <message>
         <source>Cannot save the pending private profile export.</source>
-        <translation type="unfinished" />
+        <translation>No se puede guardar la exportación de perfil privado pendiente.</translation>
     </message>
     <message>
         <source>Cannot save the profile export cancellation.</source>
-        <translation type="unfinished" />
+        <translation>No se puede guardar la cancelación de la exportación del perfil.</translation>
     </message>
     <message>
         <source>Cannot save the user operation acknowledgement. Retry the saved operation.</source>
-        <translation type="unfinished" />
+        <translation>No se puede guardar la confirmación de la operación de usuario. Reintente la operación guardada.</translation>
     </message>
     <message>
         <source>Cannot save the private profile export acknowledgement.</source>
-        <translation type="unfinished" />
+        <translation>No se puede guardar la confirmación de la exportación del perfil privado.</translation>
     </message>
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
-        <translation type="unfinished" />
+        <translation>Ha fallado una operación de usuario del par de dos saltos. Reintente la operación guardada; no se habilita ninguna salida directa de respaldo.</translation>
     </message>
 </context>
 </TS>
