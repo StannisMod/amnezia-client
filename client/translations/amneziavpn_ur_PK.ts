@@ -4702,11 +4702,11 @@ Create one from the current settings.</source>
     </message>
     <message>
         <source>Manage two-hop pair</source>
-        <translation type="unfinished" />
+        <translation>دو ہاپ سرور جوڑے کا انتظام</translation>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation type="unfinished" />
+        <translation>دونوں نوڈز، داخلی سرور کے صارفین، نجی پروفائلز اور محفوظ ترتیب سے ہٹانا</translation>
     </message>
 </context>
 <context>
@@ -7269,278 +7269,279 @@ Remove the server from the app to continue.</source>
     <name>PageSetupWizardTopology</name>
     <message>
         <source>Choose VPN topology</source>
-        <translation type="unfinished" />
+        <translation>VPN کی ساخت منتخب کریں</translation>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation type="unfinished" />
+        <translation>معیاری طریقہ ایک سرور استعمال کرتا ہے۔ دو ہاپ طریقہ ٹریفک کو داخلی سرور اور ایک الگ خروجی سرور سے گزارتا ہے۔</translation>
     </message>
     <message>
         <source>Standard</source>
-        <translation type="unfinished" />
+        <translation>معیاری</translation>
     </message>
     <message>
         <source>Choose a protocol for one server</source>
-        <translation type="unfinished" />
+        <translation>ایک سرور کے لیے پروٹوکول منتخب کریں</translation>
     </message>
     <message>
         <source>Two-hop</source>
-        <translation type="unfinished" />
+        <translation>دو ہاپ</translation>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation type="unfinished" />
+        <translation>آلہ → داخلہ → خروج، داخلی سرور کے ذریعے براہِ راست انٹرنیٹ کے متبادل راستے کے بغیر</translation>
     </message>
 </context>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
-        <translation type="unfinished" />
+        <translation>تازہ جانچ نے نوڈز کے درمیان رابطے کی تیاری کی تصدیق کی ہے۔ یہ آلے کے VPN کی «منسلک» حالت کی جانچ نہیں ہے۔</translation>
     </message>
     <message>
         <source>Entry SSH control channel is unreachable. Transit and exit state are unknown.</source>
-        <translation type="unfinished" />
+        <translation>داخلی سرور کے SSH کنٹرول چینل تک رسائی ممکن نہیں۔ عبوری رابطے اور خروج کی حالت نامعلوم ہے۔</translation>
     </message>
     <message>
         <source>The exit authenticated a failed readiness check. Its configured Internet probes failed.</source>
-        <translation type="unfinished" />
+        <translation>خروجی سرور نے تیاری کی جانچ ناکام ہونے کا تصدیق شدہ جواب بھیجا ہے۔ اس پر ترتیب دی گئی انٹرنیٹ تک رسائی کی جانچیں ناکام ہو گئی ہیں۔</translation>
     </message>
     <message>
         <source>No authenticated hop response. Transit, exit availability or filtering may be responsible.</source>
-        <translation type="unfinished" />
+        <translation>نوڈز کے درمیان رابطے سے تصدیق شدہ جواب نہیں ملا۔ وجہ عبوری رابطہ، خروج کی عدم دستیابی یا فلٹرنگ ہو سکتی ہے۔</translation>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation type="unfinished" />
+        <translation>داخلی سرور کا عبوری رابطے کا اڈاپٹر دستیاب نہیں ہے۔</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
-        <translation type="unfinished" />
+        <translation>تشخیصی نتیجے کی میعاد ختم ہو گئی ہے۔ دوبارہ جانچنے کے لیے تازہ کریں۔</translation>
     </message>
     <message>
         <source>Diagnostic state is unknown. No current readiness is inferred.</source>
-        <translation type="unfinished" />
+        <translation>تشخیصی حالت نامعلوم ہے۔ موجودہ تیاری کی تصدیق نہیں ہوئی۔</translation>
     </message>
     <message>
         <source>Two-hop connection</source>
-        <translation type="unfinished" />
+        <translation>دو ہاپ کنکشن</translation>
     </message>
     <message>
         <source>Private two-hop profile</source>
-        <translation type="unfinished" />
+        <translation>نجی دو ہاپ پروفائل</translation>
     </message>
     <message>
         <source>Save AmneziaVPN config</source>
-        <translation type="unfinished" />
+        <translation>AmneziaVPN کی ترتیب محفوظ کریں</translation>
     </message>
     <message>
         <source>Two-hop installation</source>
-        <translation type="unfinished" />
+        <translation>دو ہاپ تنصیب</translation>
     </message>
     <message>
         <source>Use two independent SSH logins. Verify both fingerprints before approving installation.</source>
-        <translation type="unfinished" />
+        <translation>دو الگ SSH لاگ اِن استعمال کریں۔ تنصیب کی منظوری سے پہلے دونوں کلیدوں کے فنگرپرنٹس کی تصدیق کریں۔</translation>
     </message>
     <message>
         <source>In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.</source>
-        <translation type="unfinished" />
+        <translation>زیرِ تیاری: دو ہاپ تعیناتی کے لیے دو Linux x86-64 سرور درکار ہیں۔ تمام پروٹوکول امتزاجوں، پلیٹ فارمز اور انٹرنیٹ تک رسائی کی جانچ ابھی مکمل نہیں ہوئی۔ عملی پیداواری ماحول میں استعمال نہ کریں۔</translation>
     </message>
     <message>
         <source>Entry server</source>
-        <translation type="unfinished" />
+        <translation>داخلی سرور</translation>
     </message>
     <message>
         <source>Exit server</source>
-        <translation type="unfinished" />
+        <translation>خروجی سرور</translation>
     </message>
     <message>
         <source>Exit readiness DNS servers (1–4 IPv4 addresses)</source>
-        <translation type="unfinished" />
+        <translation>خروج کی تیاری جانچنے کے لیے DNS سرور (۱ سے ۴ IPv4 پتے)</translation>
     </message>
     <message>
         <source>Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.</source>
-        <translation type="unfinished" />
+        <translation>خروج کے ذریعے UDP اور TCP دونوں سے جانچ کی جاتی ہے۔ آلے کا DNS اور تقسیم شدہ ٹنلنگ مقامی ترتیبات ہی رہتے ہیں۔</translation>
     </message>
     <message>
         <source>Change protocols or rebuild pair</source>
-        <translation type="unfinished" />
+        <translation>پروٹوکول بدلیں یا سرور جوڑا دوبارہ بنائیں</translation>
     </message>
     <message>
         <source>Retry saved replacement</source>
-        <translation type="unfinished" />
+        <translation>محفوظ کردہ تبدیلی کی دوبارہ کوشش کریں</translation>
     </message>
     <message>
         <source>Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.</source>
-        <translation type="unfinished" />
+        <translation>اوپر نئے پروٹوکول، پورٹس یا خروج کی تیاری جانچنے کے لیے DNS منتخب کریں۔ تبدیلی یا دوبارہ تعمیر میں پہلے پرانا داخلی اور پھر خروجی سرور ہٹایا جاتا ہے۔ تمام پرانے پروفائلز کام کرنا بند کر دیں گے؛ ہر آلے کو نیا پروفائل درکار ہو گا۔ اس اپ ڈیٹ سے سروس میں تعطل آئے گا اور خودکار واپسی دستیاب نہیں ہے۔</translation>
     </message>
     <message>
         <source>Review destructive replacement</source>
-        <translation type="unfinished" />
+        <translation>پرانا جوڑا ہٹانے والی تبدیلی کا جائزہ لیں</translation>
     </message>
     <message>
         <source>Cancel settings changes</source>
-        <translation type="unfinished" />
+        <translation>ترتیبات میں تبدیلیاں منسوخ کریں</translation>
     </message>
     <message>
         <source>Review SSH fingerprints</source>
-        <translation type="unfinished" />
+        <translation>SSH فنگرپرنٹس کا جائزہ لیں</translation>
     </message>
     <message>
         <source>Approve both keys and install</source>
-        <translation type="unfinished" />
+        <translation>دونوں کلیدیں منظور کریں اور تنصیب کریں</translation>
     </message>
     <message>
         <source>Enter one to four exit readiness DNS IPv4 addresses.</source>
-        <translation type="unfinished" />
+        <translation>خروج کی تیاری جانچنے کے لیے DNS سرور کے ایک سے چار IPv4 پتے درج کریں۔</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation type="unfinished" />
+        <translation>یہ تنصیب محفوظ نہیں کی جا سکتی۔ منتخب ترتیبات جانچیں۔</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
-        <translation type="unfinished" />
+        <translation>ان SSH لاگ اِن کے ساتھ محفوظ کردہ جوڑے کا کام دوبارہ شروع کریں</translation>
     </message>
     <message>
         <source>The logins do not match the saved pair.</source>
-        <translation type="unfinished" />
+        <translation>لاگ اِن کی معلومات محفوظ کردہ جوڑے سے مطابقت نہیں رکھتیں۔</translation>
     </message>
     <message>
         <source>Installation state: %1. VPN Connected is verified separately through the exit.</source>
-        <translation type="unfinished" />
+        <translation>تنصیب کی حالت: %1۔ VPN کی «منسلک» حالت خروج کے ذریعے الگ سے تصدیق کی جاتی ہے۔</translation>
     </message>
     <message>
         <source>Saved pair: %1
 Step: %2</source>
-        <translation type="unfinished" />
+        <translation>محفوظ کردہ جوڑا: %1
+مرحلہ: %2</translation>
     </message>
     <message>
         <source>Refresh entry and hop diagnostics</source>
-        <translation type="unfinished" />
+        <translation>داخلے اور نوڈز کے درمیان رابطے کی تشخیص تازہ کریں</translation>
     </message>
     <message>
         <source>Entry users</source>
-        <translation type="unfinished" />
+        <translation>داخلی سرور کے صارفین</translation>
     </message>
     <message>
         <source>Refresh users</source>
-        <translation type="unfinished" />
+        <translation>صارفین کی فہرست تازہ کریں</translation>
     </message>
     <message>
         <source>Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.</source>
-        <translation type="unfinished" />
+        <translation>Shadowsocks ایک مشترکہ پاس ورڈ استعمال کرتا ہے۔ اسے بدلنے سے کسی ایک صارف کے بجائے تمام پرانی نقول کی رسائی منسوخ ہوتی ہے۔ تبدیلی کے لاگو ہونے کی تصدیق کے بعد ہی یہ آلہ اپ ڈیٹ ہوتا ہے؛ باقی ہر آلے کو نیا پروفائل درکار ہے۔</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished" />
+        <translation>صارف کا نام</translation>
     </message>
     <message>
         <source>Add user</source>
-        <translation type="unfinished" />
+        <translation>صارف شامل کریں</translation>
     </message>
     <message>
         <source>Rotate shared password and revoke all old profiles</source>
-        <translation type="unfinished" />
+        <translation>مشترکہ پاس ورڈ بدلیں اور تمام پرانے پروفائلز کی رسائی منسوخ کریں</translation>
     </message>
     <message>
         <source> (revoked)</source>
-        <translation type="unfinished" />
+        <translation> (رسائی منسوخ)</translation>
     </message>
     <message>
         <source>Share</source>
-        <translation type="unfinished" />
+        <translation>اشتراک کریں</translation>
     </message>
     <message>
         <source>Revoke</source>
-        <translation type="unfinished" />
+        <translation>رسائی منسوخ کریں</translation>
     </message>
     <message>
         <source>Retry saved user operation</source>
-        <translation type="unfinished" />
+        <translation>محفوظ کردہ صارف کارروائی کی دوبارہ کوشش کریں</translation>
     </message>
     <message>
         <source>Cancel saved profile export</source>
-        <translation type="unfinished" />
+        <translation>محفوظ کردہ پروفائل برآمد منسوخ کریں</translation>
     </message>
     <message>
         <source>Keep edited local settings and retry rotation</source>
-        <translation type="unfinished" />
+        <translation>ترمیم شدہ مقامی ترتیبات برقرار رکھیں اور پاس ورڈ بدلنے کی دوبارہ کوشش کریں</translation>
     </message>
     <message>
         <source>Retry current step</source>
-        <translation type="unfinished" />
+        <translation>موجودہ مرحلے کی دوبارہ کوشش کریں</translation>
     </message>
     <message>
         <source>Stop pair: entry first, then exit</source>
-        <translation type="unfinished" />
+        <translation>جوڑا روکیں: پہلے داخلہ، پھر خروج</translation>
     </message>
     <message>
         <source>Cannot save the stop request. Retry after the current action returns.</source>
-        <translation type="unfinished" />
+        <translation>روکنے کی درخواست محفوظ نہیں کی جا سکتی۔ موجودہ کارروائی مکمل ہونے کے بعد دوبارہ کوشش کریں۔</translation>
     </message>
     <message>
         <source>Replace the pair and revoke all profiles?</source>
-        <translation type="unfinished" />
+        <translation>سرور جوڑا بدل کر تمام پروفائلز کی رسائی منسوخ کریں؟</translation>
     </message>
     <message>
         <source>The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.</source>
-        <translation type="unfinished" />
+        <translation>نئی ترتیبات نصب کرنے سے پہلے پرانا جوڑا ہٹایا جائے گا: پہلے داخلہ اور پھر خروج۔ نئی کلیدیں اور خروج کی نئی شناخت بنائی جائے گی۔ ہر آلے کو نئے پروفائلز دیں۔ کام مکمل ہونے تک دونوں نوڈز تک SSH رسائی برقرار رکھیں۔</translation>
     </message>
     <message>
         <source>Disconnect the VPN and finish any pending operation before replacing the pair.</source>
-        <translation type="unfinished" />
+        <translation>جوڑا بدلنے سے پہلے VPN منقطع کریں اور تمام زیرِ التوا کارروائیاں مکمل کریں۔</translation>
     </message>
     <message>
         <source>Cannot save the replacement. The old pair is not replaced; retry any saved operation.</source>
-        <translation type="unfinished" />
+        <translation>تبدیلی محفوظ نہیں کی جا سکتی۔ پرانا جوڑا تبدیل نہیں ہوا؛ کوئی کارروائی محفوظ ہو تو دوبارہ کوشش کریں۔</translation>
     </message>
     <message>
         <source>Keep your local changes?</source>
-        <translation type="unfinished" />
+        <translation>اپنی مقامی تبدیلیاں برقرار رکھیں؟</translation>
     </message>
     <message>
         <source>Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.</source>
-        <translation type="unfinished" />
+        <translation>موجودہ نام اور DNS ترتیبات برقرار رکھتے ہوئے محفوظ کردہ پاس ورڈ تبدیلی کی دوبارہ کوشش کریں۔ کنکشن کا پتہ، اسناد اور خروج کی شناخت تبدیل نہیں ہونی چاہییں۔ اس سے پاس ورڈ بدلنے کی نئی کارروائی شروع نہیں ہوتی۔</translation>
     </message>
     <message>
         <source>Revoke every shared profile?</source>
-        <translation type="unfinished" />
+        <translation>مشترکہ پروفائل کی تمام نقول کی رسائی منسوخ کریں؟</translation>
     </message>
     <message>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
-        <translation type="unfinished" />
+        <translation>موجودہ Shadowsocks پاس ورڈ استعمال کرنے والے تمام آلات رسائی کھو دیں گے۔ یہ آلہ تصدیق شدہ نیا پروفائل محفوظ کرے گا؛ پاس ورڈ بدلنے کے بعد باقی آلات کو نئے پروفائلز دیں۔</translation>
     </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
     <message>
         <source>SSH host</source>
-        <translation type="unfinished" />
+        <translation>SSH میزبان</translation>
     </message>
     <message>
         <source>SSH username</source>
-        <translation type="unfinished" />
+        <translation>SSH صارف نام</translation>
     </message>
     <message>
         <source>SSH port</source>
-        <translation type="unfinished" />
+        <translation>SSH پورٹ</translation>
     </message>
     <message>
         <source>Password or SSH private key</source>
-        <translation type="unfinished" />
+        <translation>پاس ورڈ یا SSH نجی کلید</translation>
     </message>
     <message>
         <source>VPN protocol</source>
-        <translation type="unfinished" />
+        <translation>VPN پروٹوکول</translation>
     </message>
     <message>
         <source>Generate AWG 3 header protection key (compatible clients required)</source>
-        <translation type="unfinished" />
+        <translation>AWG 3 ہیڈر تحفظ کی کلید بنائیں (مطابقت رکھنے والے کلائنٹس درکار ہیں)</translation>
     </message>
     <message>
         <source>VPN port</source>
-        <translation type="unfinished" />
+        <translation>VPN پورٹ</translation>
     </message>
 </context>
 <context>
@@ -7551,55 +7552,59 @@ Step: %2</source>
 
 Exit: %3
 %4</source>
-        <translation type="unfinished" />
+        <translation>داخلہ: %1
+%2
+
+خروج: %3
+%4</translation>
     </message>
     <message>
         <source>The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.</source>
-        <translation type="unfinished" />
+        <translation>پرانا جوڑا ہٹا دیا گیا ہے۔ دونوں تصدیق شدہ SSH لاگ اِن دوبارہ درج کریں اور محفوظ کردہ تبدیلی کی دوبارہ کوشش کریں۔</translation>
     </message>
     <message>
         <source>Invalid SSH credentials.</source>
-        <translation type="unfinished" />
+        <translation>SSH اسناد درست نہیں ہیں۔</translation>
     </message>
     <message>
         <source>Cannot discover both SSH identities.</source>
-        <translation type="unfinished" />
+        <translation>دونوں نوڈز کی SSH شناختیں حاصل نہیں کی جا سکتیں۔</translation>
     </message>
     <message>
         <source>Disconnect the VPN before advancing the two-hop deployment.</source>
-        <translation type="unfinished" />
+        <translation>دو ہاپ تعیناتی آگے بڑھانے سے پہلے VPN منقطع کریں۔</translation>
     </message>
     <message>
         <source>Cannot resume the saved replacement removal.</source>
-        <translation type="unfinished" />
+        <translation>محفوظ کردہ تبدیلی کا ہٹانے والا مرحلہ دوبارہ شروع نہیں کیا جا سکتا۔</translation>
     </message>
     <message>
         <source>Cannot finish clearing this pair's private transfer cache. Retry.</source>
-        <translation type="unfinished" />
+        <translation>اس جوڑے کی نجی منتقلیوں کے کیشے کی صفائی مکمل نہیں کی جا سکتی۔ دوبارہ کوشش کریں۔</translation>
     </message>
     <message>
         <source>Two-hop step failed. The saved operation can be retried.</source>
-        <translation type="unfinished" />
+        <translation>دو ہاپ تعیناتی کا مرحلہ ناکام ہوا۔ محفوظ کردہ کارروائی کی دوبارہ کوشش کی جا سکتی ہے۔</translation>
     </message>
     <message>
         <source>Cannot save the pending private profile export.</source>
-        <translation type="unfinished" />
+        <translation>زیرِ التوا نجی پروفائل برآمد محفوظ نہیں کی جا سکتی۔</translation>
     </message>
     <message>
         <source>Cannot save the profile export cancellation.</source>
-        <translation type="unfinished" />
+        <translation>پروفائل برآمد کی منسوخی محفوظ نہیں کی جا سکتی۔</translation>
     </message>
     <message>
         <source>Cannot save the user operation acknowledgement. Retry the saved operation.</source>
-        <translation type="unfinished" />
+        <translation>صارف کارروائی کی تصدیق محفوظ نہیں کی جا سکتی۔ محفوظ کردہ کارروائی کی دوبارہ کوشش کریں۔</translation>
     </message>
     <message>
         <source>Cannot save the private profile export acknowledgement.</source>
-        <translation type="unfinished" />
+        <translation>نجی پروفائل برآمد کی تصدیق محفوظ نہیں کی جا سکتی۔</translation>
     </message>
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
-        <translation type="unfinished" />
+        <translation>دو ہاپ صارف کارروائی ناکام ہوئی۔ محفوظ کردہ کارروائی کی دوبارہ کوشش کریں؛ براہِ راست انٹرنیٹ کا کوئی متبادل راستہ فعال نہیں کیا جاتا۔</translation>
     </message>
 </context>
 </TS>
