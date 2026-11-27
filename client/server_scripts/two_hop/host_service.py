@@ -624,6 +624,14 @@ class EntryServiceJob(ExitServiceJob):
         finally:
             os.close(fd)
 
+    def diagnose(self, request, nonce):
+        require(isinstance(nonce, str) and re.fullmatch(r"[0-9a-f]{32}", nonce),
+                "invalid_diagnostic_nonce")
+        digest = self.validate_request(request)
+        code, instance = self.runtime(request).diagnostic()
+        return {"version": 1, "pairId": request["pairId"], "planDigest": digest,
+                "nonce": nonce, "instanceId": instance, "code": code}
+
     def user_export_digest(self, request, action):
         from entry_user_material import user_id
         require(isinstance(action, dict) and set(action) == {
@@ -977,9 +985,10 @@ def main():
     parser.add_argument("--sha256")
     parser.add_argument("--user-request", type=Path)
     parser.add_argument("--user-request-sha256")
+    parser.add_argument("--diagnostic-nonce")
     mode = parser.add_mutually_exclusive_group(required=True)
     for name in ("rollback", "install", "poll", "serve", "stop", "verify-closed", "activate", "export-device", "clean-device-export",
-                  "manage-user", "list-users", "export-user", "clean-user-export", "inspect-user-export"):
+                  "manage-user", "list-users", "export-user", "clean-user-export", "inspect-user-export", "diagnose"):
         mode.add_argument("--" + name, action="store_true")
     args = parser.parse_args()
     require(os.geteuid() == 0, "exit_service_requires_root")
@@ -999,6 +1008,9 @@ def main():
     role = "entry" if args.entry else "exit"
     validator = validate_entry if args.entry else validate
     require(not args.activate or args.entry, "exit_service_cannot_activate_entry")
+    require(not args.diagnose or args.entry, "exit_service_cannot_diagnose_entry")
+    require((args.diagnostic_nonce is not None) == args.diagnose, "invalid_diagnostic_arguments")
+    require(not args.diagnose or args.request_base64 is None, "unexpected_diagnostic_base64")
     require(not args.verify_closed or args.entry, "exit_service_cannot_verify_entry")
     users = args.manage_user or args.list_users or args.export_user or args.clean_user_export or args.inspect_user_export
     require(not users or args.entry, "exit_service_cannot_manage_entry_users")
@@ -1010,7 +1022,7 @@ def main():
     export = args.export_device or args.clean_device_export or args.export_user or args.clean_user_export or args.inspect_user_export
     require(not export or args.entry, "exit_service_cannot_export_entry_device")
     require(export or (args.uid is None and args.sha256 is None), "unexpected_device_export_arguments")
-    if args.serve or args.stop or args.activate or args.verify_closed or users:
+    if args.serve or args.stop or args.activate or args.verify_closed or users or args.diagnose:
         request = private_record(args.state_dir / (role + "-service.json"))
     else:
         require(isinstance(args.request_base64, str) and len(args.request_base64) <= 49152,
@@ -1064,6 +1076,8 @@ def main():
             receipt = job.manage_user(request, user_request, args.user_request_sha256)
         elif args.list_users:
             receipt = job.list_users(request)
+        elif args.diagnose:
+            receipt = job.diagnose(request, args.diagnostic_nonce)
         elif args.stop or args.activate or args.verify_closed:
             require(isinstance(args.request_base64, str) and len(args.request_base64) <= 8192,
                     "invalid_exit_service_stop_arguments")

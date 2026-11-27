@@ -1,4 +1,5 @@
 #include "twoHopSshWorker.h"
+#include <QElapsedTimer>
 
 #include <QCryptographicHash>
 #include <QDebug>
@@ -1202,6 +1203,34 @@ bool validUserSnapshot(const TwoHopEntryPlan &plan, const QJsonObject &action,
         && snapshot.value("protocol") == plan.request().value("runtime").toObject().value("entryProtocol")
         && snapshot.value("nativeProfile").isString() && !snapshot.value("nativeProfile").toString().isEmpty();
 }
+}
+
+TwoHopWorkerResult TwoHopSshWorker::diagnoseEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)
+{
+    if (!validUsersPlan(plan)) return {ErrorCode::SshInternalError, false, {}};
+    const auto nonce = QUuid::createUuid().toString(QUuid::WithoutBraces).remove('-');
+    QElapsedTimer elapsed;
+    elapsed.start();
+    QByteArray output;
+    const auto error = transport.runPublicCommand(usersCommand(plan, "diagnose")
+        + " --diagnostic-nonce " + quote(nonce), output);
+    if (error != ErrorCode::NoError || output.size() > 2048)
+        return {error == ErrorCode::NoError ? ErrorCode::SshInternalError : error, false, {}};
+    const auto receipt = object(output);
+    const QStringList codes {"ready", "exit-readiness-failed", "transit-unconfirmed",
+                             "adapter-unavailable", "unknown", "stale"};
+    const auto instance = receipt.value("instanceId");
+    const QUuid instanceId(instance.toString());
+    if (receipt.keys() != QStringList({"code", "instanceId", "nonce", "pairId", "planDigest", "version"})
+        || !versionOne(receipt) || receipt.value("pairId").toString() != plan.pairId()
+        || receipt.value("planDigest").toString() != plan.requestDigest()
+        || receipt.value("nonce").toString() != nonce || !codes.contains(receipt.value("code").toString())
+        || (!instance.isNull() && (instanceId.isNull()
+            || instanceId.toString(QUuid::WithoutBraces) != instance.toString()))
+        || (instance.isNull() && receipt.value("code").toString() != "unknown"))
+        return {ErrorCode::SshInternalError, false, {}};
+    return {ErrorCode::NoError, true, {{"code", elapsed.elapsed() < 5000
+        ? receipt.value("code").toString() : QStringLiteral("stale")}}};
 }
 
 TwoHopWorkerResult TwoHopSshWorker::listEntryUsers(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport)

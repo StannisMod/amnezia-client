@@ -139,6 +139,17 @@ class EntryHostRuntimeTest(unittest.TestCase):
                   "observedMonotonicMs": 100000, "adapterGeneration": 1, "hopHealthy": True, "admitted": False}
         publish_record(self.owner.gateway_state / "status.json", status)
         self.assertEqual(self.owner.status(), status)
+        for code in ("ready", "exit-readiness-failed", "transit-unconfirmed"):
+            diagnostic_status = {**status, "hopHealthy": code == "ready", "hopDiagnostic": code}
+            publish_record(self.owner.gateway_state / "status.json", diagnostic_status)
+            self.assertEqual(self.owner.status(), diagnostic_status)
+            self.assertEqual(self.owner.diagnostic(), (code, self.request["operationId"]))
+        publish_record(self.owner.gateway_state / "status.json",
+                       {**diagnostic_status, "observedMonotonicMs": 95000})
+        self.assertEqual(self.owner.diagnostic(), ("stale", self.request["operationId"]))
+        publish_record(self.owner.gateway_state / "status.json",
+                       {**diagnostic_status, "hopDiagnostic": "SECRET remote tool output"})
+        self.assertEqual(self.owner.diagnostic(), ("unknown", self.request["operationId"]))
         publish_record(self.owner.gateway_state / "status.json", {**status, "instanceId": self.owner.pair_id})
         self.assertIsNone(self.owner.status())
         for changes in ({"Privileged": True}, {"CapAdd": ["NET_ADMIN", "NET_BIND_SERVICE", "SYS_ADMIN"]},

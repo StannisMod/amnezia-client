@@ -103,8 +103,11 @@ def path_diagnostic(entry_reachable, observation, pair_id, instance_id, now_ms):
         return "unknown"
     observed = observation.get("observedMonotonicMs")
     if type(observed) is not int or type(now_ms) is not int \
-            or not 0 <= now_ms - observed < 5000 \
             or observation.get("pairId") != pair_id or observation.get("instanceId") != instance_id:
+        return "unknown"
+    if now_ms - observed >= 5000:
+        return "stale"
+    if now_ms < observed:
         return "unknown"
     reason = observation.get("hopDiagnostic")
     if type(observation.get("hopHealthy")) is not bool \

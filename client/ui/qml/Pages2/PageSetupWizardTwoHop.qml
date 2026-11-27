@@ -9,6 +9,17 @@ PageType {
     property bool automatic: false
     property string localError: ""
     property bool editingReplacement: false
+    function diagnosticText(code) {
+        switch (code) {
+        case "ready": return qsTr("Fresh hop readiness confirmed. This is not the device VPN Connected check.")
+        case "entry-unreachable": return qsTr("Entry SSH control channel is unreachable. Transit and exit state are unknown.")
+        case "exit-readiness-failed": return qsTr("The exit authenticated a failed readiness check. Its configured Internet probes failed.")
+        case "transit-unconfirmed": return qsTr("No authenticated hop response. Transit, exit availability or filtering may be responsible.")
+        case "adapter-unavailable": return qsTr("The entry transit adapter is unavailable.")
+        case "stale": return qsTr("Diagnostic observation expired. Refresh to check again.")
+        default: return qsTr("Diagnostic state is unknown. No current readiness is inferred.")
+        }
+    }
     readonly property bool replacementAllowed: !TwoHopInstallController.busy
                                               && !TwoHopInstallController.usersPending
                                               && !TwoHopInstallController.replacementQueued
@@ -31,6 +42,12 @@ PageType {
         entry.clearSecret()
         exit.clearSecret()
         TwoHopInstallController.clearCredentials()
+    }
+    Timer {
+        interval: 1000
+        running: root.hasPair
+        repeat: true
+        onTriggered: TwoHopInstallController.expireDiagnostic()
     }
     Timer {
         interval: 1500
@@ -231,6 +248,22 @@ PageType {
                 text: root.terminal
                       ? qsTr("Installation state: %1. VPN Connected is verified separately through the exit.").arg(TwoHopInstallController.phase)
                       : qsTr("Saved pair: %1\nStep: %2").arg(TwoHopInstallController.pairId).arg(TwoHopInstallController.phase)
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: root.hasPair
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: root.diagnosticText(TwoHopInstallController.diagnostic)
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: root.hasPair
+                enabled: !TwoHopInstallController.busy && TwoHopInstallController.hasCredentials
+                text: qsTr("Refresh entry and hop diagnostics")
+                onClicked: TwoHopInstallController.refreshDiagnostic()
             }
             NotificationType {
                 Layout.fillWidth: true

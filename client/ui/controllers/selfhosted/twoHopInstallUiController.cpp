@@ -146,6 +146,56 @@ bool TwoHopInstallUiController::replacementQueued() const
     return !m_pairId.isEmpty() && m_settings->value(replacementKey(m_pairId)).isValid();
 }
 
+QString TwoHopInstallUiController::diagnostic() const
+{
+    if (m_diagnosticPair != m_pairId) return QStringLiteral("unknown");
+    return m_diagnosticAge.isValid() && m_diagnosticAge.elapsed() >= 5000
+        ? QStringLiteral("stale") : m_diagnostic;
+}
+
+void TwoHopInstallUiController::expireDiagnostic()
+{
+    if (m_diagnosticAge.isValid() && m_diagnosticAge.elapsed() >= 5000) {
+        m_diagnostic = QStringLiteral("stale");
+        m_diagnosticAge.invalidate();
+        emit changed();
+    }
+}
+
+void TwoHopInstallUiController::refreshDiagnostic()
+{
+    if (m_busy) return;
+    m_diagnostic = QStringLiteral("unknown");
+    m_diagnosticAge.invalidate();
+    const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    const auto plan = TwoHopSshWorker::pendingEntry(m_pairId, *m_settings);
+    const auto pin = journal ? journal->reviewedIdentity(false, m_entry) : SshIdentity {};
+    if (!plan || !pin.valid() || !m_entry.isValid()) { emit changed(); return; }
+    m_busy = true;
+    emit changed();
+    m_pool.start(QRunnable::create([this, plan = *plan, entry = m_entry, pin] {
+        PinnedSshSession session;
+        const auto error = session.connect(entry, pin);
+        QElapsedTimer observed;
+        observed.start();
+        QString code = error == "connection_failed" ? QStringLiteral("entry-unreachable") : QStringLiteral("unknown");
+        if (error.isEmpty()) {
+            TwoHopPinnedTransport transport(session);
+            const auto result = TwoHopSshWorker::diagnoseEntry(plan, transport);
+            if (result.error == ErrorCode::NoError && result.complete)
+                code = result.receipt.value("code").toString();
+        }
+        if (!m_stopping->load())
+            QMetaObject::invokeMethod(this, [this, pair = plan.pairId(), code, observed] {
+                m_diagnostic = pair == m_pairId ? code : QStringLiteral("unknown");
+                m_diagnosticPair = pair;
+                m_diagnosticAge = observed;
+                m_busy = false;
+                emit changed();
+            }, Qt::QueuedConnection);
+    }));
+}
+
 bool TwoHopInstallUiController::queueReplacement(const QJsonObject &topologyJson, const QJsonObject &inputsJson)
 {
     if (m_busy || !hasCredentials() || usersPending() || replacementQueued()) return false;
@@ -419,6 +469,8 @@ void TwoHopInstallUiController::clearCredentials()
         return;
     m_entry = {};
     m_exit = {};
+    m_diagnostic = QStringLiteral("unknown");
+    m_diagnosticAge.invalidate();
     m_entryPin = {};
     m_exitPin = {};
     m_users = {};

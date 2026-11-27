@@ -37,7 +37,8 @@ class HealthDiagnosticsTest(unittest.TestCase):
             return health.path_diagnostic(reachable, value, self.pair, "fixture-instance", 10000)
         self.assertEqual(diagnosis(reachable=False), "entry-unreachable")
         self.assertEqual(diagnosis(), "exit-readiness-failed")
-        for changes in ({"observedMonotonicMs": 5000}, {"observedMonotonicMs": 10001},
+        self.assertEqual(diagnosis({**status, "observedMonotonicMs": 5000}), "stale")
+        for changes in ({"observedMonotonicMs": 10001},
                         {"pairId": "foreign"}, {"instanceId": "old"}, {"hopHealthy": True},
                         {"hopDiagnostic": "SECRET remote tool output"}):
             with self.subTest(changes=changes):

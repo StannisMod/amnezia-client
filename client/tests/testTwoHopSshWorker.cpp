@@ -542,6 +542,61 @@ private slots:
         QVERIFY(!TwoHopSshWorker::validPublicProtocolSpec(spec, "amnezia-ssxray"));
     }
 
+    void diagnosticRepliesAreBoundedBoundAndExpire()
+    {
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        class DiagnosticTransport : public TwoHopSshTransport {
+        public:
+            QJsonObject base, changes;
+            int delay = 0;
+            ErrorCode uploadPrivate(const QString &, const QByteArray &) override { return ErrorCode::SshInternalError; }
+            ErrorCode runPublicCommand(const QString &command, QByteArray &output) override {
+                const auto nonce = QRegularExpression("--diagnostic-nonce '([0-9a-f]{32})'").match(command).captured(1);
+                if (nonce.isEmpty()) return ErrorCode::SshInternalError;
+                auto reply = base;
+                reply.insert("nonce", nonce);
+                for (auto it = changes.begin(); it != changes.end(); ++it) reply.insert(it.key(), it.value());
+                if (delay) QTest::qWait(delay);
+                output = QJsonDocument(reply).toJson(QJsonDocument::Compact);
+                return ErrorCode::NoError;
+            }
+        } transport;
+        transport.base = {{"version", 1}, {"pairId", plan->pairId()}, {"planDigest", plan->requestDigest()},
+            {"instanceId", "b1223344-5566-4788-9900-aabbccddeeff"}, {"code", "exit-readiness-failed"}};
+        auto result = TwoHopSshWorker::diagnoseEntry(*plan, transport);
+        QCOMPARE(result.error, ErrorCode::NoError);
+        QCOMPARE(result.receipt, QJsonObject({{"code", "exit-readiness-failed"}}));
+        for (const auto &changes : {QJsonObject {{"pairId", "foreign"}}, QJsonObject {{"nonce", "replay"}},
+             QJsonObject {{"instanceId", "invalid"}}, QJsonObject {{"planDigest", QString(64, 'f')}},
+             QJsonObject {{"code", "SECRET"}}, QJsonObject {{"privateKey", "SECRET"}}}) {
+            transport.changes = changes;
+            result = TwoHopSshWorker::diagnoseEntry(*plan, transport);
+            QVERIFY(result.error != ErrorCode::NoError);
+            QVERIFY(result.receipt.isEmpty());
+        }
+        transport.changes = {};
+        SecureQSettings settings("TwoHopWorkerTest", "diagnostic-age", nullptr, false);
+        SecureServersRepository servers(&settings);
+        SecureAppSettingsRepository app(&settings);
+        ImportController importer(&servers, &app);
+        TwoHopInstallUiController wizard(&settings, &importer);
+        wizard.m_pairId = plan->pairId();
+        wizard.m_diagnosticPair = wizard.m_pairId;
+        wizard.m_diagnostic = "ready";
+        wizard.m_diagnosticAge.start();
+        QCOMPARE(wizard.diagnostic(), QStringLiteral("ready"));
+        transport.delay = 5050;
+        result = TwoHopSshWorker::diagnoseEntry(*plan, transport);
+        QCOMPARE(result.receipt.value("code").toString(), QStringLiteral("stale"));
+        QCOMPARE(wizard.diagnostic(), QStringLiteral("stale"));
+        wizard.expireDiagnostic();
+        QCOMPARE(wizard.diagnostic(), QStringLiteral("stale"));
+        wizard.m_pairId = "different-pair";
+        QCOMPARE(wizard.diagnostic(), QStringLiteral("unknown"));
+        settings.clearSettings();
+    }
+
     void userActionsAreDurableBeforeSshAndPrivateDuringTransfer()
     {
         const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());

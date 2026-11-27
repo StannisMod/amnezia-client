@@ -529,9 +529,22 @@ class MaterialEntryRuntime(EntryRuntime):
         gateway = self.owned(self.gateway_name, "gateway")
         return status if gateway is not None and gateway["State"]["Running"] \
             and status["instanceId"] == gateway["Config"]["Labels"][self.GATEWAY_INSTANCE_LABEL] \
-            and set(status) == {"version", "pairId", "instanceId", "observedMonotonicMs",
-                                "adapterGeneration", "hopHealthy", "admitted"} \
+            and set(status) - {"hopDiagnostic"} == {"version", "pairId", "instanceId", "observedMonotonicMs",
+                                                   "adapterGeneration", "hopHealthy", "admitted"} \
             and type(status["adapterGeneration"]) is int and status["adapterGeneration"] >= 0 else None
+
+    def diagnostic(self):
+        from health import path_diagnostic
+        try:
+            gateway = self.owned(self.gateway_name, "gateway")
+            if gateway is None or not gateway["State"]["Running"]:
+                return "unknown", None
+            instance = gateway["Config"]["Labels"][self.GATEWAY_INSTANCE_LABEL]
+            observation = private_json(self.gateway_state / "status.json", maximum=4096)
+            return path_diagnostic(True, observation, self.pair_id, instance,
+                                   int(self.clock() * 1000)), instance
+        except (OSError, ValueError, TypeError, KeyError):
+            return "unknown", None
 
     def create_gateway(self):
         require(not self.removal_only, "entry_removal_owner_cannot_start")

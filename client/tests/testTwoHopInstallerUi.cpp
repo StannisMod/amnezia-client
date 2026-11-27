@@ -179,6 +179,19 @@ private slots:
             QTest::qWait(1000);
         }
         QCOMPARE(controller->phase(), QString("complete"));
+        const auto checkDiagnostic = [&] {
+            for (int attempt = 0; attempt < 4; ++attempt) {
+                controller->refreshDiagnostic();
+                QElapsedTimer wait;
+                wait.start();
+                while (controller->busy() && wait.elapsed() < 45000) QTest::qWait(50);
+                if (!controller->busy() && controller->diagnostic() == "ready") return true;
+                QTest::qWait(250);
+            }
+            return false;
+        };
+        QVERIFY2(checkDiagnostic(), qPrintable(controller->diagnostic()));
+        qInfo("PASS: reviewed SSH diagnostic is fresh, pair/instance-bound and ready");
         QVERIFY(core.m_serversModel->rowCount() > 0);
         QVERIFY(settings.sync());
         if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_USERS") > 0) {
@@ -620,6 +633,7 @@ private slots:
                 QVERIFY(blockedConnectsDuringReplacement > 0);
                 QCOMPARE(controller->pairId(), targetId);
                 QCOMPARE(controller->phase(), QStringLiteral("complete"));
+                QVERIFY2(checkDiagnostic(), qPrintable(controller->diagnostic()));
                 const auto changed = core.m_serversRepository->serverJsonById(targetId);
                 QVERIFY(changed);
                 const auto changedHealth = TwoHopHealthEndpoint::fromJson(changed->value("containers")

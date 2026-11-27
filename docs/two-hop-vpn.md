@@ -21,11 +21,23 @@ Only a fresh challenge-bound authenticated positive reply remains admissible.
 `hopDiagnostic` in private gateway status is observational, never authority for
 Connected/admission. The projection accepts only fixed codes, current pair/
 instance and observations less than five seconds old; everything else is unknown.
-Entry-control unreachability can be projected separately, without claiming the
+Entry-control unreachability is displayed separately, without claiming the
 remote host is down. A negative exit reply means configured readiness probes
-failed, not proof that all Internet connectivity is absent. UI/SSH transport of
-these diagnostics remains unfinished; this server increment has Python unit
-evidence (298/298, 24.604s), not rebuilt-package/installed acceptance.
+failed, not proof that all Internet connectivity is absent.
+**Refresh entry and hop diagnostics** uses the reviewed entry SSH identity and
+a nonce-bound, exact-schema public receipt (pair/plan/current owned instance).
+Only fixed codes reach QML; raw output, keys and profiles do not. Observations
+expire after five seconds, including slow replies; switching pairs resets the
+display to unknown. Diagnostics never authorize Connected/admission.
+Python 299/299 passed in 24.225s; focused Qt freshness/replay/secret-rejection
+tests passed 3/3 without skips in 5.096s. Relinked CTest passed 36/36 in 79.68s
+(fixture-dependent skips remain). IFW
+`7fee73fefcbdd5545890a71d5dd84f30ee5e7274f8dcc7622d349f82f31da7e5`
+passed installed reviewed-SSH ready refresh before initial traffic and after
+replacement, plus production QML replacement, new-profile traffic, old-copy
+rejection and both-generation removal/replay (Qt 3/3, no skips, 189.136s).
+Installed negative-diagnostic fault injection and external platform/Internet/
+reboot gates remain open; this package does not inherit historical matrix49.
 
 Current requirement-by-requirement gaps and local next checks:
 [acceptance review](two-hop-acceptance-review.md). Historical suite PASS counts

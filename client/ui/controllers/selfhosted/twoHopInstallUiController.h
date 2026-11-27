@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QElapsedTimer>
 #include <QThreadPool>
 #include <QVariantList>
 #include <QJsonArray>
@@ -29,6 +30,7 @@ class TwoHopInstallUiController : public QObject
     Q_PROPERTY(bool sharedRotationLocalConflict READ sharedRotationLocalConflict NOTIFY changed)
     Q_PROPERTY(QJsonObject publicPair READ publicPair NOTIFY changed)
     Q_PROPERTY(bool replacementQueued READ replacementQueued NOTIFY changed)
+    Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY changed)
 public:
     TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent = nullptr,
                              ConnectionController *connections = nullptr);
@@ -47,6 +49,9 @@ public:
     bool sharedRotationLocalConflict() const;
     QJsonObject publicPair() const;
     bool replacementQueued() const;
+    QString diagnostic() const;
+    Q_INVOKABLE void refreshDiagnostic();
+    Q_INVOKABLE void expireDiagnostic();
     Q_INVOKABLE bool canManagePair(const QString &pairId) const;
     Q_INVOKABLE void discover(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE bool approve(const QJsonObject &topology, const QJsonObject &inputs);
@@ -95,5 +100,8 @@ private:
     bool m_busy = false;
     bool m_usersRefreshPending = false;
     QJsonObject m_users;
+    QString m_diagnostic = QStringLiteral("unknown");
+    QString m_diagnosticPair;
+    QElapsedTimer m_diagnosticAge;
 };
 #endif

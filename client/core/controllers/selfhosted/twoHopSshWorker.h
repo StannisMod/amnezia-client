@@ -208,6 +208,7 @@ class TwoHopSshWorker
 public:
     static bool validPublicProtocolSpec(const QJsonObject &spec, const QString &expectedProtocol);
     static TwoHopWorkerResult listEntryUsers(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
+    static TwoHopWorkerResult diagnoseEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
     static bool entryUserExportMatchesCurrentState(const TwoHopEntryPlan &plan, const QJsonObject &action,
         const QJsonObject &users);
     static ErrorCode cleanEntryUserTransfersPersisted(const QString &pairId, SecureQSettings &settings,

@@ -19,6 +19,18 @@ from test_host_job import request
 
 @unittest.skipUnless(os.geteuid() == 0, "private root service fixture")
 class EntryServiceTest(unittest.TestCase):
+    def test_diagnostic_receipt_is_public_and_nonce_bound(self):
+        self.runtime.diagnostic = lambda: ("exit-readiness-failed", "b1223344-5566-4788-9900-aabbccddeeff")
+        nonce = "a" * 32
+        receipt = self.job.diagnose(self.request, nonce)
+        self.assertEqual(receipt, {"version": 1, "pairId": self.request["pairId"],
+                                  "planDigest": self.job.validate_request(self.request),
+                                  "nonce": nonce, "code": "exit-readiness-failed",
+                                  "instanceId": "b1223344-5566-4788-9900-aabbccddeeff"})
+        for invalid in ("SECRET", "a" * 33, None):
+            with self.assertRaisesRegex(ValueError, "invalid_diagnostic_nonce"):
+                self.job.diagnose(self.request, invalid)
+
     def test_user_rpc_contention_is_pending_without_effects_or_profile_data(self):
         action = {"version": 1, "pairId": self.request["pairId"],
                   "planDigest": self.job.validate_request(self.request), "operationId": str(uuid.uuid4()),
