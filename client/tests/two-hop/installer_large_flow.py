@@ -61,7 +61,13 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM if transport=="udp" else soc
         except OSError:sys.exit(78)
         expected=source.encode()+b" "+packet
         if len(reply)!=len(expected):sys.exit(75)
-        if reply!=expected:sys.exit(76)
+        if reply!=expected:
+            # Fixed boolean diagnostics only: distinguish wrong egress identity
+            # from payload corruption without logging addresses or random data.
+            prefix=source.encode()+b" "
+            print("large_udp_mismatch source_match="+str(reply[:len(prefix)]==prefix)
+                  +" payload_match="+str(reply[len(prefix):]==packet),flush=True)
+            sys.exit(76)
     else:
         s.sendall(struct.pack("!I",size)+packet)
         length=exact(s,1)[0]
@@ -94,6 +100,15 @@ def require_large_flows(client, target, source):
             result = call(["exec", client, "python3", "-c", CLIENT, target, "23002",
                            source, transport, str(size)], check=False)
             if result.returncode:
+                diagnostic = result.stdout.strip()
+                allowed = {
+                    ("large_udp_mismatch source_match=" + source_match
+                     + " payload_match=" + payload_match).encode()
+                    for source_match in ("True", "False")
+                    for payload_match in ("True", "False")
+                }
+                if result.returncode == 76 and diagnostic in allowed:
+                    print(diagnostic.decode(), flush=True)
                 category = {75: "length_mismatch", 76: "integrity_mismatch",
                             77: "timeout", 78: "socket_error"}.get(
                     result.returncode, "failed")

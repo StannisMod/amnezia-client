@@ -10,6 +10,29 @@ from installer_large_flow import BLOCKED, CLIENT, SERVER
 
 
 class InstallerLargeFlowTest(unittest.TestCase):
+    def test_udp_integrity_diagnostics_distinguish_source_from_payload_without_data(self):
+        for wrong_source, wrong_payload in ((True, False), (False, True), (True, True)):
+            class Datagram:
+                def __enter__(self): return self
+                def __exit__(self, *_): pass
+                def settimeout(self, value): self.deadline = value
+                def connect(self, address): pass
+                def sendall(self, packet): self.packet = packet
+                def recv(self, size):
+                    source = b"192.0.2.4" if wrong_source else b"192.0.2.3"
+                    packet = b"x" * len(self.packet) if wrong_payload else self.packet
+                    return source + b" " + packet
+            output = io.StringIO()
+            with patch("socket.socket", return_value=Datagram()), \
+                    patch("os.urandom", return_value=b"private-sentinel"), \
+                    patch.object(sys, "argv", ["probe", "192.0.2.2", "23002", "192.0.2.3", "udp", "16"]), \
+                    redirect_stdout(output), redirect_stderr(output):
+                with self.assertRaises(SystemExit) as exited:
+                    exec(CLIENT, {})
+            self.assertEqual(exited.exception.code, 76)
+            self.assertEqual(output.getvalue(),
+                             f"large_udp_mismatch source_match={not wrong_source} payload_match={not wrong_payload}\n")
+
     def test_udp_failures_have_fixed_categories_without_exception_or_payload_output(self):
         for failure, expected in ((TimeoutError("private diagnostic sentinel"), 77),
                                   (OSError("private diagnostic sentinel"), 78)):
