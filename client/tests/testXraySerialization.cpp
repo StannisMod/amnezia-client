@@ -219,33 +219,43 @@ private slots:
 
     void testSS()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_SHADOWSOCKS_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_SHADOWSOCKS_IMPORT_DATA is not configured");
+        QString config = getEnvValue("THIRD_PARTY_SHADOWSOCKS_IMPORT_DATA");
+        const bool synthetic = !isEnvValueConfigured(config);
+        if (synthetic) {
+            config = "ss://" + QString::fromLatin1(QByteArray("aes-256-gcm:synthetic-password").toBase64())
+                + "@192.0.2.31:8388#SyntheticSS";
         }
-
-        QString clientName = "Test Client (ss deserialization)";
-
-        ImportController::ImportResult importResult;
-
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
-
-        QString config = configData;
+        QVERIFY(config.startsWith("ss://") && !config.contains("plugin="));
         QString prefix;
         QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("ss://") && !config.contains("plugin=")) {
-            configType = ConfigTypes::ShadowSocks;
-            importResult.config = extractXrayConfig(
-                Utils::JsonToString(serialization::ss::Deserialize(config, &prefix, &errormsg), QJsonDocument::JsonFormat::Compact),
-                configType, prefix);
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with ss:// or contain plugin=");
+        const auto decoded = serialization::ss::Deserialize(config, &prefix, &errormsg);
+        QVERIFY(errormsg.isEmpty());
+        QVERIFY(!decoded.isEmpty());
+        QVERIFY(decoded.value("inbounds").isArray());
+        const auto outbound = decoded.value("outbounds").toArray().first().toObject();
+        QCOMPARE(outbound.value("protocol").toString(), QString("shadowsocks"));
+        if (synthetic) {
+            const auto server = outbound.value("settings").toObject().value("servers").toArray().first().toObject();
+            QCOMPARE(server.value("address").toString(), QString("192.0.2.31"));
+            QCOMPARE(server.value("port").toInt(), 8388);
+            QCOMPARE(server.value("method").toString(), QString("aes-256-gcm"));
+            QVERIFY(server.value("password").toString() == "synthetic-password");
+            QCOMPARE(prefix, QString("SyntheticSS"));
         }
-
-        QCOMPARE(importResult.config, config);
+        const auto result = m_coreController->m_importCoreController->extractConfigFromData(config);
+        QCOMPARE(result.errorCode, ErrorCode::NoError);
+        QVERIFY(!result.config.isEmpty());
+        QCOMPARE(result.config.value(configKey::defaultContainer).toString(), configKey::amneziaSsxray);
+        m_coreController->m_importCoreController->importConfig(result.config);
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), 1);
+        const auto id = m_coreController->m_serversRepository->defaultServerId();
+        const auto stored = m_coreController->m_serversRepository->serverJsonById(id);
+        QVERIFY(stored);
+        SecureServersRepository reopened(m_settings);
+        QCOMPARE(reopened.defaultServerId(), id);
+        const auto persisted = reopened.serverJsonById(id);
+        QVERIFY(persisted);
+        QVERIFY(*persisted == *stored);
     }
 
     void testSSd()

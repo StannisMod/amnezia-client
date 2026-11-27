@@ -296,6 +296,12 @@ It verifies selection signals, idempotent repeated selection, exactly one model
 default flag and unchanged profile records. Removal checks distinguish stable
 default identity from a shifted index, then verify final default clearing and an
 empty reopened repository. Per-protocol external overrides remain supported.
+
+`XraySerializationTest::testSS` defaults to a synthetic AES-256-GCM SS URI
+on TEST-NET when `THIRD_PARTY_SHADOWSOCKS_IMPORT_DATA` is absent. It checks
+decoded endpoint/method/password, production import and persisted record reopen.
+Private record/password assertions do not dump values. This is codec/storage
+coverage, not live SS connectivity. The other five codec fixture gaps remain.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
