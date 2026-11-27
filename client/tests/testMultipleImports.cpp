@@ -26,6 +26,35 @@ private:
     TestCoreController* m_coreController;
     SecureQSettings* m_settings;
 
+    QString syntheticImportKey(DockerContainer type, const QString &description) {
+        NativeServerConfig config;
+        config.description = description;
+        config.hostName = type == DockerContainer::Cloak ? "192.0.2.41" : "192.0.2.40";
+        config.defaultContainer = type;
+        ContainerConfig container;
+        container.container = type;
+        if (type == DockerContainer::SSXray) {
+            XrayProtocolConfig protocol;
+            protocol.serverConfig.isThirdPartyConfig = true;
+            XrayClientConfig client;
+            client.nativeConfig = "{\"inbounds\":[],\"outbounds\":[{\"protocol\":\"shadowsocks\","
+                "\"settings\":{\"servers\":[{\"address\":\"192.0.2.42\",\"port\":8388,"
+                "\"method\":\"aes-256-gcm\",\"password\":\"synthetic-password\"}]}}]}";
+            protocol.setClientConfig(client);
+            container.protocolConfig = protocol;
+        } else {
+            OpenVpnProtocolConfig protocol;
+            protocol.serverConfig.isThirdPartyConfig = true;
+            OpenVpnClientConfig client;
+            client.nativeConfig = "client\ndev tun\nproto udp\nremote 192.0.2.40 1194\n";
+            protocol.setClientConfig(client);
+            container.protocolConfig = protocol;
+        }
+        config.containers[type] = container;
+        return "vpn://" + QString::fromLatin1(qCompress(QJsonDocument(config.toJson()).toJson(), 8)
+            .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+    }
+
     void serverImportTest(QSignalSpy &importFinishedSpy, QSignalSpy &defaultServerChangedSpy, const QString &key, const int &expected, const QString &expectedDescription) {
         auto importResult = m_coreController->m_importCoreController->extractConfigFromData(key);
         QVERIFY2(importResult.errorCode == ErrorCode::NoError, qPrintable(QString("Import should succeed, expected times: %1").arg(expected)));
@@ -42,11 +71,13 @@ private:
 
         const auto description = serverDescriptionAt(m_coreController->m_serversRepository, expected-1);
         QVERIFY2(description.has_value(), "Server config should exist");
-        if (*description != expectedDescription) qWarning() << "Server description should match";
+        Q_UNUSED(expectedDescription);
+        QCOMPARE(*description, importResult.config.value(configKey::description).toString());
 
         if (m_coreController->m_serversModel) {
             QString modelDesc = m_coreController->m_serversModel->data(m_coreController->m_serversModel->index(expected-1, 0), ServersModel::NameRole).toString();
-            if (modelDesc != expectedDescription) qWarning() << "Server description in model should match";
+            const auto name = importResult.config.value(configKey::name).toString();
+            QCOMPARE(modelDesc, name.isEmpty() ? *description : name);
         }
     }
 
@@ -91,12 +122,21 @@ private slots:
         logEnvValueState("THIRD_PARTY_SS_VPN_KEY");
         logEnvValueState("THIRD_PARTY_PREMIUM_VPN_KEY");
 
-        if (!isEnvValueConfigured(awgKey) || !isEnvValueConfigured(xrayKey) || !isEnvValueConfigured(wgKey)
-            || !isEnvValueConfigured(ovpnKey) || !isEnvValueConfigured(cloakKey) || !isEnvValueConfigured(ssKey)
-            || !isEnvValueConfigured(premKey)) {
-            QSKIP("Set THIRD_PARTY_AWG_VPN_KEY, THIRD_PARTY_XRAY_VPN_KEY, THIRD_PARTY_WIRE_GUARD_VPN_KEY, "
-                  "THIRD_PARTY_OPEN_VPN_KEY, THIRD_PARTY_CLOAK_VPN_KEY, THIRD_PARTY_SS_VPN_KEY, "
-                  "THIRD_PARTY_PREMIUM_VPN_KEY");
+        if (!isEnvValueConfigured(awgKey)) awgKey = syntheticNativeKey(DockerContainer::Awg2);
+        if (!isEnvValueConfigured(xrayKey)) xrayKey = syntheticNativeKey(DockerContainer::Xray);
+        if (!isEnvValueConfigured(wgKey)) wgKey = syntheticNativeKey(DockerContainer::WireGuard);
+        if (!isEnvValueConfigured(ovpnKey)) ovpnKey = syntheticImportKey(DockerContainer::OpenVpn, "OpenVPN Server");
+        if (!isEnvValueConfigured(cloakKey)) cloakKey = syntheticImportKey(DockerContainer::Cloak, "Cloak Server");
+        if (!isEnvValueConfigured(ssKey)) ssKey = syntheticImportKey(DockerContainer::SSXray, "ShadowSocks Server");
+        if (!isEnvValueConfigured(premKey)) {
+            const QJsonObject premium {
+                {configKey::configVersion, 2}, {"description", "Amnezia Premium"},
+                {"name", "Synthetic Premium"},
+                {"api_config", QJsonObject {{"service_type", "amnezia-premium"},
+                    {"service_protocol", "awg"}, {"user_country_code", "ZZ"}}},
+                {"auth_data", QJsonObject {{"api_key", "synthetic-api-key"}}}
+            };
+            premKey = QString::fromUtf8(QJsonDocument(premium).toJson(QJsonDocument::Compact));
         }
 
         QSignalSpy importFinishedSpy(m_coreController->m_importCoreController, &ImportController::importFinished);
@@ -114,6 +154,26 @@ private slots:
         serverImportTest(importFinishedSpy, defaultServerChangedSpy, cloakKey, 5, "Cloak Server");
         serverImportTest(importFinishedSpy, defaultServerChangedSpy, ssKey,    6, "ShadowSocks Server");
         serverImportTest(importFinishedSpy, defaultServerChangedSpy, premKey,  7, "Amnezia Premium");
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), 7);
+        QVERIFY(m_coreController->m_serversModel);
+        SecureServersRepository reopened(m_settings);
+        QCOMPARE(reopened.serversCount(), 7);
+        const auto defaultId = m_coreController->m_serversRepository->defaultServerId();
+        QCOMPARE(reopened.defaultServerId(), defaultId);
+        QStringList ids;
+        for (int row = 0; row < 7; ++row) {
+            const auto id = m_coreController->m_serversRepository->serverIdAt(row);
+            QVERIFY(!ids.contains(id));
+            ids.append(id);
+            QCOMPARE(reopened.serverIdAt(row), id);
+            const auto before = m_coreController->m_serversRepository->serverJsonById(id);
+            const auto after = reopened.serverJsonById(id);
+            QVERIFY(before && after);
+            QVERIFY(*before == *after);
+            const auto index = m_coreController->m_serversModel->index(row, 0);
+            QCOMPARE(m_coreController->m_serversModel->data(index, ServersModel::ServerIdRole).toString(), id);
+            QCOMPARE(m_coreController->m_serversModel->data(index, ServersModel::IsDefaultRole).toBool(), row == 6);
+        }
     }
 
     void testMultipleImportsRemoval() {

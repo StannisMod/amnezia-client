@@ -343,6 +343,15 @@ edited signal identity, model names/IDs/default flags, unchanged typed profile
 contents apart from description and repository reopen. Private record equality
 uses boolean assertions, not raw profile dumps. This is local storage/UI-model
 coverage, not network connectivity evidence.
+
+`MultipleImportsTest::testMultipleImports` now defaults missing inputs across
+all seven original categories to synthetic records (AWG2, Xray, WG, OpenVPN,
+Cloak, SSXray, Premium). External inputs remain per-category overrides. Checks
+include sequential signals/count/default, model names, stable unique row IDs,
+unique default flag and exact private record equality after reopen.
+OpenVPN/Cloak fixtures are storage profiles, not connectable certificate sets.
+Premium contains no working gateway endpoint: the missing gateway-client
+diagnostic is expected and remains visible; live gateway acceptance is separate.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
