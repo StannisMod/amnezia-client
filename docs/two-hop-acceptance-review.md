@@ -1,0 +1,59 @@
+# Two-hop acceptance review — 2026-11-27
+
+**Not merge-ready.** This is a local requirements/evidence reconciliation, not a
+complete security audit or a waiver of the original acceptance criteria.
+The external task specification remains `../TASK-TWO-HOP-VPN.md`.
+
+## Evidence boundaries
+
+| Boundary | Measured evidence | Remaining acceptance |
+| --- | --- | --- |
+| Adapter matrix | Historical IFW `d4e41…`: 49/49 controlled installed lanes | Does not transfer to current IFW; investigate unexplained original SS→OpenVPN UDP membership-pending failure |
+| Current production package | IFW `6afcee3c…`: SS→WG → OpenVPN TCP→protected AWG2 replacement, Qt 3/3, no skips, 199.792s; both generations removed/stopped replay checked | Selected Linux fixture only, not current full matrix |
+| Deployment/VPN integration | Both dispatch orders tested; installed replacement uses same production connection owner and rejects concurrent connect | Android `restoreConnection()` has a separate path; no reservation check there. Review supported restore/direct-connect paths before claiming platform-wide exclusion |
+| Ordinary workflows | Relinked CTest 36/36, 79.16s | LastTest.log contains 33 SKIP records: real SSH/setup, supplied-profile import/export, backup, live gateway/service, encryption and opt-in fixtures; suite-level PASS does not close these |
+| Cold bootstrap | IFW `893a7…`: both remote image stores empty/no public BuildKit/OCI preseed; WG→WG Qt 3/3, 295.831s | OS/Docker prerequisites preinstalled; bare-host installation and dependency-failure reliability not established |
+| Client routing/lifecycle | Controlled domain, include/exclude, large-flow, exit-loss, DIRECT survival, reload/UI/service-loss cases recorded in main evidence document | Not universal platform/protocol/failure coverage; no public Internet or actual OS reboot result |
+| Settings/component changes | Explicit destructive rebuild, ordered removal, new keys/pin/profile redistribution; Native single-server updater rejected; local MTU retains pin after repository reopen | No identity-preserving two-hop updater is claimed; remaining settings/navigation/restore paths require review |
+| Users/private state | Controlled issue/export/revoke/rotation and private transfer/replay tests | Current replacement run used USERS=0; do not credit it as a new all-protocol user-management run |
+| Localization | XML scan: “Two-hop”, “Manage two-hop pair”, “Change protocols or rebuild pair”, backend disconnect warning each absent from all 12 catalogs | Extract new contexts and translate/review under project conventions; `qsTr` alone is not localization acceptance |
+| Operational diagnostics | Persisted pair/phase and retryable errors exist | `advance()` still maps step failure to a generic message; UI does not establish required entry vs transit vs Internet cause/state distinction |
+| Backup/admin portability | Private installation records excluded; local recovery tested | Validate documented behavior for restoring device backup without deployment journal; no portable two-node SSH administration claim |
+
+Full package hashes and scenario limitations are in [two-hop-vpn.md](two-hop-vpn.md).
+Older incremental paragraphs there are historical, not current open/closed truth.
+
+## Locally actionable queue (no new credentials needed)
+
+1. Finish restore/direct-connect and user-operation connection-owner review;
+   add focused races for any uncovered production path, then affected tests.
+2. Implement bounded, secret-free operational diagnostics with explicit unknown/
+   stale states; test entry-unreachable, transit failure and no-exit-Internet
+   distinction instead of inferring current health from a completed journal.
+3. Update translation catalogs and validate extraction/completeness; review
+   settings navigation and destructive confirmation in the supported locales.
+4. Replace supplied-profile/backup-only skip dependencies with disposable
+   synthetic local fixtures where appropriate. Keep genuinely live tests separate.
+5. Add bounded membership reconciliation observations to an isolated targeted
+   SS rotation run. The historical raw failure log is no longer at its recorded
+   path; a possible-state regression is not a historical root-cause fix.
+6. Assess disposable KVM OS-reboot/bare-host tests using public cached images and
+   fresh private overlays. KVM availability alone is not reboot acceptance.
+7. After production fixes, bind fresh acceptance to the final source/package
+   identity. Do not rerun the full matrix merely to inflate evidence; do not
+   transfer historical 49/49 to a new package without an appropriate final gate.
+
+## Gates requiring external resources
+
+- Public entry and foreign-exit hosts, reviewed SSH/sudo access and authorization
+  to install/modify/reboot: real public TCP/UDP/DNS/exit IP, independent packet
+  observations, exit loss/recovery, host reboot and ordered cleanup.
+- Windows/macOS installed environments and other supported client-platform
+  runners: native service/routing, per-app where supported, reconnect/owner loss,
+  settings encryption, navigation and ordinary workflow regressions.
+- Real OS/physical reboot on the intended hosts/clients remains separate from
+  restarting containers/systemd fixtures. A disposable VM can close only its
+  measured VM scenario.
+
+No push/PR/merge has been authorized by the local-commit workflow. Test gates and
+review findings above must not be described as a merge-ready approval.

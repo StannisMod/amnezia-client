@@ -14,6 +14,10 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+Current requirement-by-requirement gaps and local next checks:
+[acceptance review](two-hop-acceptance-review.md). Historical suite PASS counts
+below include fixture-dependent skips; they are not full product acceptance.
+
 - Deployment dispatch and VPN connect are mutually exclusive on the production
   `ConnectionController`: the deployment owner reserves it before scheduling SSH
   and releases after completion/teardown; a queued VPN open also prevents a
