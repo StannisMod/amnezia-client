@@ -15,6 +15,7 @@
 #include "vpnConnection.h"
 #include "secureQSettings.h"
 #include "core/controllers/connectionController.h"
+#include "core/models/selfhosted/twoHopConnectionCheck.h"
 
 using namespace amnezia;
 using namespace amnezia::test;
@@ -110,6 +111,61 @@ private slots:
         QVERIFY(servers->setVpnHostName(id, ""));
         QCOMPARE(connections.prepareConnection(id, prepared, selected), ErrorCode::NoError);
         QCOMPARE(prepared.value(configKey::hostName).toString(), "192.0.2.10");
+    }
+
+    void testTwoHopNativeUpdateAndClientSettingsGuards() {
+        NativeServerConfig config;
+        config.description = "two-hop settings guard";
+        config.hostName = "127.0.0.1";
+        config.defaultContainer = DockerContainer::WireGuard;
+        ContainerConfig container;
+        container.container = config.defaultContainer;
+        WireGuardProtocolConfig protocol;
+        protocol.serverConfig.isThirdPartyConfig = true;
+        WireGuardClientConfig client{};
+        client.mtu = "1280";
+        protocol.setClientConfig(client);
+        container.protocolConfig = protocol;
+        const QString pairId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const TwoHopHealthEndpoint health {pairId, "10.200.0.1", 18081, QByteArray(32, 'k')};
+        container.twoHopHealth = health.toJson();
+        config.containers[config.defaultContainer] = container;
+        auto *repository = m_coreController->m_serversRepository;
+        QVERIFY(repository->saveTwoHopNativeDurably(pairId, config.toJson()));
+        const auto before = repository->serverJsonById(pairId);
+        QVERIFY(before);
+        auto *controller = m_coreController->m_installUiController;
+        qRegisterMetaType<ErrorCode>();
+        QSignalSpy error(controller, &InstallUiController::installationErrorOccurred);
+        QSignalSpy busy(controller, &InstallUiController::serverIsBusy);
+        QSignalSpy finished(controller, &InstallUiController::updateContainerFinished);
+        QSignalSpy edited(repository, &SecureServersRepository::serverEdited);
+        controller->updateProtocolSoftware(pairId, static_cast<int>(config.defaultContainer));
+        QCOMPARE(error.count(), 1);
+        QCOMPARE(error.first().first().toInt(), static_cast<int>(ErrorCode::ProtocolUpdateRejected));
+        QCOMPARE(busy.count(), 0); // Rejected synchronously before scheduling SSH.
+        QCOMPARE(finished.count(), 0);
+        QCOMPARE(edited.count(), 0);
+        QCOMPARE(repository->serverJsonById(pairId), before);
+
+        auto changed = container;
+        auto editedProtocol = protocol;
+        client.mtu = "1360";
+        editedProtocol.setClientConfig(client);
+        changed.protocolConfig = editedProtocol;
+        changed.twoHopHealth = QJsonObject {{"verificationKey", "must-not-replace-pin"}};
+        QCOMPARE(m_coreController->m_installController->updateClientConfig(
+                     pairId, config.defaultContainer, changed), ErrorCode::NoError);
+        QCOMPARE(changed.twoHopHealth, container.twoHopHealth);
+        const auto saved = repository->nativeConfig(pairId);
+        QVERIFY(saved);
+        QCOMPARE(saved->containerConfig(config.defaultContainer).twoHopHealth, container.twoHopHealth);
+        SecureServersRepository reopened(m_settings);
+        const auto persisted = reopened.nativeConfig(pairId);
+        QVERIFY(persisted);
+        QCOMPARE(persisted->containerConfig(config.defaultContainer).twoHopHealth, container.twoHopHealth);
+        QCOMPARE(persisted->containerConfig(config.defaultContainer).protocolConfig.getClientConfigJson()
+                     .value(configKey::mtu).toString(), QStringLiteral("1360"));
     }
 
     void testSoftwareUpdateWithSingleGlobalWorker_data() {
@@ -247,4 +303,3 @@ private slots:
 
 QTEST_MAIN(TestServerEdit)
 #include "testServerEdit.moc"
-
