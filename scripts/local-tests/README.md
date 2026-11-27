@@ -290,6 +290,12 @@ three-record default-selection sequence, including row IDs, unique default flags
 middle/default/last removal and reopened repository state. The model is required,
 not an optional skip condition. Shared fixtures are codec/repository inputs only,
 not live connection or server installation evidence.
+
+`DefaultServerChangeTest` defaults to the shared AWG2/Xray/WireGuard fixtures.
+It verifies selection signals, idempotent repeated selection, exactly one model
+default flag and unchanged profile records. Removal checks distinguish stable
+default identity from a shifted index, then verify final default clearing and an
+empty reopened repository. Per-protocol external overrides remain supported.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
