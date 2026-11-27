@@ -4702,11 +4702,11 @@ Create one from the current settings.</source>
     </message>
     <message>
         <source>Manage two-hop pair</source>
-        <translation type="unfinished" />
+        <translation>2홉 서버 쌍 관리</translation>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation type="unfinished" />
+        <translation>두 노드, 진입 서버 사용자, 비공개 프로필 및 안전한 순서에 따른 제거</translation>
     </message>
 </context>
 <context>
@@ -7266,278 +7266,279 @@ Remove the server from the app to continue.</source>
     <name>PageSetupWizardTopology</name>
     <message>
         <source>Choose VPN topology</source>
-        <translation type="unfinished" />
+        <translation>VPN 구성 방식 선택</translation>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation type="unfinished" />
+        <translation>표준 방식은 서버 한 대를 사용합니다. 2홉 방식은 진입 서버와 별도의 출구 서버를 통해 트래픽을 전달합니다.</translation>
     </message>
     <message>
         <source>Standard</source>
-        <translation type="unfinished" />
+        <translation>표준</translation>
     </message>
     <message>
         <source>Choose a protocol for one server</source>
-        <translation type="unfinished" />
+        <translation>서버 한 대에 사용할 프로토콜 선택</translation>
     </message>
     <message>
         <source>Two-hop</source>
-        <translation type="unfinished" />
+        <translation>2홉</translation>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation type="unfinished" />
+        <translation>기기 → 진입 → 출구. 진입 서버를 통한 직접 인터넷 연결로 전환하지 않음</translation>
     </message>
 </context>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
-        <translation type="unfinished" />
+        <translation>최신 검사에서 노드 간 구간의 준비 상태가 확인되었습니다. 기기 VPN의 ‘연결됨’ 상태를 확인하는 검사는 아닙니다.</translation>
     </message>
     <message>
         <source>Entry SSH control channel is unreachable. Transit and exit state are unknown.</source>
-        <translation type="unfinished" />
+        <translation>진입 서버의 SSH 제어 채널에 연결할 수 없습니다. 중계 및 출구 상태를 알 수 없습니다.</translation>
     </message>
     <message>
         <source>The exit authenticated a failed readiness check. Its configured Internet probes failed.</source>
-        <translation type="unfinished" />
+        <translation>출구 서버가 준비 상태 검사 실패를 알리는 인증된 응답을 보냈습니다. 해당 서버에 설정된 인터넷 연결 검사가 실패했습니다.</translation>
     </message>
     <message>
         <source>No authenticated hop response. Transit, exit availability or filtering may be responsible.</source>
-        <translation type="unfinished" />
+        <translation>노드 간 구간에서 인증된 응답을 받지 못했습니다. 중계, 출구 가용성 또는 필터링이 원인일 수 있습니다.</translation>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation type="unfinished" />
+        <translation>진입 서버의 중계 어댑터를 사용할 수 없습니다.</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
-        <translation type="unfinished" />
+        <translation>진단 결과가 만료되었습니다. 다시 검사하려면 새로 고치세요.</translation>
     </message>
     <message>
         <source>Diagnostic state is unknown. No current readiness is inferred.</source>
-        <translation type="unfinished" />
+        <translation>진단 상태를 알 수 없습니다. 현재 준비 상태는 확인되지 않았습니다.</translation>
     </message>
     <message>
         <source>Two-hop connection</source>
-        <translation type="unfinished" />
+        <translation>2홉 연결</translation>
     </message>
     <message>
         <source>Private two-hop profile</source>
-        <translation type="unfinished" />
+        <translation>비공개 2홉 프로필</translation>
     </message>
     <message>
         <source>Save AmneziaVPN config</source>
-        <translation type="unfinished" />
+        <translation>AmneziaVPN 구성 저장</translation>
     </message>
     <message>
         <source>Two-hop installation</source>
-        <translation type="unfinished" />
+        <translation>2홉 설치</translation>
     </message>
     <message>
         <source>Use two independent SSH logins. Verify both fingerprints before approving installation.</source>
-        <translation type="unfinished" />
+        <translation>서로 독립적인 두 SSH 로그인 정보를 사용하세요. 설치를 승인하기 전에 두 키 지문을 모두 확인하세요.</translation>
     </message>
     <message>
         <source>In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.</source>
-        <translation type="unfinished" />
+        <translation>개발 중: 2홉 배포에는 Linux x86-64 서버 두 대가 필요합니다. 모든 프로토콜 조합, 플랫폼 및 인터넷 연결에 대한 검증이 아직 완료되지 않았습니다. 운영 환경에서 사용하지 마세요.</translation>
     </message>
     <message>
         <source>Entry server</source>
-        <translation type="unfinished" />
+        <translation>진입 서버</translation>
     </message>
     <message>
         <source>Exit server</source>
-        <translation type="unfinished" />
+        <translation>출구 서버</translation>
     </message>
     <message>
         <source>Exit readiness DNS servers (1–4 IPv4 addresses)</source>
-        <translation type="unfinished" />
+        <translation>출구 준비 상태 검사에 사용할 DNS 서버(IPv4 주소 1~4개)</translation>
     </message>
     <message>
         <source>Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.</source>
-        <translation type="unfinished" />
+        <translation>출구를 통해 UDP와 TCP로 각각 검사합니다. 기기 DNS와 분할 터널링은 로컬 설정으로 유지됩니다.</translation>
     </message>
     <message>
         <source>Change protocols or rebuild pair</source>
-        <translation type="unfinished" />
+        <translation>프로토콜 변경 또는 서버 쌍 재생성</translation>
     </message>
     <message>
         <source>Retry saved replacement</source>
-        <translation type="unfinished" />
+        <translation>저장된 교체 작업 재시도</translation>
     </message>
     <message>
         <source>Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.</source>
-        <translation type="unfinished" />
+        <translation>위에서 새 프로토콜, 포트 또는 출구 준비 상태 검사에 사용할 DNS를 선택하세요. 교체하거나 다시 생성하면 기존 진입 서버를 먼저 제거한 다음 출구 서버를 제거합니다. 모든 기존 프로필이 작동을 멈추며, 각 기기에 새 프로필이 필요합니다. 서비스 중단이 발생하는 업데이트이며 자동 롤백은 지원하지 않습니다.</translation>
     </message>
     <message>
         <source>Review destructive replacement</source>
-        <translation type="unfinished" />
+        <translation>기존 서버 쌍을 제거하는 교체 작업 검토</translation>
     </message>
     <message>
         <source>Cancel settings changes</source>
-        <translation type="unfinished" />
+        <translation>설정 변경 취소</translation>
     </message>
     <message>
         <source>Review SSH fingerprints</source>
-        <translation type="unfinished" />
+        <translation>SSH 키 지문 검토</translation>
     </message>
     <message>
         <source>Approve both keys and install</source>
-        <translation type="unfinished" />
+        <translation>두 키를 모두 승인하고 설치</translation>
     </message>
     <message>
         <source>Enter one to four exit readiness DNS IPv4 addresses.</source>
-        <translation type="unfinished" />
+        <translation>출구 준비 상태 검사에 사용할 DNS 서버의 IPv4 주소를 1~4개 입력하세요.</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation type="unfinished" />
+        <translation>이 설치를 저장할 수 없습니다. 선택한 설정을 확인하세요.</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
-        <translation type="unfinished" />
+        <translation>이 SSH 로그인 정보로 저장된 서버 쌍 작업 재개</translation>
     </message>
     <message>
         <source>The logins do not match the saved pair.</source>
-        <translation type="unfinished" />
+        <translation>로그인 정보가 저장된 서버 쌍과 일치하지 않습니다.</translation>
     </message>
     <message>
         <source>Installation state: %1. VPN Connected is verified separately through the exit.</source>
-        <translation type="unfinished" />
+        <translation>설치 상태: %1. VPN의 ‘연결됨’ 상태는 출구를 통해 별도로 확인합니다.</translation>
     </message>
     <message>
         <source>Saved pair: %1
 Step: %2</source>
-        <translation type="unfinished" />
+        <translation>저장된 서버 쌍: %1
+단계: %2</translation>
     </message>
     <message>
         <source>Refresh entry and hop diagnostics</source>
-        <translation type="unfinished" />
+        <translation>진입 및 노드 간 구간 진단 새로 고침</translation>
     </message>
     <message>
         <source>Entry users</source>
-        <translation type="unfinished" />
+        <translation>진입 서버 사용자</translation>
     </message>
     <message>
         <source>Refresh users</source>
-        <translation type="unfinished" />
+        <translation>사용자 목록 새로 고침</translation>
     </message>
     <message>
         <source>Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.</source>
-        <translation type="unfinished" />
+        <translation>Shadowsocks는 하나의 공유 비밀번호를 사용합니다. 비밀번호를 변경하면 개별 사용자가 아니라 모든 기존 프로필 사본이 폐기됩니다. 변경 적용이 확인된 후에만 이 기기를 업데이트하며, 다른 모든 기기에는 새 프로필이 필요합니다.</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished" />
+        <translation>사용자 이름</translation>
     </message>
     <message>
         <source>Add user</source>
-        <translation type="unfinished" />
+        <translation>사용자 추가</translation>
     </message>
     <message>
         <source>Rotate shared password and revoke all old profiles</source>
-        <translation type="unfinished" />
+        <translation>공유 비밀번호 변경 및 모든 기존 프로필 폐기</translation>
     </message>
     <message>
         <source> (revoked)</source>
-        <translation type="unfinished" />
+        <translation> (폐기됨)</translation>
     </message>
     <message>
         <source>Share</source>
-        <translation type="unfinished" />
+        <translation>공유</translation>
     </message>
     <message>
         <source>Revoke</source>
-        <translation type="unfinished" />
+        <translation>폐기</translation>
     </message>
     <message>
         <source>Retry saved user operation</source>
-        <translation type="unfinished" />
+        <translation>저장된 사용자 작업 재시도</translation>
     </message>
     <message>
         <source>Cancel saved profile export</source>
-        <translation type="unfinished" />
+        <translation>저장된 프로필 내보내기 취소</translation>
     </message>
     <message>
         <source>Keep edited local settings and retry rotation</source>
-        <translation type="unfinished" />
+        <translation>수정한 로컬 설정을 유지하고 비밀번호 변경 재시도</translation>
     </message>
     <message>
         <source>Retry current step</source>
-        <translation type="unfinished" />
+        <translation>현재 단계 재시도</translation>
     </message>
     <message>
         <source>Stop pair: entry first, then exit</source>
-        <translation type="unfinished" />
+        <translation>서버 쌍 중지: 진입을 먼저 중지한 다음 출구 중지</translation>
     </message>
     <message>
         <source>Cannot save the stop request. Retry after the current action returns.</source>
-        <translation type="unfinished" />
+        <translation>중지 요청을 저장할 수 없습니다. 현재 작업이 끝나면 다시 시도하세요.</translation>
     </message>
     <message>
         <source>Replace the pair and revoke all profiles?</source>
-        <translation type="unfinished" />
+        <translation>서버 쌍을 교체하고 모든 프로필을 폐기할까요?</translation>
     </message>
     <message>
         <source>The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.</source>
-        <translation type="unfinished" />
+        <translation>새 설정을 설치하기 전에 기존 서버 쌍의 진입을 먼저 제거한 다음 출구를 제거합니다. 새 키와 출구 식별 정보가 생성됩니다. 모든 기기에 새 프로필을 배포하세요. 작업이 완료될 때까지 두 노드 모두에 대한 SSH 접근 권한을 유지하세요.</translation>
     </message>
     <message>
         <source>Disconnect the VPN and finish any pending operation before replacing the pair.</source>
-        <translation type="unfinished" />
+        <translation>서버 쌍을 교체하기 전에 VPN 연결을 끊고 진행 중인 작업을 모두 완료하세요.</translation>
     </message>
     <message>
         <source>Cannot save the replacement. The old pair is not replaced; retry any saved operation.</source>
-        <translation type="unfinished" />
+        <translation>교체 작업을 저장할 수 없습니다. 기존 서버 쌍은 교체되지 않았습니다. 저장된 작업이 있으면 다시 시도하세요.</translation>
     </message>
     <message>
         <source>Keep your local changes?</source>
-        <translation type="unfinished" />
+        <translation>로컬 변경 사항을 유지할까요?</translation>
     </message>
     <message>
         <source>Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.</source>
-        <translation type="unfinished" />
+        <translation>현재 이름과 DNS 설정을 유지하면서 저장된 비밀번호 변경 작업을 다시 시도합니다. 연결 주소, 자격 증명 및 출구 식별 정보는 변경되지 않아야 합니다. 새 비밀번호 변경 작업을 시작하는 것은 아닙니다.</translation>
     </message>
     <message>
         <source>Revoke every shared profile?</source>
-        <translation type="unfinished" />
+        <translation>공유 프로필의 모든 사본을 폐기할까요?</translation>
     </message>
     <message>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
-        <translation type="unfinished" />
+        <translation>현재 Shadowsocks 비밀번호를 사용하는 모든 기기가 접근 권한을 잃습니다. 이 기기에는 검증된 새 프로필이 저장됩니다. 비밀번호 변경 후 다른 기기에 새 프로필을 공유하세요.</translation>
     </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
     <message>
         <source>SSH host</source>
-        <translation type="unfinished" />
+        <translation>SSH 호스트</translation>
     </message>
     <message>
         <source>SSH username</source>
-        <translation type="unfinished" />
+        <translation>SSH 사용자 이름</translation>
     </message>
     <message>
         <source>SSH port</source>
-        <translation type="unfinished" />
+        <translation>SSH 포트</translation>
     </message>
     <message>
         <source>Password or SSH private key</source>
-        <translation type="unfinished" />
+        <translation>비밀번호 또는 SSH 개인 키</translation>
     </message>
     <message>
         <source>VPN protocol</source>
-        <translation type="unfinished" />
+        <translation>VPN 프로토콜</translation>
     </message>
     <message>
         <source>Generate AWG 3 header protection key (compatible clients required)</source>
-        <translation type="unfinished" />
+        <translation>AWG 3 헤더 보호 키 생성(호환 클라이언트 필요)</translation>
     </message>
     <message>
         <source>VPN port</source>
-        <translation type="unfinished" />
+        <translation>VPN 포트</translation>
     </message>
 </context>
 <context>
@@ -7548,55 +7549,59 @@ Step: %2</source>
 
 Exit: %3
 %4</source>
-        <translation type="unfinished" />
+        <translation>진입: %1
+%2
+
+출구: %3
+%4</translation>
     </message>
     <message>
         <source>The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.</source>
-        <translation type="unfinished" />
+        <translation>기존 서버 쌍이 제거되었습니다. 확인한 두 SSH 로그인 정보를 다시 입력하고 저장된 교체 작업을 다시 시도하세요.</translation>
     </message>
     <message>
         <source>Invalid SSH credentials.</source>
-        <translation type="unfinished" />
+        <translation>SSH 자격 증명이 올바르지 않습니다.</translation>
     </message>
     <message>
         <source>Cannot discover both SSH identities.</source>
-        <translation type="unfinished" />
+        <translation>두 노드의 SSH 식별 정보를 가져올 수 없습니다.</translation>
     </message>
     <message>
         <source>Disconnect the VPN before advancing the two-hop deployment.</source>
-        <translation type="unfinished" />
+        <translation>2홉 배포를 계속하기 전에 VPN 연결을 끊으세요.</translation>
     </message>
     <message>
         <source>Cannot resume the saved replacement removal.</source>
-        <translation type="unfinished" />
+        <translation>저장된 교체 작업의 제거 단계를 재개할 수 없습니다.</translation>
     </message>
     <message>
         <source>Cannot finish clearing this pair's private transfer cache. Retry.</source>
-        <translation type="unfinished" />
+        <translation>이 서버 쌍의 비공개 전송 캐시 정리를 완료할 수 없습니다. 다시 시도하세요.</translation>
     </message>
     <message>
         <source>Two-hop step failed. The saved operation can be retried.</source>
-        <translation type="unfinished" />
+        <translation>2홉 배포 단계가 실패했습니다. 저장된 작업을 다시 시도할 수 있습니다.</translation>
     </message>
     <message>
         <source>Cannot save the pending private profile export.</source>
-        <translation type="unfinished" />
+        <translation>대기 중인 비공개 프로필 내보내기 작업을 저장할 수 없습니다.</translation>
     </message>
     <message>
         <source>Cannot save the profile export cancellation.</source>
-        <translation type="unfinished" />
+        <translation>프로필 내보내기 취소를 저장할 수 없습니다.</translation>
     </message>
     <message>
         <source>Cannot save the user operation acknowledgement. Retry the saved operation.</source>
-        <translation type="unfinished" />
+        <translation>사용자 작업 확인 기록을 저장할 수 없습니다. 저장된 작업을 다시 시도하세요.</translation>
     </message>
     <message>
         <source>Cannot save the private profile export acknowledgement.</source>
-        <translation type="unfinished" />
+        <translation>비공개 프로필 내보내기 확인 기록을 저장할 수 없습니다.</translation>
     </message>
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
-        <translation type="unfinished" />
+        <translation>2홉 사용자 작업이 실패했습니다. 저장된 작업을 다시 시도하세요. 직접 인터넷 연결로의 대체 경로는 활성화되지 않습니다.</translation>
     </message>
 </context>
 </TS>
