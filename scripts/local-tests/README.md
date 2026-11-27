@@ -276,6 +276,13 @@ AWG2 and Xray Native fixtures, with per-protocol external overrides retained.
 Both rows check invalid indices and an absent UUID: no removal/edit/default
 signals, no new record, unchanged original record/default identity/model count,
 and unchanged state after repository reopen. The empty-repository case remains.
+
+`SignalOrderTest` uses the shared synthetic AWG2/Xray fixtures by default, with
+external overrides retained. Import checks actual `serverAdded → importFinished`
+order and record visibility; deleting the default checks
+`defaultServerChanged → serverRemoved`, signal arguments and coherent in-memory
+repository state during callbacks, followed by repository reopen. This does not
+claim that storage is already synchronized at every intermediate signal.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
