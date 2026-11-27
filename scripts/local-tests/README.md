@@ -270,6 +270,12 @@ apart from description, followed by repository reopen. Only whitespace in the
 JSON-encoded `last_config` is normalized for comparison; all client fields,
 native-config strings and health metadata remain compared. External AWG input
 is still supported for the ordinary row; the pinned row is always synthetic.
+
+`ServerEdgeCasesTest::testInvalidIndexOperations` defaults to shared synthetic
+AWG2 and Xray Native fixtures, with per-protocol external overrides retained.
+Both rows check invalid indices and an absent UUID: no removal/edit/default
+signals, no new record, unchanged original record/default identity/model count,
+and unchanged state after repository reopen. The empty-repository case remains.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
