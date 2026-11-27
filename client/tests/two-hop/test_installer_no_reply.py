@@ -60,18 +60,29 @@ class InstalledNoReplyTest(unittest.TestCase):
             reserved.bind(("127.0.0.1", 0))
             port = reserved.getsockname()[1]
             # Bound but not listening: no process can acquire this port.
-            self.assertTrue(self.predicate()(port, "tcp", "127.0.0.1"))
+            predicate = self.predicate()
+            self.assertTrue(predicate(port, "tcp", "127.0.0.1"))
+            self.assertEqual(predicate.reason, "socket_error")
 
     def test_silent_udp_is_no_reply(self):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as silent:
             silent.bind(("127.0.0.1", 0))
-            self.assertTrue(self.predicate()(silent.getsockname()[1], "udp", "127.0.0.1"))
+            predicate = self.predicate()
+            self.assertTrue(predicate(silent.getsockname()[1], "udp", "127.0.0.1"))
+            self.assertEqual(predicate.reason, "timeout")
 
     def test_failed_device_execution_is_not_blocking_evidence(self):
         def failure(args, check=False):
             return subprocess.CompletedProcess(args, 125)
 
         self.assertFalse(self.predicate(failure)(23000, "tcp", "127.0.0.1"))
+
+    def test_untrusted_probe_output_is_not_diagnostic(self):
+        def failure(args, check=False):
+            return subprocess.CompletedProcess(args, 0, stdout=b"private diagnostic sentinel")
+        predicate = self.predicate(failure)
+        self.assertTrue(predicate(23000, "tcp", "127.0.0.1"))
+        self.assertEqual(predicate.reason, "unknown")
 
 
 if __name__ == "__main__":

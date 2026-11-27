@@ -216,9 +216,15 @@ def app_acceptance(client, exit_host, health, resolver, entry_host=None):
             "try:\n"
             " s.connect((sys.argv[1],int(sys.argv[2])));s.sendall(os.urandom(16).hex().encode())\n"
             " reply=s.recv(256)\n"
-            "except OSError: sys.exit(0)\n"
+            "except TimeoutError:\n"
+            " print('timeout');sys.exit(0)\n"
+            "except OSError:\n"
+            " print('socket_error');sys.exit(0)\n"
+            "if not reply: print('eof')\n"
             "sys.exit(74 if reply else 0)\n",
             target, str(port), transport], check=False)
+        reason = (result.stdout or b"").strip()
+        no_reply.reason = reason.decode() if reason in (b"timeout", b"socket_error", b"eof") else "unknown"
         return result.returncode == 0
 
     def signal_owned_helper(action, expected=None):
@@ -265,7 +271,7 @@ print(json.dumps(owner,sort_keys=True))
             require_large_flows(client, resolver, exit_address)
         for transport in ("udp", "tcp"):
             if no_reply(23000, transport, resolver):
-                raise RuntimeError("blocked_probe_positive_control_failed")
+                raise RuntimeError("blocked_probe_positive_control_failed_" + transport + "_" + no_reply.reason)
     if os.environ.get("AMNEZIA_TWO_HOP_INSTALL_SERVICE_CRASH") == "1":
         from installer_service_crash_acceptance import service_crash
         service_crash(client, lambda transport: no_reply(23000, transport, resolver),
