@@ -879,6 +879,10 @@ private slots:
             << QString::fromUtf8("تشخیصی حالت نامعلوم ہے۔ موجودہ تیاری کی تصدیق نہیں ہوئی۔")
             << QString::fromUtf8("داخلہ: %1\n%2\n\nخروج: %3\n%4")
             << QString::fromUtf8("دو ہاپ");
+        QTest::newRow("th_TH") << QString("th_TH")
+            << QString::fromUtf8("ไม่ทราบสถานะการวินิจฉัย ยังไม่ยืนยันความพร้อมใช้งานในขณะนี้")
+            << QString::fromUtf8("ขาเข้า: %1\n%2\n\nขาออก: %3\n%4")
+            << QString::fromUtf8("สองฮอป");
     }
     void diagnosticQmlLoadsRealCatalog()
     {

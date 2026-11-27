@@ -4702,11 +4702,11 @@ Create one from the current settings.</source>
     </message>
     <message>
         <source>Manage two-hop pair</source>
-        <translation type="unfinished" />
+        <translation>จัดการคู่เซิร์ฟเวอร์แบบสองฮอป</translation>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation type="unfinished" />
+        <translation>ทั้งสองโหนด ผู้ใช้เซิร์ฟเวอร์ขาเข้า โปรไฟล์ส่วนตัว และการลบตามลำดับที่ปลอดภัย</translation>
     </message>
 </context>
 <context>
@@ -7266,278 +7266,279 @@ Remove the server from the app to continue.</source>
     <name>PageSetupWizardTopology</name>
     <message>
         <source>Choose VPN topology</source>
-        <translation type="unfinished" />
+        <translation>เลือกโครงสร้าง VPN</translation>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation type="unfinished" />
+        <translation>โหมดมาตรฐานใช้เซิร์ฟเวอร์หนึ่งเครื่อง โหมดสองฮอปส่งทราฟฟิกผ่านเซิร์ฟเวอร์ขาเข้าและเซิร์ฟเวอร์ขาออกที่แยกจากกัน</translation>
     </message>
     <message>
         <source>Standard</source>
-        <translation type="unfinished" />
+        <translation>มาตรฐาน</translation>
     </message>
     <message>
         <source>Choose a protocol for one server</source>
-        <translation type="unfinished" />
+        <translation>เลือกโปรโตคอลสำหรับเซิร์ฟเวอร์หนึ่งเครื่อง</translation>
     </message>
     <message>
         <source>Two-hop</source>
-        <translation type="unfinished" />
+        <translation>สองฮอป</translation>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation type="unfinished" />
+        <translation>อุปกรณ์ → ขาเข้า → ขาออก โดยไม่สลับไปออกอินเทอร์เน็ตโดยตรงผ่านเซิร์ฟเวอร์ขาเข้า</translation>
     </message>
 </context>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
-        <translation type="unfinished" />
+        <translation>ผลตรวจล่าสุดยืนยันว่าลิงก์ระหว่างโหนดพร้อมใช้งาน นี่ไม่ใช่การตรวจสถานะ VPN «เชื่อมต่อแล้ว» ของอุปกรณ์</translation>
     </message>
     <message>
         <source>Entry SSH control channel is unreachable. Transit and exit state are unknown.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถเข้าถึงช่องควบคุม SSH ของเซิร์ฟเวอร์ขาเข้าได้ ไม่ทราบสถานะการส่งต่อระหว่างโหนดและขาออก</translation>
     </message>
     <message>
         <source>The exit authenticated a failed readiness check. Its configured Internet probes failed.</source>
-        <translation type="unfinished" />
+        <translation>เซิร์ฟเวอร์ขาออกส่งคำตอบที่ยืนยันตัวตนแล้วว่าการตรวจความพร้อมล้มเหลว การทดสอบอินเทอร์เน็ตที่ตั้งค่าไว้บนเซิร์ฟเวอร์นั้นไม่ผ่าน</translation>
     </message>
     <message>
         <source>No authenticated hop response. Transit, exit availability or filtering may be responsible.</source>
-        <translation type="unfinished" />
+        <translation>ไม่ได้รับคำตอบที่ยืนยันตัวตนแล้วจากลิงก์ระหว่างโหนด สาเหตุอาจเป็นการส่งต่อระหว่างโหนด ความพร้อมของขาออก หรือการกรองทราฟฟิก</translation>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation type="unfinished" />
+        <translation>อะแดปเตอร์ส่งต่อระหว่างโหนดบนเซิร์ฟเวอร์ขาเข้าไม่พร้อมใช้งาน</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
-        <translation type="unfinished" />
+        <translation>ผลการวินิจฉัยหมดอายุแล้ว โปรดรีเฟรชเพื่อตรวจอีกครั้ง</translation>
     </message>
     <message>
         <source>Diagnostic state is unknown. No current readiness is inferred.</source>
-        <translation type="unfinished" />
+        <translation>ไม่ทราบสถานะการวินิจฉัย ยังไม่ยืนยันความพร้อมใช้งานในขณะนี้</translation>
     </message>
     <message>
         <source>Two-hop connection</source>
-        <translation type="unfinished" />
+        <translation>การเชื่อมต่อแบบสองฮอป</translation>
     </message>
     <message>
         <source>Private two-hop profile</source>
-        <translation type="unfinished" />
+        <translation>โปรไฟล์สองฮอปส่วนตัว</translation>
     </message>
     <message>
         <source>Save AmneziaVPN config</source>
-        <translation type="unfinished" />
+        <translation>บันทึกการกำหนดค่า AmneziaVPN</translation>
     </message>
     <message>
         <source>Two-hop installation</source>
-        <translation type="unfinished" />
+        <translation>การติดตั้งแบบสองฮอป</translation>
     </message>
     <message>
         <source>Use two independent SSH logins. Verify both fingerprints before approving installation.</source>
-        <translation type="unfinished" />
+        <translation>ใช้ข้อมูลเข้าสู่ระบบ SSH แยกกันสำหรับทั้งสองโหนด ตรวจสอบลายนิ้วมือของคีย์ทั้งสองก่อนอนุมัติการติดตั้ง</translation>
     </message>
     <message>
         <source>In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.</source>
-        <translation type="unfinished" />
+        <translation>อยู่ระหว่างการพัฒนา: การติดตั้งแบบสองฮอปต้องใช้เซิร์ฟเวอร์ Linux x86-64 สองเครื่อง การตรวจรับชุดโปรโตคอล แพลตฟอร์ม และการเข้าถึงอินเทอร์เน็ตอย่างครบถ้วนยังไม่เสร็จสิ้น ห้ามใช้ในระบบงานจริง</translation>
     </message>
     <message>
         <source>Entry server</source>
-        <translation type="unfinished" />
+        <translation>เซิร์ฟเวอร์ขาเข้า</translation>
     </message>
     <message>
         <source>Exit server</source>
-        <translation type="unfinished" />
+        <translation>เซิร์ฟเวอร์ขาออก</translation>
     </message>
     <message>
         <source>Exit readiness DNS servers (1–4 IPv4 addresses)</source>
-        <translation type="unfinished" />
+        <translation>เซิร์ฟเวอร์ DNS สำหรับตรวจความพร้อมของขาออก (ที่อยู่ IPv4 1–4 รายการ)</translation>
     </message>
     <message>
         <source>Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.</source>
-        <translation type="unfinished" />
+        <translation>ตรวจผ่านขาออกโดยใช้ทั้ง UDP และ TCP ส่วน DNS ของอุปกรณ์และการแยกทราฟฟิกเข้าทันเนลยังคงเป็นการตั้งค่าในอุปกรณ์</translation>
     </message>
     <message>
         <source>Change protocols or rebuild pair</source>
-        <translation type="unfinished" />
+        <translation>เปลี่ยนโปรโตคอลหรือสร้างคู่เซิร์ฟเวอร์ใหม่</translation>
     </message>
     <message>
         <source>Retry saved replacement</source>
-        <translation type="unfinished" />
+        <translation>ลองดำเนินการแทนที่ที่บันทึกไว้อีกครั้ง</translation>
     </message>
     <message>
         <source>Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.</source>
-        <translation type="unfinished" />
+        <translation>เลือกโปรโตคอล พอร์ต หรือ DNS สำหรับตรวจความพร้อมของขาออกใหม่ด้านบน การแทนที่หรือสร้างใหม่จะลบขาเข้าเดิมก่อน แล้วจึงลบขาออก โปรไฟล์เดิมทั้งหมดจะใช้งานไม่ได้ ทุกอุปกรณ์ต้องใช้โปรไฟล์ใหม่ การอัปเดตนี้ทำให้บริการหยุดชะงักและไม่มีการย้อนกลับอัตโนมัติ</translation>
     </message>
     <message>
         <source>Review destructive replacement</source>
-        <translation type="unfinished" />
+        <translation>ตรวจสอบการแทนที่ที่จะลบคู่เซิร์ฟเวอร์เดิม</translation>
     </message>
     <message>
         <source>Cancel settings changes</source>
-        <translation type="unfinished" />
+        <translation>ยกเลิกการเปลี่ยนแปลงการตั้งค่า</translation>
     </message>
     <message>
         <source>Review SSH fingerprints</source>
-        <translation type="unfinished" />
+        <translation>ตรวจสอบลายนิ้วมือคีย์ SSH</translation>
     </message>
     <message>
         <source>Approve both keys and install</source>
-        <translation type="unfinished" />
+        <translation>อนุมัติคีย์ทั้งสองและติดตั้ง</translation>
     </message>
     <message>
         <source>Enter one to four exit readiness DNS IPv4 addresses.</source>
-        <translation type="unfinished" />
+        <translation>ป้อนที่อยู่ IPv4 ของเซิร์ฟเวอร์ DNS สำหรับตรวจความพร้อมของขาออก 1 ถึง 4 รายการ</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถบันทึกการติดตั้งนี้ได้ โปรดตรวจสอบการตั้งค่าที่เลือก</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
-        <translation type="unfinished" />
+        <translation>ดำเนินงานกับคู่เซิร์ฟเวอร์ที่บันทึกไว้ต่อโดยใช้ข้อมูลเข้าสู่ระบบ SSH นี้</translation>
     </message>
     <message>
         <source>The logins do not match the saved pair.</source>
-        <translation type="unfinished" />
+        <translation>ข้อมูลเข้าสู่ระบบไม่ตรงกับคู่เซิร์ฟเวอร์ที่บันทึกไว้</translation>
     </message>
     <message>
         <source>Installation state: %1. VPN Connected is verified separately through the exit.</source>
-        <translation type="unfinished" />
+        <translation>สถานะการติดตั้ง: %1 สถานะ VPN «เชื่อมต่อแล้ว» จะได้รับการตรวจสอบแยกต่างหากผ่านขาออก</translation>
     </message>
     <message>
         <source>Saved pair: %1
 Step: %2</source>
-        <translation type="unfinished" />
+        <translation>คู่เซิร์ฟเวอร์ที่บันทึกไว้: %1
+ขั้นตอน: %2</translation>
     </message>
     <message>
         <source>Refresh entry and hop diagnostics</source>
-        <translation type="unfinished" />
+        <translation>รีเฟรชการวินิจฉัยขาเข้าและลิงก์ระหว่างโหนด</translation>
     </message>
     <message>
         <source>Entry users</source>
-        <translation type="unfinished" />
+        <translation>ผู้ใช้เซิร์ฟเวอร์ขาเข้า</translation>
     </message>
     <message>
         <source>Refresh users</source>
-        <translation type="unfinished" />
+        <translation>รีเฟรชรายชื่อผู้ใช้</translation>
     </message>
     <message>
         <source>Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.</source>
-        <translation type="unfinished" />
+        <translation>Shadowsocks ใช้รหัสผ่านร่วมกันเพียงชุดเดียว การเปลี่ยนรหัสผ่านจะเพิกถอนสำเนาเดิมทั้งหมด ไม่ใช่ผู้ใช้รายใดรายหนึ่ง อุปกรณ์นี้จะอัปเดตหลังจากตรวจสอบแล้วว่าการเปลี่ยนแปลงมีผล ทุกอุปกรณ์อื่นต้องใช้โปรไฟล์ใหม่</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished" />
+        <translation>ชื่อผู้ใช้</translation>
     </message>
     <message>
         <source>Add user</source>
-        <translation type="unfinished" />
+        <translation>เพิ่มผู้ใช้</translation>
     </message>
     <message>
         <source>Rotate shared password and revoke all old profiles</source>
-        <translation type="unfinished" />
+        <translation>เปลี่ยนรหัสผ่านที่ใช้ร่วมกันและเพิกถอนโปรไฟล์เดิมทั้งหมด</translation>
     </message>
     <message>
         <source> (revoked)</source>
-        <translation type="unfinished" />
+        <translation> (เพิกถอนแล้ว)</translation>
     </message>
     <message>
         <source>Share</source>
-        <translation type="unfinished" />
+        <translation>แชร์</translation>
     </message>
     <message>
         <source>Revoke</source>
-        <translation type="unfinished" />
+        <translation>เพิกถอน</translation>
     </message>
     <message>
         <source>Retry saved user operation</source>
-        <translation type="unfinished" />
+        <translation>ลองดำเนินการกับผู้ใช้ที่บันทึกไว้อีกครั้ง</translation>
     </message>
     <message>
         <source>Cancel saved profile export</source>
-        <translation type="unfinished" />
+        <translation>ยกเลิกการส่งออกโปรไฟล์ที่บันทึกไว้</translation>
     </message>
     <message>
         <source>Keep edited local settings and retry rotation</source>
-        <translation type="unfinished" />
+        <translation>เก็บการตั้งค่าในอุปกรณ์ที่แก้ไขแล้วและลองเปลี่ยนรหัสผ่านอีกครั้ง</translation>
     </message>
     <message>
         <source>Retry current step</source>
-        <translation type="unfinished" />
+        <translation>ลองขั้นตอนปัจจุบันอีกครั้ง</translation>
     </message>
     <message>
         <source>Stop pair: entry first, then exit</source>
-        <translation type="unfinished" />
+        <translation>หยุดคู่เซิร์ฟเวอร์: ขาเข้าก่อน แล้วจึงขาออก</translation>
     </message>
     <message>
         <source>Cannot save the stop request. Retry after the current action returns.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถบันทึกคำขอหยุดได้ โปรดลองอีกครั้งหลังจากการดำเนินการปัจจุบันเสร็จสิ้น</translation>
     </message>
     <message>
         <source>Replace the pair and revoke all profiles?</source>
-        <translation type="unfinished" />
+        <translation>แทนที่คู่เซิร์ฟเวอร์และเพิกถอนโปรไฟล์ทั้งหมดหรือไม่?</translation>
     </message>
     <message>
         <source>The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.</source>
-        <translation type="unfinished" />
+        <translation>คู่เซิร์ฟเวอร์เดิมจะถูกลบโดยลบขาเข้าก่อน แล้วจึงลบขาออก ก่อนติดตั้งการตั้งค่าใหม่ ระบบจะสร้างคีย์และตัวระบุขาออกใหม่ แจกจ่ายโปรไฟล์ใหม่ให้ทุกอุปกรณ์ และคงสิทธิ์เข้าถึง SSH ของทั้งสองโหนดไว้จนกว่าจะเสร็จสิ้น</translation>
     </message>
     <message>
         <source>Disconnect the VPN and finish any pending operation before replacing the pair.</source>
-        <translation type="unfinished" />
+        <translation>ตัดการเชื่อมต่อ VPN และทำงานที่ค้างอยู่ให้เสร็จก่อนแทนที่คู่เซิร์ฟเวอร์</translation>
     </message>
     <message>
         <source>Cannot save the replacement. The old pair is not replaced; retry any saved operation.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถบันทึกการแทนที่ได้ คู่เซิร์ฟเวอร์เดิมยังไม่ได้ถูกแทนที่ หากมีการดำเนินการที่บันทึกไว้ ให้ลองอีกครั้ง</translation>
     </message>
     <message>
         <source>Keep your local changes?</source>
-        <translation type="unfinished" />
+        <translation>เก็บการเปลี่ยนแปลงในอุปกรณ์ของคุณไว้หรือไม่?</translation>
     </message>
     <message>
         <source>Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.</source>
-        <translation type="unfinished" />
+        <translation>ลองเปลี่ยนรหัสผ่านตามการดำเนินการที่บันทึกไว้อีกครั้ง โดยคงชื่อและการตั้งค่า DNS ปัจจุบันไว้ จุดเชื่อมต่อ ข้อมูลรับรอง และตัวระบุขาออกต้องไม่เปลี่ยนแปลง การดำเนินการนี้ไม่ใช่การเริ่มเปลี่ยนรหัสผ่านรอบใหม่</translation>
     </message>
     <message>
         <source>Revoke every shared profile?</source>
-        <translation type="unfinished" />
+        <translation>เพิกถอนสำเนาทั้งหมดของโปรไฟล์ที่ใช้ร่วมกันหรือไม่?</translation>
     </message>
     <message>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
-        <translation type="unfinished" />
+        <translation>ทุกอุปกรณ์ที่ใช้รหัสผ่าน Shadowsocks ปัจจุบันจะสูญเสียสิทธิ์เข้าถึง อุปกรณ์นี้จะบันทึกโปรไฟล์ใหม่ที่ตรวจสอบแล้ว หลังเปลี่ยนรหัสผ่านให้แชร์โปรไฟล์ใหม่กับอุปกรณ์อื่น</translation>
     </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
     <message>
         <source>SSH host</source>
-        <translation type="unfinished" />
+        <translation>โฮสต์ SSH</translation>
     </message>
     <message>
         <source>SSH username</source>
-        <translation type="unfinished" />
+        <translation>ชื่อผู้ใช้ SSH</translation>
     </message>
     <message>
         <source>SSH port</source>
-        <translation type="unfinished" />
+        <translation>พอร์ต SSH</translation>
     </message>
     <message>
         <source>Password or SSH private key</source>
-        <translation type="unfinished" />
+        <translation>รหัสผ่านหรือคีย์ส่วนตัว SSH</translation>
     </message>
     <message>
         <source>VPN protocol</source>
-        <translation type="unfinished" />
+        <translation>โปรโตคอล VPN</translation>
     </message>
     <message>
         <source>Generate AWG 3 header protection key (compatible clients required)</source>
-        <translation type="unfinished" />
+        <translation>สร้างคีย์ป้องกันส่วนหัว AWG 3 (ต้องใช้ไคลเอนต์ที่รองรับ)</translation>
     </message>
     <message>
         <source>VPN port</source>
-        <translation type="unfinished" />
+        <translation>พอร์ต VPN</translation>
     </message>
 </context>
 <context>
@@ -7548,55 +7549,59 @@ Step: %2</source>
 
 Exit: %3
 %4</source>
-        <translation type="unfinished" />
+        <translation>ขาเข้า: %1
+%2
+
+ขาออก: %3
+%4</translation>
     </message>
     <message>
         <source>The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.</source>
-        <translation type="unfinished" />
+        <translation>คู่เซิร์ฟเวอร์เดิมถูกลบแล้ว ป้อนข้อมูลเข้าสู่ระบบ SSH ที่ตรวจสอบแล้วทั้งสองชุดอีกครั้ง แล้วลองการแทนที่ที่บันทึกไว้อีกครั้ง</translation>
     </message>
     <message>
         <source>Invalid SSH credentials.</source>
-        <translation type="unfinished" />
+        <translation>ข้อมูลรับรอง SSH ไม่ถูกต้อง</translation>
     </message>
     <message>
         <source>Cannot discover both SSH identities.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถรับข้อมูลระบุตัวตน SSH ของทั้งสองโหนดได้</translation>
     </message>
     <message>
         <source>Disconnect the VPN before advancing the two-hop deployment.</source>
-        <translation type="unfinished" />
+        <translation>ตัดการเชื่อมต่อ VPN ก่อนดำเนินการติดตั้งแบบสองฮอปต่อ</translation>
     </message>
     <message>
         <source>Cannot resume the saved replacement removal.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถดำเนินขั้นตอนการลบของการแทนที่ที่บันทึกไว้ต่อได้</translation>
     </message>
     <message>
         <source>Cannot finish clearing this pair's private transfer cache. Retry.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถล้างแคชการถ่ายโอนข้อมูลส่วนตัวของคู่เซิร์ฟเวอร์นี้ให้เสร็จได้ โปรดลองอีกครั้ง</translation>
     </message>
     <message>
         <source>Two-hop step failed. The saved operation can be retried.</source>
-        <translation type="unfinished" />
+        <translation>ขั้นตอนการติดตั้งแบบสองฮอปล้มเหลว สามารถลองการดำเนินการที่บันทึกไว้อีกครั้งได้</translation>
     </message>
     <message>
         <source>Cannot save the pending private profile export.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถบันทึกการส่งออกโปรไฟล์ส่วนตัวที่ค้างอยู่ได้</translation>
     </message>
     <message>
         <source>Cannot save the profile export cancellation.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถบันทึกการยกเลิกการส่งออกโปรไฟล์ได้</translation>
     </message>
     <message>
         <source>Cannot save the user operation acknowledgement. Retry the saved operation.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถบันทึกการยืนยันการดำเนินการกับผู้ใช้ได้ โปรดลองการดำเนินการที่บันทึกไว้อีกครั้ง</translation>
     </message>
     <message>
         <source>Cannot save the private profile export acknowledgement.</source>
-        <translation type="unfinished" />
+        <translation>ไม่สามารถบันทึกการยืนยันการส่งออกโปรไฟล์ส่วนตัวได้</translation>
     </message>
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
-        <translation type="unfinished" />
+        <translation>การดำเนินการกับผู้ใช้แบบสองฮอปล้มเหลว โปรดลองการดำเนินการที่บันทึกไว้อีกครั้ง ระบบจะไม่เปิดใช้เส้นทางสำรองที่ออกอินเทอร์เน็ตโดยตรง</translation>
     </message>
 </context>
 </TS>
