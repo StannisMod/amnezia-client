@@ -67,6 +67,7 @@ TwoHopInstallUiController::~TwoHopInstallUiController()
 {
     m_stopping->store(true);
     m_pool.waitForDone(); // Private-save waiter observes stop; no blocking queued invocation.
+    if (m_connections) m_connections->releaseDeployment(this);
 }
 
 std::optional<ServerCredentials> TwoHopInstallUiController::credentials(const QJsonObject &value)
@@ -211,6 +212,7 @@ QString TwoHopInstallUiController::review() const
 
 void TwoHopInstallUiController::finish(const QString &error)
 {
+    if (m_connections) m_connections->releaseDeployment(this);
     m_busy = false;
     m_error = error;
     if (error.isEmpty() && phase() == "removed") {
@@ -320,7 +322,7 @@ void TwoHopInstallUiController::advance()
         return;
     // Every UI route (timer, retry, direct invocation) meets the same guard.
     // A destroyed production connection owner must not turn this into fail-open.
-    if (m_requireDisconnected && (!m_connections || !m_connections->isDisconnected())) {
+    if (m_requireDisconnected && (!m_connections || !m_connections->reserveDeployment(this))) {
         finish(tr("Disconnect the VPN before advancing the two-hop deployment."));
         return;
     }

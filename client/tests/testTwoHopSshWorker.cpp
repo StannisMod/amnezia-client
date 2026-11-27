@@ -1495,6 +1495,17 @@ private slots:
         QCOMPARE(selected->entryProtocolSpec.value("transport").toString(), QStringLiteral("tcp"));
         QCOMPARE(selected->exitProtocolSpec.value("headerProtection").toBool(), true);
         QCOMPARE(TwoHopDeploymentCoordinator::loadInputs(*journal, settings)->toJson(), original);
+        wizard.clearCredentials(); // Make worker fail locally, without network.
+        wizard.advance();
+        QVERIFY(wizard.busy());
+        QObject anotherDeployment;
+        QVERIFY(!connections.reserveDeployment(&anotherDeployment));
+        QSignalSpy connectRequests(&connections, &ConnectionController::openConnectionRequested);
+        QCOMPARE(connections.openConnection(sourceId), ErrorCode::InternalError);
+        QCOMPARE(connectRequests.count(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!wizard.busy(), 3000);
+        QVERIFY(connections.reserveDeployment(&anotherDeployment)); // Failure releases reservation.
+        connections.releaseDeployment(&anotherDeployment);
     }
 
     void durablePublicCrossHostJournalPinsReviewsAndRejectsStaleTransitions()

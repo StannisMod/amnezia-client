@@ -111,6 +111,28 @@ private slots:
         QVERIFY(servers->setVpnHostName(id, ""));
         QCOMPARE(connections.prepareConnection(id, prepared, selected), ErrorCode::NoError);
         QCOMPARE(prepared.value(configKey::hostName).toString(), "192.0.2.10");
+        QObject deployment, other;
+        QSignalSpy requests(&connections, &ConnectionController::openConnectionRequested);
+        QVERIFY(connections.reserveDeployment(&deployment));
+        QVERIFY(!connections.reserveDeployment(&other));
+        QCOMPARE(connections.openConnection(id), ErrorCode::InternalError);
+        QCOMPARE(requests.count(), 0);
+        connections.releaseDeployment(&other); // Cannot release another owner.
+        QCOMPARE(connections.openConnection(id), ErrorCode::InternalError);
+        connections.releaseDeployment(&deployment);
+        {
+            QObject temporaryOwner;
+            QVERIFY(connections.reserveDeployment(&temporaryOwner));
+        }
+        QVERIFY(connections.reserveDeployment(&deployment)); // Destroyed owner is released.
+        connections.releaseDeployment(&deployment);
+        // Observe enqueueing only: do not start a real VPN in this unit fixture.
+        QObject::disconnect(&connections, nullptr, &connections, nullptr);
+        QCOMPARE(connections.openConnection(id), ErrorCode::NoError);
+        QCOMPARE(requests.count(), 1);
+        QCOMPARE(vpn.connectionState(), Vpn::Disconnected);
+        QVERIFY(!connections.isDisconnected()); // Queued connect closes the reverse race.
+        QVERIFY(!connections.reserveDeployment(&deployment));
     }
 
     void testTwoHopNativeUpdateAndClientSettingsGuards() {

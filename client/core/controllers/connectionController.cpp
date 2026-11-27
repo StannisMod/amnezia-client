@@ -31,7 +31,11 @@ ConnectionController::ConnectionController(SecureServersRepository* serversRepos
       m_vpnConnection(vpnConnection)
 {
     connect(m_vpnConnection, &VpnConnection::connectionStateChanged, this, &ConnectionController::connectionStateChanged);
-    connect(this, &ConnectionController::openConnectionRequested, m_vpnConnection, &VpnConnection::connectToVpn, Qt::QueuedConnection);
+    connect(this, &ConnectionController::openConnectionRequested, this,
+            [this](const QString &serverId, DockerContainer container, const QJsonObject &configuration) {
+                m_vpnConnection->connectToVpn(serverId, container, configuration);
+                m_openRequestPending = false;
+            }, Qt::QueuedConnection);
     connect(this, &ConnectionController::closeConnectionRequested, m_vpnConnection, &VpnConnection::disconnectFromVpn, Qt::QueuedConnection);
     connect(this, &ConnectionController::killSwitchModeChangedRequested, m_vpnConnection, &VpnConnection::onKillSwitchModeChanged, Qt::QueuedConnection);
 #ifdef Q_OS_ANDROID
@@ -46,7 +50,21 @@ bool ConnectionController::isConnected() const
 
 bool ConnectionController::isDisconnected() const
 {
-    return m_vpnConnection && m_vpnConnection->connectionState() == Vpn::ConnectionState::Disconnected;
+    return !m_openRequestPending && m_vpnConnection && m_vpnConnection->connectionState() == Vpn::ConnectionState::Disconnected;
+}
+
+bool ConnectionController::reserveDeployment(QObject *owner)
+{
+    if (!owner || !isDisconnected() || (m_deploymentOwner && m_deploymentOwner != owner))
+        return false;
+    m_deploymentOwner = owner;
+    return true;
+}
+
+void ConnectionController::releaseDeployment(QObject *owner)
+{
+    if (m_deploymentOwner == owner)
+        m_deploymentOwner.clear();
 }
 
 void ConnectionController::setConnectionState(Vpn::ConnectionState state)
@@ -226,6 +244,8 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
 
 ErrorCode ConnectionController::openConnection(const QString &serverId)
 {
+    if (m_deploymentOwner || m_openRequestPending)
+        return ErrorCode::InternalError;
     QJsonObject vpnConfiguration;
     DockerContainer container;
 
@@ -239,6 +259,7 @@ ErrorCode ConnectionController::openConnection(const QString &serverId)
         PayloadSender::sendAll(apiV2->sendPayload);
     }
 
+    m_openRequestPending = true;
     emit openConnectionRequested(serverId, container, vpnConfiguration);
     return ErrorCode::NoError;
 }

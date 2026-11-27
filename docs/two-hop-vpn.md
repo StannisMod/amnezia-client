@@ -14,6 +14,22 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- Deployment dispatch and VPN connect are mutually exclusive on the production
+  `ConnectionController`: the deployment owner reserves it before scheduling SSH
+  and releases after completion/teardown; a queued VPN open also prevents a
+  deployment reservation while the tunnel still reports Disconnected.
+  QML confirmation rechecks eligibility at Accept; automatic/retry paths pause
+  for an active or transitional VPN. Unit regressions cover both dispatch orders,
+  wrong-owner release and failed-worker release.
+  IFW `6afcee3c4001d680be822fb1f7d60fc61a5fc0191671e29468ddde5063b3b0b7`
+  passed installed SS→WG replacement with OpenVPN TCP→protected AWG2 using the
+  same production connection owner for deployment and VPN (Qt 3/3, no skips,
+  199.792s). During actual replacement workers, attempted VPN connects returned
+  rejection without a connect signal. Old-copy rejection, DIRECT survival,
+  new TCP/UDP traffic and both-generation removal/stopped replay passed.
+  Relinked CTest passed 36/36 in 79.16s. This is controlled Linux fixture evidence,
+  not public Internet, cross-platform, OS reboot or a new full protocol matrix.
+
 - Explicit cold remote-runtime bootstrap passed on IFW
   `893a7abbb6d194f6ceae9addff549ba5e94e3ff774e3ae3f300f628b1588d48f`:
   both disposable roles had empty Docker image stores and no OCI/BuildKit state

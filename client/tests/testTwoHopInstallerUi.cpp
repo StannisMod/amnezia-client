@@ -71,7 +71,10 @@ private slots:
         QQmlApplicationEngine engine;
         auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
         TestCoreController core(vpn, &settings, &engine);
-        auto controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+        auto *deploymentConnections = core.findChild<ConnectionController *>();
+        QVERIFY(deploymentConnections);
+        auto controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController,
+                                                                     nullptr, deploymentConnections);
         const bool lifecycle = qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE") == 1;
         bool recovered = false;
         const auto credentials = [&](const QString &host) {
@@ -164,7 +167,7 @@ private slots:
                 const auto pair = controller->pairId();
                 QVERIFY(settings.sync());
                 controller.reset();
-                controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+                controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr, deploymentConnections);
                 QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
                 QCOMPARE(controller->phase(), QString("verify"));
                 recovered = true;
@@ -425,7 +428,7 @@ private slots:
             QVERIFY(output.open(QIODevice::WriteOnly | QIODevice::NewOnly));
             QVERIFY(output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner));
             auto fixture = *profile;
-            ConnectionController connection(core.m_serversRepository, core.m_appSettingsRepository, vpn.data());
+            auto &connection = *deploymentConnections;
             QJsonObject prepared;
             DockerContainer selected;
             QCOMPARE(connection.prepareConnection(controller->pairId(), prepared, selected), ErrorCode::NoError);
@@ -582,6 +585,7 @@ private slots:
                 QVERIFY(targetJournal);
                 const auto targetId = targetJournal->operation().topology.id;
                 bool resumedExitRemoval = false;
+                int blockedConnectsDuringReplacement = 0;
                 QElapsedTimer replacementDeadline;
                 replacementDeadline.start();
                 while ((controller->pairId() != targetId || controller->phase() != "complete")
@@ -592,7 +596,7 @@ private slots:
                         page.reset();
                         engine.rootContext()->setContextProperty("TwoHopInstallController", static_cast<QObject *>(nullptr));
                         controller.reset();
-                        controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+                        controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr, deploymentConnections);
                         QVERIFY(controller->recover(sourceId, credentials(entry), credentials(exit)));
                         resumedExitRemoval = true;
                     }
@@ -602,11 +606,18 @@ private slots:
                     if (old->operation().step != TwoHopOperation::Step::Removed)
                         QVERIFY(!TwoHopDeploymentJournal::load(targetId, settings));
                     controller->advance();
+                    if (controller->busy()) {
+                        QSignalSpy requests(deploymentConnections, &ConnectionController::openConnectionRequested);
+                        QCOMPARE(connection.openConnection(sourceId), ErrorCode::InternalError);
+                        QCOMPARE(requests.count(), 0);
+                        ++blockedConnectsDuringReplacement;
+                    }
                     QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 120000);
                     QVERIFY2(controller->error().isEmpty(), qPrintable(controller->error()));
                     QTest::qWait(250);
                 }
                 QVERIFY(resumedExitRemoval);
+                QVERIFY(blockedConnectsDuringReplacement > 0);
                 QCOMPARE(controller->pairId(), targetId);
                 QCOMPARE(controller->phase(), QStringLiteral("complete"));
                 const auto changed = core.m_serversRepository->serverJsonById(targetId);
@@ -651,7 +662,7 @@ private slots:
                 QVERIFY(reloaded.serverJsonById(pair) == savedProfile);
             }
             controller.reset();
-            controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+            controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr, deploymentConnections);
             QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
             QCOMPARE(controller->phase(), QString("complete"));
             controller->advance();
@@ -668,7 +679,7 @@ private slots:
                 if (!recoveredRemoval && controller->phase() == "remove-exit") {
                     QVERIFY(settings.sync());
                     controller.reset();
-                    controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController);
+                    controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr, deploymentConnections);
                     QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
                     QCOMPARE(controller->phase(), QString("remove-exit"));
                     recoveredRemoval = true;

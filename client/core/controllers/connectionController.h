@@ -2,6 +2,7 @@
 #define CONNECTIONCONTROLLER_H
 
 #include <QObject>
+#include <QPointer>
 #include <QJsonObject>
 #include <QPair>
 #include <memory>
@@ -50,6 +51,8 @@ public:
 
     bool isConnected() const;
     bool isDisconnected() const;
+    bool reserveDeployment(QObject *owner);
+    void releaseDeployment(QObject *owner);
     void setConnectionState(Vpn::ConnectionState state);
 
     QJsonObject createConnectionConfiguration(const QPair<QString, QString> &dns,
@@ -75,6 +78,8 @@ signals:
 #endif
 
 private:
+    QPointer<QObject> m_deploymentOwner;
+    bool m_openRequestPending = false;
     ErrorCode defaultContainerForServer(const QString &serverId, DockerContainer &container) const;
 
     SecureServersRepository* m_serversRepository;
