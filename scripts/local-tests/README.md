@@ -223,6 +223,18 @@ not replaced. To test a real freshly compiled Russian catalog, set
 The data rows cover all 12 catalogs: Russian, French, Spanish, Ukrainian, Simplified
 Chinese, Korean, Hindi, Arabic, Persian, Urdu, Thai and Burmese.
 Text/placeholder checks do not establish native font or RTL layout acceptance.
+
+`AMNEZIA_TWO_HOP_INSTALL_LOCALIZATION=1` requires APP and runs the installed
+executable with the test-only `two_hop_localization_probe` preload library. It
+copies the 12 embedded public `.qm` resources into the disposable fixture, then
+the production-QML test loads those exact files and checks destructive-replacement
+title/warning, all diagnostic states, topology and backend placeholders, plus
+dynamic fallback. No build-tree catalog is substituted. The probe never accesses
+profiles, starts a VPN or changes translators, and terminates only its own
+disposable process after extraction. Qt's offscreen plugin comes from the fixture
+(the installed GUI package ships xcb); this is installed catalog/text integration,
+not packaged display-stack, visual font/RTL/layout acceptance. Ordinary installed
+traffic/replacement and independent cleanup still run afterward.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all

@@ -63,6 +63,10 @@ target_include_directories(test_common PUBLIC
 )
 
 if(NOT ANDROID)
+    if(UNIX AND NOT APPLE)
+        add_library(two_hop_localization_probe SHARED twoHopLocalizationProbe.cpp)
+        target_link_libraries(two_hop_localization_probe PRIVATE Qt6::Core)
+    endif()
     add_executable(test_openvpn_tunnel_probe testOpenVpnTunnelProbe.cpp ../../ipc/ipcserverprocess.cpp)
     qt_add_repc_sources(test_openvpn_tunnel_probe ../../ipc/ipc_process_interface.rep)
     target_link_libraries(test_openvpn_tunnel_probe PRIVATE Qt6::Test test_common)

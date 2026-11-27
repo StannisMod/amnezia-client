@@ -14,6 +14,23 @@ change its existing installation eligibility.
 
 ## Implemented building blocks
 
+- All 82 scoped two-hop messages are translated in each of the 12 catalogs:
+  global strict completeness/placeholder checks passed (984/984), and unrelated
+  original records/language attributes were preserved. IFW
+  `908d7642576e46f642a24dde35f4f84025480472b70049eb1f683bd960cc32ef`
+  contains these catalogs. A read-only test preload extracted `.qm` resources
+  from the actual installed executable, not from the build tree. Production QML
+  loaded all 12 and checked destructive-replacement title/warning, all seven
+  diagnostic states, topology and multiline backend placeholders; dynamic fallback
+  also passed (Qt 15/15, no skips, 1.617s). Subsequent SS→WG replacement with
+  OpenVPN TCP→protected AWG2, domain/per-app include/large-flow/loss/reconnect,
+  old-copy rejection/new traffic and both-generation removal/replay passed
+  (Qt 3/3, no skips, 142.500s).
+  The probe uses the fixture's Qt offscreen plugin because the installed package
+  ships xcb. This is installed catalog/text integration, not visual font/RTL/
+  layout or native display-stack acceptance. Original frozen artifacts and
+  historical d4/7fee package hashes remained unchanged; no matrix credit transfers.
+
 Server diagnostic telemetry now distinguishes authenticated exit readiness
 failure (`exit-readiness-failed`) from missing/invalid hop evidence
 (`transit-unconfirmed`), and records adapter unavailability separately.

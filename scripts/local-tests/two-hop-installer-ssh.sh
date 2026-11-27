@@ -49,6 +49,12 @@ users_flow=${AMNEZIA_TWO_HOP_INSTALL_USERS:-0}
 large_flow=${AMNEZIA_TWO_HOP_INSTALL_LARGE_FLOW:-0}
 service_crash=${AMNEZIA_TWO_HOP_INSTALL_SERVICE_CRASH:-0}
 replacement=${AMNEZIA_TWO_HOP_INSTALL_REPLACE:-0}
+localization=${AMNEZIA_TWO_HOP_INSTALL_LOCALIZATION:-0}
+case "$localization" in
+    0) ;;
+    1) [[ "$app_device" == 1 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
 diagnostic_faults=${AMNEZIA_TWO_HOP_INSTALL_DIAGNOSTIC_FAULTS:-0}
 case "$diagnostic_faults" in
     0) ;;
@@ -476,6 +482,25 @@ if [[ "$app_device" == 1 ]]; then
             count=$((count+1)); test "$count" -lt 150; sleep 0.2
         done
     ' || return 1
+    if [[ "$localization" == 1 ]]; then
+        if ! timeout 90 docker exec \
+            -e LD_PRELOAD=/work/build/client/tests/libtwo_hop_localization_probe.so \
+            -e QT_QPA_PLATFORM_PLUGIN_PATH=/opt/Qt/6.10.1/gcc_64/plugins/platforms \
+            "$client_name" /opt/AmneziaVPN/bin/AmneziaVPN; then
+            docker exec "$client_name" touch /run/two-hop-fixture/client-failed || true
+            return 1
+        fi
+        if ! docker exec "$client_name" test -f /run/two-hop-fixture/localization-extracted; then
+            docker exec "$client_name" touch /run/two-hop-fixture/client-failed || true
+            return 1
+        fi
+        if ! docker exec -e AMNEZIA_TWO_HOP_QM_DIR=/run/two-hop-fixture/localization-catalogs \
+            "$client_name" "$test_binary" diagnosticQmlLoadsRealCatalog diagnosticQmlRetranslatesAndFallsBack; then
+            docker exec "$client_name" touch /run/two-hop-fixture/client-failed || true
+            return 1
+        fi
+        echo "PASS: all installed executable catalogs verified in production QML, including destructive warnings and diagnostic states"
+    fi
     if ! docker exec "$client_name" "$test_binary" installsPairThroughReviewedSsh; then
         docker exec "$client_name" bash -c \
             'journalctl --no-pager -u AmneziaVPN | grep -F "Tunnel health failure:" | tail -20' || true

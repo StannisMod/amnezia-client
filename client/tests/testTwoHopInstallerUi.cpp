@@ -919,6 +919,42 @@ private slots:
                  review);
         QCOMPARE(translator.translate("PageSetupWizardTopology", "Two-hop"),
                  topology);
+        auto *dialog = page->findChild<QObject *>("twoHopReplacementConfirmation");
+        QVERIFY(dialog);
+        const char *title = "Replace the pair and revoke all profiles?";
+        const auto translatedTitle = translator.translate("PageSetupWizardTwoHop", title);
+        QVERIFY(!translatedTitle.isEmpty());
+        QVERIFY(translatedTitle != QString::fromUtf8(title));
+        QCOMPARE(dialog->property("title").toString(), translatedTitle);
+        const auto hasText = [&](const QString &text) {
+            for (auto *child : page->findChildren<QObject *>())
+                if (child->property("text").toString() == text) return true;
+            return false;
+        };
+        const char *warning = "The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.";
+        const auto translatedWarning = translator.translate("PageSetupWizardTwoHop", warning);
+        QVERIFY(!translatedWarning.isEmpty());
+        QVERIFY(translatedWarning != QString::fromUtf8(warning));
+        QVERIFY(hasText(translatedWarning));
+        const QStringList codes {"ready", "entry-unreachable", "exit-readiness-failed",
+                                 "transit-unconfirmed", "adapter-unavailable", "stale", "unknown"};
+        const QList<QByteArray> sources {
+            "Fresh hop readiness confirmed. This is not the device VPN Connected check.",
+            "Entry SSH control channel is unreachable. Transit and exit state are unknown.",
+            "The exit authenticated a failed readiness check. Its configured Internet probes failed.",
+            "No authenticated hop response. Transit, exit availability or filtering may be responsible.",
+            "The entry transit adapter is unavailable.",
+            "Diagnostic observation expired. Refresh to check again.",
+            "Diagnostic state is unknown. No current readiness is inferred."};
+        for (int i = 0; i < codes.size(); ++i) {
+            const auto expected = translator.translate("PageSetupWizardTwoHop", sources.at(i).constData());
+            QVERIFY(!expected.isEmpty());
+            QVERIFY(expected != QString::fromUtf8(sources.at(i)));
+            QVariant text;
+            QVERIFY(QMetaObject::invokeMethod(page.data(), "diagnosticText", Q_RETURN_ARG(QVariant, text),
+                                             Q_ARG(QVariant, QVariant(codes.at(i)))));
+            QCOMPARE(text.toString(), expected);
+        }
         settings.clearSettings();
     }
 

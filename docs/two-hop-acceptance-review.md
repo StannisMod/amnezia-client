@@ -16,7 +16,7 @@ The external task specification remains `../TASK-TWO-HOP-VPN.md`.
 | Client routing/lifecycle | Controlled domain, include/exclude, large-flow, exit-loss, DIRECT survival, reload/UI/service-loss cases recorded in main evidence document | Not universal platform/protocol/failure coverage; no public Internet or actual OS reboot result |
 | Settings/component changes | Explicit destructive rebuild, ordered removal, new keys/pin/profile redistribution; Native single-server updater rejected; local MTU retains pin after repository reopen | No identity-preserving two-hop updater is claimed; remaining settings/navigation/restore paths require review |
 | Users/private state | Controlled issue/export/revoke/rotation and private transfer/replay tests | Current replacement run used USERS=0; do not credit it as a new all-protocol user-management run |
-| Localization | All 12 catalogs complete at 82/82 scoped messages (984/984 total). Global strict gate passed, placeholders valid, unrelated records preserved against extraction commit `90e2298`; lrelease compiled all 12. Actual `.qm` catalogs loaded in production QML, plus dynamic fallback regression: 15/15 no skips, 14.330s | Catalogs not yet repackaged into a current installed IFW. No native platform/font/RTL layout or independent linguistic review claim |
+| Localization | All 12 catalogs complete at 82/82 scoped messages (984/984 total). Global strict gate passed; original records preserved. IFW `908d7642…` installed executable's embedded catalogs extracted read-only and loaded in production QML: 15/15 no skips, 1.617s, including destructive warning and all diagnostic states; replacement/traffic 3/3 no skips, 142.500s, both-generation cleanup passed | Headless plugin supplied by fixture, not the package's xcb display stack. No native platform/font/RTL layout or independent linguistic review claim |
 | Operational diagnostics | Bounded gateway codes delivered through reviewed entry SSH with per-request nonce, pair/plan and server-owned instance binding. Installed WG→WG faults verified entry-unreachable, transit-unconfirmed, authenticated exit-readiness-failed, QML text, stale expiry and recovery; Qt 3/3 without skips, 207.744s on `7fee73fe…`. Python 301/301 passed | Controlled Linux fixture only. A timeout cannot prove a transit fault; authenticated negative exit readiness is not proof of universal Internet absence. General step errors remain generic |
 | Backup/admin portability | Private installation records excluded; local recovery tested | Validate documented behavior for restoring device backup without deployment journal; no portable two-node SSH administration claim |
 
@@ -30,8 +30,8 @@ Older incremental paragraphs there are historical, not current open/closed truth
 2. Implement bounded, secret-free operational diagnostics with explicit unknown/
    stale states; test entry-unreachable, transit failure and no-exit-Internet
    distinction instead of inferring current health from a completed journal.
-3. Package the completed translation catalogs and validate installed localization;
-   review settings navigation and destructive confirmation/layout across locales.
+3. Review native display/font/RTL layout across locales; installed catalog text/
+   diagnostic/destructive-warning integration is measured on `908d7642…`.
 4. Replace supplied-profile/backup-only skip dependencies with disposable
    synthetic local fixtures where appropriate. Keep genuinely live tests separate.
 5. Add bounded membership reconciliation observations to an isolated targeted
