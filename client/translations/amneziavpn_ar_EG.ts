@@ -4703,11 +4703,11 @@ Create one from the current settings.</source>
     </message>
     <message>
         <source>Manage two-hop pair</source>
-        <translation type="unfinished" />
+        <translation>إدارة زوج الخوادم ذي القفزتين</translation>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation type="unfinished" />
+        <translation>العقدتان ومستخدمو خادم الدخول وملفات الإعداد الخاصة والإزالة بترتيب آمن</translation>
     </message>
 </context>
 <context>
@@ -7282,278 +7282,279 @@ Remove the server from the app to continue.</source>
     <name>PageSetupWizardTopology</name>
     <message>
         <source>Choose VPN topology</source>
-        <translation type="unfinished" />
+        <translation>اختر بنية VPN</translation>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation type="unfinished" />
+        <translation>يستخدم الوضع القياسي خادمًا واحدًا. يوجّه وضع القفزتين حركة البيانات عبر خادم دخول وخادم خروج منفصل.</translation>
     </message>
     <message>
         <source>Standard</source>
-        <translation type="unfinished" />
+        <translation>قياسي</translation>
     </message>
     <message>
         <source>Choose a protocol for one server</source>
-        <translation type="unfinished" />
+        <translation>اختر بروتوكولًا لخادم واحد</translation>
     </message>
     <message>
         <source>Two-hop</source>
-        <translation type="unfinished" />
+        <translation>قفزتان</translation>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation type="unfinished" />
+        <translation>الجهاز → الدخول → الخروج، دون التحول إلى اتصال مباشر بالإنترنت عبر خادم الدخول</translation>
     </message>
 </context>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
-        <translation type="unfinished" />
+        <translation>أكد فحص حديث جاهزية الوصلة بين العقدتين. هذا ليس فحص حالة «متصل» لاتصال VPN على الجهاز.</translation>
     </message>
     <message>
         <source>Entry SSH control channel is unreachable. Transit and exit state are unknown.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر الوصول إلى قناة التحكم SSH لخادم الدخول. حالة العبور والخروج غير معروفة.</translation>
     </message>
     <message>
         <source>The exit authenticated a failed readiness check. Its configured Internet probes failed.</source>
-        <translation type="unfinished" />
+        <translation>أرسل خادم الخروج ردًا موثّق الهوية يفيد بفشل فحص الجاهزية. فشلت اختبارات الوصول إلى الإنترنت المعيّنة عليه.</translation>
     </message>
     <message>
         <source>No authenticated hop response. Transit, exit availability or filtering may be responsible.</source>
-        <translation type="unfinished" />
+        <translation>لم يصل رد موثّق الهوية من الوصلة بين العقدتين. قد يكون السبب العبور أو عدم توفر الخروج أو تصفية حركة البيانات.</translation>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation type="unfinished" />
+        <translation>محوّل العبور على خادم الدخول غير متاح.</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
-        <translation type="unfinished" />
+        <translation>انتهت صلاحية نتيجة التشخيص. حدّثها لإعادة الفحص.</translation>
     </message>
     <message>
         <source>Diagnostic state is unknown. No current readiness is inferred.</source>
-        <translation type="unfinished" />
+        <translation>حالة التشخيص غير معروفة. لم يتم تأكيد الجاهزية الحالية.</translation>
     </message>
     <message>
         <source>Two-hop connection</source>
-        <translation type="unfinished" />
+        <translation>اتصال بقفزتين</translation>
     </message>
     <message>
         <source>Private two-hop profile</source>
-        <translation type="unfinished" />
+        <translation>ملف إعداد خاص لاتصال بقفزتين</translation>
     </message>
     <message>
         <source>Save AmneziaVPN config</source>
-        <translation type="unfinished" />
+        <translation>حفظ إعدادات AmneziaVPN</translation>
     </message>
     <message>
         <source>Two-hop installation</source>
-        <translation type="unfinished" />
+        <translation>تثبيت اتصال بقفزتين</translation>
     </message>
     <message>
         <source>Use two independent SSH logins. Verify both fingerprints before approving installation.</source>
-        <translation type="unfinished" />
+        <translation>استخدم بيانات دخول SSH مستقلة لكل عقدة. تحقق من بصمتي المفتاحين قبل الموافقة على التثبيت.</translation>
     </message>
     <message>
         <source>In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.</source>
-        <translation type="unfinished" />
+        <translation>قيد التطوير: يتطلب نشر اتصال بقفزتين خادمين يعملان بنظام Linux x86-64. لم يكتمل بعد التحقق من جميع تركيبات البروتوكولات والمنصات والوصول إلى الإنترنت. لا تستخدمه في بيئة الإنتاج.</translation>
     </message>
     <message>
         <source>Entry server</source>
-        <translation type="unfinished" />
+        <translation>خادم الدخول</translation>
     </message>
     <message>
         <source>Exit server</source>
-        <translation type="unfinished" />
+        <translation>خادم الخروج</translation>
     </message>
     <message>
         <source>Exit readiness DNS servers (1–4 IPv4 addresses)</source>
-        <translation type="unfinished" />
+        <translation>خوادم DNS لفحص جاهزية الخروج (من عنوان IPv4 واحد إلى أربعة)</translation>
     </message>
     <message>
         <source>Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.</source>
-        <translation type="unfinished" />
+        <translation>يتم فحصها عبر خادم الخروج باستخدام UDP وTCP. تبقى إعدادات DNS للجهاز وتقسيم النفق إعدادات محلية.</translation>
     </message>
     <message>
         <source>Change protocols or rebuild pair</source>
-        <translation type="unfinished" />
+        <translation>تغيير البروتوكولات أو إعادة إنشاء زوج الخوادم</translation>
     </message>
     <message>
         <source>Retry saved replacement</source>
-        <translation type="unfinished" />
+        <translation>إعادة محاولة الاستبدال المحفوظ</translation>
     </message>
     <message>
         <source>Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.</source>
-        <translation type="unfinished" />
+        <translation>اختر أعلاه البروتوكولات أو المنافذ الجديدة أو خوادم DNS لفحص جاهزية الخروج. عند الاستبدال أو إعادة الإنشاء، تتم إزالة خادم الدخول القديم أولًا ثم خادم الخروج. ستتوقف جميع ملفات الإعداد القديمة عن العمل، وسيحتاج كل جهاز إلى ملف جديد. يتسبب هذا التحديث في انقطاع الخدمة ولا يتيح تراجعًا تلقائيًا.</translation>
     </message>
     <message>
         <source>Review destructive replacement</source>
-        <translation type="unfinished" />
+        <translation>مراجعة الاستبدال الذي يزيل زوج الخوادم القديم</translation>
     </message>
     <message>
         <source>Cancel settings changes</source>
-        <translation type="unfinished" />
+        <translation>إلغاء تغييرات الإعدادات</translation>
     </message>
     <message>
         <source>Review SSH fingerprints</source>
-        <translation type="unfinished" />
+        <translation>مراجعة بصمات مفاتيح SSH</translation>
     </message>
     <message>
         <source>Approve both keys and install</source>
-        <translation type="unfinished" />
+        <translation>الموافقة على المفتاحين والتثبيت</translation>
     </message>
     <message>
         <source>Enter one to four exit readiness DNS IPv4 addresses.</source>
-        <translation type="unfinished" />
+        <translation>أدخل من عنوان IPv4 واحد إلى أربعة عناوين لخوادم DNS المستخدمة لفحص جاهزية الخروج.</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر حفظ هذا التثبيت. تحقق من الإعدادات المحددة.</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
-        <translation type="unfinished" />
+        <translation>استئناف العمل على زوج الخوادم المحفوظ باستخدام بيانات دخول SSH هذه</translation>
     </message>
     <message>
         <source>The logins do not match the saved pair.</source>
-        <translation type="unfinished" />
+        <translation>بيانات الدخول لا تطابق زوج الخوادم المحفوظ.</translation>
     </message>
     <message>
         <source>Installation state: %1. VPN Connected is verified separately through the exit.</source>
-        <translation type="unfinished" />
+        <translation>حالة التثبيت: %1. يتم التحقق من حالة VPN «متصل» بشكل منفصل عبر خادم الخروج.</translation>
     </message>
     <message>
         <source>Saved pair: %1
 Step: %2</source>
-        <translation type="unfinished" />
+        <translation>زوج الخوادم المحفوظ: %1
+الخطوة: %2</translation>
     </message>
     <message>
         <source>Refresh entry and hop diagnostics</source>
-        <translation type="unfinished" />
+        <translation>تحديث تشخيص الدخول والوصلة بين العقدتين</translation>
     </message>
     <message>
         <source>Entry users</source>
-        <translation type="unfinished" />
+        <translation>مستخدمو خادم الدخول</translation>
     </message>
     <message>
         <source>Refresh users</source>
-        <translation type="unfinished" />
+        <translation>تحديث قائمة المستخدمين</translation>
     </message>
     <message>
         <source>Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.</source>
-        <translation type="unfinished" />
+        <translation>يستخدم Shadowsocks كلمة مرور مشتركة واحدة. يؤدي تغييرها إلى إبطال جميع النسخ القديمة، وليس مستخدمًا بعينه. لا يُحدَّث هذا الجهاز إلا بعد التحقق من تطبيق التغيير، وتحتاج جميع الأجهزة الأخرى إلى ملف إعداد جديد.</translation>
     </message>
     <message>
         <source>User name</source>
-        <translation type="unfinished" />
+        <translation>اسم المستخدم</translation>
     </message>
     <message>
         <source>Add user</source>
-        <translation type="unfinished" />
+        <translation>إضافة مستخدم</translation>
     </message>
     <message>
         <source>Rotate shared password and revoke all old profiles</source>
-        <translation type="unfinished" />
+        <translation>تغيير كلمة المرور المشتركة وإبطال جميع ملفات الإعداد القديمة</translation>
     </message>
     <message>
         <source> (revoked)</source>
-        <translation type="unfinished" />
+        <translation> (مُبطَل)</translation>
     </message>
     <message>
         <source>Share</source>
-        <translation type="unfinished" />
+        <translation>مشاركة</translation>
     </message>
     <message>
         <source>Revoke</source>
-        <translation type="unfinished" />
+        <translation>إبطال</translation>
     </message>
     <message>
         <source>Retry saved user operation</source>
-        <translation type="unfinished" />
+        <translation>إعادة محاولة عملية المستخدم المحفوظة</translation>
     </message>
     <message>
         <source>Cancel saved profile export</source>
-        <translation type="unfinished" />
+        <translation>إلغاء عملية تصدير ملف الإعداد المحفوظة</translation>
     </message>
     <message>
         <source>Keep edited local settings and retry rotation</source>
-        <translation type="unfinished" />
+        <translation>الاحتفاظ بالإعدادات المحلية المعدّلة وإعادة محاولة تغيير كلمة المرور</translation>
     </message>
     <message>
         <source>Retry current step</source>
-        <translation type="unfinished" />
+        <translation>إعادة محاولة الخطوة الحالية</translation>
     </message>
     <message>
         <source>Stop pair: entry first, then exit</source>
-        <translation type="unfinished" />
+        <translation>إيقاف زوج الخوادم: الدخول أولًا ثم الخروج</translation>
     </message>
     <message>
         <source>Cannot save the stop request. Retry after the current action returns.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر حفظ طلب الإيقاف. أعد المحاولة بعد انتهاء الإجراء الحالي.</translation>
     </message>
     <message>
         <source>Replace the pair and revoke all profiles?</source>
-        <translation type="unfinished" />
+        <translation>هل تريد استبدال زوج الخوادم وإبطال جميع ملفات الإعداد؟</translation>
     </message>
     <message>
         <source>The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.</source>
-        <translation type="unfinished" />
+        <translation>ستتم إزالة زوج الخوادم القديم، الدخول أولًا ثم الخروج، قبل تثبيت الإعدادات الجديدة. سيتم إنشاء مفاتيح جديدة وهوية خروج جديدة. أعد توزيع ملفات الإعداد على جميع الأجهزة. احتفظ بإمكانية الوصول عبر SSH إلى العقدتين حتى اكتمال العملية.</translation>
     </message>
     <message>
         <source>Disconnect the VPN and finish any pending operation before replacing the pair.</source>
-        <translation type="unfinished" />
+        <translation>افصل VPN وأكمل أي عملية معلّقة قبل استبدال زوج الخوادم.</translation>
     </message>
     <message>
         <source>Cannot save the replacement. The old pair is not replaced; retry any saved operation.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر حفظ الاستبدال. لم يُستبدل زوج الخوادم القديم؛ أعد محاولة أي عملية محفوظة.</translation>
     </message>
     <message>
         <source>Keep your local changes?</source>
-        <translation type="unfinished" />
+        <translation>هل تريد الاحتفاظ بتغييراتك المحلية؟</translation>
     </message>
     <message>
         <source>Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.</source>
-        <translation type="unfinished" />
+        <translation>أعد محاولة تغيير كلمة المرور المحفوظ مع الاحتفاظ بالاسم الحالي وإعدادات DNS. يجب أن تبقى نقطة الاتصال وبيانات الاعتماد وهوية الخروج دون تغيير. لا يؤدي ذلك إلى بدء تغيير جديد لكلمة المرور.</translation>
     </message>
     <message>
         <source>Revoke every shared profile?</source>
-        <translation type="unfinished" />
+        <translation>هل تريد إبطال جميع نسخ ملف الإعداد المشترك؟</translation>
     </message>
     <message>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
-        <translation type="unfinished" />
+        <translation>ستفقد جميع الأجهزة التي تستخدم كلمة مرور Shadowsocks الحالية إمكانية الوصول. سيحفظ هذا الجهاز ملف الإعداد الجديد بعد التحقق منه؛ شارك ملفات الإعداد الجديدة مع الأجهزة الأخرى بعد تغيير كلمة المرور.</translation>
     </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
     <message>
         <source>SSH host</source>
-        <translation type="unfinished" />
+        <translation>مضيف SSH</translation>
     </message>
     <message>
         <source>SSH username</source>
-        <translation type="unfinished" />
+        <translation>اسم مستخدم SSH</translation>
     </message>
     <message>
         <source>SSH port</source>
-        <translation type="unfinished" />
+        <translation>منفذ SSH</translation>
     </message>
     <message>
         <source>Password or SSH private key</source>
-        <translation type="unfinished" />
+        <translation>كلمة المرور أو مفتاح SSH الخاص</translation>
     </message>
     <message>
         <source>VPN protocol</source>
-        <translation type="unfinished" />
+        <translation>بروتوكول VPN</translation>
     </message>
     <message>
         <source>Generate AWG 3 header protection key (compatible clients required)</source>
-        <translation type="unfinished" />
+        <translation>إنشاء مفتاح حماية ترويسات AWG 3 (يتطلب عملاء متوافقين)</translation>
     </message>
     <message>
         <source>VPN port</source>
-        <translation type="unfinished" />
+        <translation>منفذ VPN</translation>
     </message>
 </context>
 <context>
@@ -7564,55 +7565,59 @@ Step: %2</source>
 
 Exit: %3
 %4</source>
-        <translation type="unfinished" />
+        <translation>الدخول: %1
+%2
+
+الخروج: %3
+%4</translation>
     </message>
     <message>
         <source>The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.</source>
-        <translation type="unfinished" />
+        <translation>تمت إزالة زوج الخوادم القديم. أدخل مجددًا بيانات دخول SSH التي تم التحقق منها للعقدتين، ثم أعد محاولة الاستبدال المحفوظ.</translation>
     </message>
     <message>
         <source>Invalid SSH credentials.</source>
-        <translation type="unfinished" />
+        <translation>بيانات اعتماد SSH غير صالحة.</translation>
     </message>
     <message>
         <source>Cannot discover both SSH identities.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر الحصول على هويتي SSH للعقدتين.</translation>
     </message>
     <message>
         <source>Disconnect the VPN before advancing the two-hop deployment.</source>
-        <translation type="unfinished" />
+        <translation>افصل VPN قبل متابعة نشر الاتصال ذي القفزتين.</translation>
     </message>
     <message>
         <source>Cannot resume the saved replacement removal.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر استئناف مرحلة الإزالة في الاستبدال المحفوظ.</translation>
     </message>
     <message>
         <source>Cannot finish clearing this pair's private transfer cache. Retry.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر إكمال مسح ذاكرة التخزين المؤقت لعمليات النقل الخاصة بزوج الخوادم هذا. أعد المحاولة.</translation>
     </message>
     <message>
         <source>Two-hop step failed. The saved operation can be retried.</source>
-        <translation type="unfinished" />
+        <translation>فشلت خطوة في نشر الاتصال ذي القفزتين. يمكن إعادة محاولة العملية المحفوظة.</translation>
     </message>
     <message>
         <source>Cannot save the pending private profile export.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر حفظ عملية تصدير ملف الإعداد الخاص المعلّقة.</translation>
     </message>
     <message>
         <source>Cannot save the profile export cancellation.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر حفظ إلغاء تصدير ملف الإعداد.</translation>
     </message>
     <message>
         <source>Cannot save the user operation acknowledgement. Retry the saved operation.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر حفظ تأكيد عملية المستخدم. أعد محاولة العملية المحفوظة.</translation>
     </message>
     <message>
         <source>Cannot save the private profile export acknowledgement.</source>
-        <translation type="unfinished" />
+        <translation>يتعذر حفظ تأكيد تصدير ملف الإعداد الخاص.</translation>
     </message>
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
-        <translation type="unfinished" />
+        <translation>فشلت عملية مستخدم في الاتصال ذي القفزتين. أعد محاولة العملية المحفوظة؛ لا يتم تفعيل أي مسار احتياطي مباشر إلى الإنترنت.</translation>
     </message>
 </context>
 </TS>

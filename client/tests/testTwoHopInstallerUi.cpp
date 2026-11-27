@@ -867,6 +867,10 @@ private slots:
             << QString::fromUtf8("निदान की स्थिति अज्ञात है। वर्तमान तैयारी की पुष्टि नहीं हुई है।")
             << QString::fromUtf8("प्रवेश: %1\n%2\n\nनिकास: %3\n%4")
             << QString::fromUtf8("टू-हॉप");
+        QTest::newRow("ar_EG") << QString("ar_EG")
+            << QString::fromUtf8("حالة التشخيص غير معروفة. لم يتم تأكيد الجاهزية الحالية.")
+            << QString::fromUtf8("الدخول: %1\n%2\n\nالخروج: %3\n%4")
+            << QString::fromUtf8("قفزتان");
     }
     void diagnosticQmlLoadsRealCatalog()
     {

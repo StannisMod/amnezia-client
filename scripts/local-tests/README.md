@@ -220,7 +220,8 @@ placeholder checks run before writing. Existing messages outside the scope are
 not replaced. To test a real freshly compiled Russian catalog, set
 `AMNEZIA_TWO_HOP_QM_DIR` to the freshly compiled `.qm` directory and run
 `test_two_hop_installer_candidate diagnosticQmlLoadsRealCatalog`.
-The data rows cover Russian, French, Spanish, Ukrainian, Simplified Chinese, Korean and Hindi.
+The data rows cover Russian, French, Spanish, Ukrainian, Simplified Chinese, Korean,
+Hindi and Arabic. Text/placeholder checks do not establish native font or RTL layout acceptance.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all
