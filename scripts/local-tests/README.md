@@ -283,6 +283,13 @@ order and record visibility; deleting the default checks
 `defaultServerChanged → serverRemoved`, signal arguments and coherent in-memory
 repository state during callbacks, followed by repository reopen. This does not
 claim that storage is already synchronized at every intermediate signal.
+
+`ServersModelSyncTest` uses shared AWG2, Xray and WireGuard Native fixtures for
+missing external keys. It checks import/rename/removal per protocol and a
+three-record default-selection sequence, including row IDs, unique default flags,
+middle/default/last removal and reopened repository state. The model is required,
+not an optional skip condition. Shared fixtures are codec/repository inputs only,
+not live connection or server installation evidence.
 Use `--only-language fr_FR` with
 `--require-translated` for a language-scoped catalog gate; an empty language
 selection fails rather than silently passing. The default gate still checks all

@@ -13,14 +13,33 @@ namespace amnezia::test
 
 QString syntheticNativeKey(DockerContainer type)
 {
-    if (type != DockerContainer::Awg2 && type != DockerContainer::Xray) return {};
+    if (type != DockerContainer::Awg2 && type != DockerContainer::Xray
+        && type != DockerContainer::WireGuard) return {};
     NativeServerConfig config;
-    config.description = type == DockerContainer::Awg2 ? "AWG Server" : "Xray Server";
-    config.hostName = type == DockerContainer::Awg2 ? "192.0.2.20" : "192.0.2.21";
+    config.description = type == DockerContainer::Awg2 ? "AWG Server"
+        : type == DockerContainer::WireGuard ? "WireGuard Server" : "Xray Server";
+    config.hostName = type == DockerContainer::Awg2 ? "192.0.2.20"
+        : type == DockerContainer::WireGuard ? "192.0.2.22" : "192.0.2.21";
     config.defaultContainer = type;
     ContainerConfig container;
     container.container = type;
-    if (type == DockerContainer::Awg2) {
+    if (type == DockerContainer::WireGuard) {
+        WireGuardProtocolConfig protocol;
+        protocol.serverConfig.isThirdPartyConfig = true;
+        protocol.serverConfig.port = "51820";
+        protocol.serverConfig.transportProto = "udp";
+        WireGuardClientConfig client{};
+        client.hostName = config.hostName;
+        client.port = 51820;
+        client.clientIp = "10.9.0.2";
+        client.clientPrivateKey = QString::fromLatin1(QByteArray(32, 'a').toBase64());
+        client.serverPublicKey = QString::fromLatin1(QByteArray(32, 'b').toBase64());
+        client.nativeConfig = "[Interface]\nPrivateKey = " + client.clientPrivateKey
+            + "\nAddress = 10.9.0.2/32\n[Peer]\nPublicKey = " + client.serverPublicKey
+            + "\nEndpoint = 192.0.2.22:51820\nAllowedIPs = 0.0.0.0/0\n";
+        protocol.setClientConfig(client);
+        container.protocolConfig = protocol;
+    } else if (type == DockerContainer::Awg2) {
         AwgProtocolConfig protocol;
         protocol.serverConfig.isThirdPartyConfig = true;
         protocol.serverConfig.protocolVersion = "2";
