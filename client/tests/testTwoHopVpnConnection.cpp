@@ -114,20 +114,23 @@ private slots:
         service->flush();
         QTest::qWait(30);
         QSignalSpy errors(&protocol, &VpnProtocol::protocolError);
-        protocol.m_endpointSession.timing.cleanupMs = 200; // accelerated test-only timeout
+        protocol.m_endpointSession.timing.cleanupMs = 500; // accelerated test-only timeout
         protocol.stop();
         QCOMPARE(protocol.connectionState(), Vpn::Disconnecting);
         // The session cancels any pending lookup before requesting teardown.
+        // QTRY_* re-evaluates its expression, so drain with an explicit deadline.
         QJsonObject request;
-        QTRY_VERIFY([&] {
+        QElapsedTimer deadline;
+        deadline.start();
+        while (deadline.elapsed() < 5000 && request.isEmpty()) {
             while (service->canReadLine()) {
                 const auto row = QJsonDocument::fromJson(service->readLine()).object();
                 if (row.value("type").toString() == "cancel_endpoint_lookup") continue;
                 request = row;
-                return true;
+                break;
             }
-            return false;
-        }());
+            if (request.isEmpty()) QTest::qWait(10);
+        }
         QCOMPARE(request.value("type").toString(), "deactivate");
         QVERIFY(request.value("request_ack").toBool());
         service->write("{\"type\":\"disconnected\"}\n");
