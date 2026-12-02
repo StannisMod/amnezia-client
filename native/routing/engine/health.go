@@ -24,9 +24,9 @@ func (s *Runtime) ProbeTunnelHealth(ctx context.Context, address netip.AddrPort,
 	defer cancel()
 	stopRuntimeCancel := context.AfterFunc(s.ctx, cancel)
 	defer stopRuntimeCancel()
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if ctx.Err() != nil || s.ctx.Err() != nil {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	if s.closed || ctx.Err() != nil || s.ctx.Err() != nil {
 		return nil, errors.New("VPN health exchange cancelled")
 	}
 	out, ok := s.box.Outbound().Outbound("vpn")

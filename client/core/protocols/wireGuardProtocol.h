@@ -18,12 +18,15 @@ class WireguardProtocol : public VpnProtocol
     Q_OBJECT
 
 public:
-    explicit WireguardProtocol(const QJsonObject& configuration, QObject* parent = nullptr);
+    explicit WireguardProtocol(const QJsonObject& configuration, QObject* parent = nullptr, ControllerImpl *controller = nullptr);
     virtual ~WireguardProtocol() override;
 
     ErrorCode start() override;
     void stop() override;
     void reconnect();
+    bool preservesConnectionState() const;
+    bool runtimeWasReplaced() const { return m_runtimeReplaced; }
+    bool usesRoutedBackend() const;
     bool supportsTunnelHealthProbe() const override;
     void requestTunnelHealthProbe(quint64 generation, quint64 requestId,
                                   const QHostAddress &address, quint16 port,
@@ -34,15 +37,16 @@ public:
 
 private:
     friend class TestTwoHopVpnConnection;
-    WireguardProtocol(const QJsonObject &configuration, QObject *parent, ControllerImpl *implementation);
 
     QScopedPointer<ControllerImpl> m_impl;
     amnezia::VpnEndpointSession m_endpointSession;
     QTimer m_peerPoll;
     QElapsedTimer m_peerClock;
     bool m_domainEndpoint = false;
-    bool m_routedStopPending = false;
-    QTimer m_routedStopTimer;
+    bool m_backendEstablished = false;
+    bool m_runtimeReplaced = false;
+    QString m_preservedRuntimeId;
+    bool usesEndpointSession() const;
     void setupEndpointSession();
 };
 

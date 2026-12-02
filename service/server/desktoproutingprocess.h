@@ -29,6 +29,8 @@ public:
                      const std::function<void(QByteArray)> &complete);
     void probeProxyHealth(qint64 token, QObject *owner, const QJsonObject &request,
                           const std::function<void(QByteArray)> &complete);
+    bool matchesRuntime(const QString &id) const;
+    bool networkChanged(const QString &id);
 signals:
     void connected(const QString &publicKey);
     void disconnected();
@@ -53,4 +55,7 @@ private:
     bool m_owned = false;
     QPointer<QProcess> m_nativeOwner;
     qint64 m_proxyOwnerToken = 0;
+    QString m_runtimeId;
+    bool m_preservesConnections = false;
+    quint64 m_controlId = 0;
 };

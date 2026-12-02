@@ -3,10 +3,13 @@ package engine
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"sync"
 
+	"github.com/StannisMod/amnezia-client/native/routing/internal/builddeps"
 	"github.com/StannisMod/amnezia-client/native/routing/tunnel"
 	box "github.com/sagernet/sing-box"
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing/service"
 )
 
@@ -14,17 +17,35 @@ import (
 // their capture descriptor and OS rollback, including on a failed StartRuntime.
 type Runtime struct {
 	box         *box.Box
-	ctx         context.Context
 	cancel      context.CancelFunc
-	mu          sync.RWMutex
 	once        sync.Once
 	closeErr    error
 	diagnostics *Diagnostics
+	lifecycle   sync.Mutex
+	closed      bool
+	dns         *networkDNSProxy
+	ctx         context.Context
 	vpnLease    *vpnLease
 }
 
 func StartRuntime(ctx context.Context, compiled []byte, cachePath string) (*Runtime, error) {
+	return startRuntime(ctx, compiled, cachePath, false)
+}
+
+func StartRuntimeWithNetworkDNS(ctx context.Context, compiled []byte, cachePath string) (*Runtime, error) {
+	return startRuntime(ctx, compiled, cachePath, true)
+}
+
+func startRuntime(ctx context.Context, compiled []byte, cachePath string, networkDNS bool) (*Runtime, error) {
+	if err := builddeps.Validate(); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
+	var proxy *networkDNSProxy
+	if networkDNS {
+		proxy = &networkDNSProxy{}
+	}
+	ctx = service.ContextWith[*networkDNSProxy](ctx, proxy)
 	lease := newVPNLease(ctx)
 	ctx = service.ContextWith[*vpnLease](ctx, lease)
 	instance, err := NewWithCache(ctx, compiled, cachePath)
@@ -39,14 +60,67 @@ func StartRuntime(ctx context.Context, compiled []byte, cachePath string) (*Runt
 		// The pinned Box.Start unwinds its own scope on failure.
 		return nil, errors.New("routing engine startup failed")
 	}
-	return &Runtime{box: instance, ctx: ctx, cancel: cancel, diagnostics: diagnostics, vpnLease: lease}, nil
+	runtime := &Runtime{box: instance, cancel: cancel, diagnostics: diagnostics, dns: proxy, ctx: ctx, vpnLease: lease}
+	if proxy != nil {
+		version := proxy.freeze()
+		generation, err := runtime.dnsGeneration(compiled)
+		if err != nil {
+			runtime.Close()
+			return nil, err
+		}
+		if !proxy.replace(generation, version) {
+			runtime.Close()
+			return nil, errors.New("network DNS startup superseded")
+		}
+	}
+	return runtime, nil
 }
 
-// RevokeVPN keeps DIRECT/classification alive and cannot be reversed in place.
+func (s *Runtime) dnsGeneration(compiled []byte) (*dnsGeneration, error) {
+	host := service.FromContext[*runtimeHost](s.ctx)
+	vpn, ok := s.box.Outbound().Outbound("vpn")
+	if host == nil || !ok {
+		return nil, errors.New("network DNS host unavailable")
+	}
+	return newDNSGeneration(s.ctx, compiled, host.underlay, service.FromContext[adapter.PlatformInterface](s.ctx), vpn)
+}
+
+// Freeze first, even when the replacement snapshot is invalid/unavailable.
+// Neither this nor a failed reload releases established application flows.
+func (s *Runtime) SuspendNetworkDNS() {
+	if s.dns != nil {
+		s.dns.freeze()
+	}
+}
+func (s *Runtime) ReloadNetworkDNS(compiled []byte) error {
+	return s.UpdateNetworkDNS(func() ([]byte, error) { return compiled, nil })
+}
+
+// UpdateNetworkDNS reserves the generation before native preparation. A newer
+// suspension invalidates even a candidate still being compiled by the host.
+func (s *Runtime) UpdateNetworkDNS(prepare func() ([]byte, error)) error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	if s.closed || s.dns == nil {
+		return errors.New("network DNS reload unavailable")
+	}
+	version := s.dns.freeze()
+	compiled, err := prepare()
+	if err != nil {
+		return err
+	}
+	g, err := s.dnsGeneration(compiled)
+	if err != nil {
+		return err
+	}
+	if !s.dns.replace(g, version) {
+		return errors.New("network DNS reload superseded")
+	}
+	return nil
+}
+// RevokeVPN closes VPN sockets without removing the classifier or DNS identity.
 func (s *Runtime) RevokeVPN() { s.vpnLease.revoke() }
 func (s *Runtime) Stats() (tunnel.Stats, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	if s.ctx.Err() != nil {
 		return tunnel.Stats{}, errors.New("VPN runtime closed")
 	}
@@ -61,12 +135,58 @@ func (s *Runtime) Stats() (tunnel.Stats, error) {
 	return transport.Stats()
 }
 func (s *Runtime) Diagnostics() DiagnosticSnapshot { return s.diagnostics.Snapshot() }
+
+// RefreshUnderlay retains the Box, capture reader, route/flow ownership and
+// private TCP stack. It must never call Network.ResetNetwork: that operation
+// closes all tracked application connections in the pinned engine.
+func (s *Runtime) RefreshUnderlay(remote netip.AddrPort) error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	if s.closed {
+		return errors.New("routing runtime is closed")
+	}
+	if err := s.box.Network().UpdateInterfaces(); err != nil {
+		return errors.New("native interface inventory refresh failed")
+	}
+	out, ok := s.box.Outbound().Outbound("vpn")
+	if !ok {
+		return errors.New("VPN outbound unavailable")
+	}
+	refresh, ok := out.(tunnel.UnderlayRefresher)
+	if !ok {
+		return errors.New("VPN underlay recovery unsupported")
+	}
+	return refresh.RefreshUnderlay(remote)
+}
+func (s *Runtime) ProbeUnderlay() error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	if s.closed {
+		return errors.New("routing runtime is closed")
+	}
+	out, ok := s.box.Outbound().Outbound("vpn")
+	if !ok {
+		return errors.New("VPN outbound unavailable")
+	}
+	probe, ok := out.(tunnel.UnderlayProber)
+	if !ok {
+		return errors.New("VPN underlay probe unsupported")
+	}
+	return probe.ProbeUnderlay()
+}
 func (s *Runtime) Close() error {
 	s.once.Do(func() {
-		s.cancel() // Cancels a health dial/read before waiting for its read lock.
-		s.mu.Lock()
-		defer s.mu.Unlock()
+		s.lifecycle.Lock()
+		defer s.lifecycle.Unlock()
+		s.closed = true
+		s.cancel()
+		if s.dns != nil {
+			s.dns.freeze()
+		}
 		s.closeErr = s.box.Close()
 	})
 	return s.closeErr
 }
+
+// BuildInfo exposes dependency identity without starting a routing session.
+func BuildInfo() builddeps.Info { return builddeps.Source() }
