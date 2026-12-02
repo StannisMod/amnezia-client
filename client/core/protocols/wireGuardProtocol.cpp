@@ -251,7 +251,9 @@ void WireguardProtocol::reconnect()
 }
 
 bool WireguardProtocol::usesEndpointSession() const {
-    return usesRoutedBackend() || m_domainEndpoint;
+    // The routed teardown-acknowledgement guarantee is OS-agnostic; only the
+    // connection-preserving runtime binding (usesRoutedBackend) is Linux-only.
+    return m_rawConfig.contains("sing_box_routing") || m_domainEndpoint;
 }
 
 bool WireguardProtocol::usesRoutedBackend() const {
