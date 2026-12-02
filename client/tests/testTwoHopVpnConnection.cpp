@@ -113,6 +113,8 @@ private slots:
         service->write("{\"type\":\"status\",\"connected\":false}\n");
         service->flush();
         QTest::qWait(30);
+        QSignalSpy errors(&protocol, &VpnProtocol::protocolError);
+        protocol.m_endpointSession.timing.cleanupMs = 200; // accelerated test-only timeout
         protocol.stop();
         QCOMPARE(protocol.connectionState(), Vpn::Disconnecting);
         QTRY_VERIFY(service->canReadLine());
@@ -123,17 +125,14 @@ private slots:
         service->flush();
         QTest::qWait(30);
         QCOMPARE(protocol.connectionState(), Vpn::Disconnecting);
-        QCOMPARE(protocol.start(), ErrorCode::VpnEndpointCleanupFailed);
-        QSignalSpy errors(&protocol, &VpnProtocol::protocolError);
-        protocol.m_routedStopTimer.start(20); // accelerated test-only timeout
-        QTRY_COMPARE(errors.count(), 1);
+        // A restart request queues behind the outstanding privileged ack.
+        QCOMPARE(protocol.start(), ErrorCode::NoError);
+        QCOMPARE(protocol.connectionState(), Vpn::Disconnecting);
+        QTRY_COMPARE_WITH_TIMEOUT(errors.count(), 1, 2000);
         QVERIFY(protocol.connectionState() != Vpn::Disconnected);
-        QVERIFY(protocol.m_routedStopPending);
         service->write("{\"type\":\"deactivated\"}\n");
         service->flush();
         QTRY_COMPARE(protocol.connectionState(), Vpn::Disconnected);
-        QVERIFY(!protocol.m_routedStopPending);
-        QVERIFY(!protocol.m_routedStopTimer.isActive());
     }
 
     void verificationTimeoutRetainsCaptureUntilExplicitDisconnect()

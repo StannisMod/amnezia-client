@@ -134,6 +134,13 @@ public:
     }
     void deactivated()
     {
+        // A late privileged acknowledgement after a cleanup failure still
+        // proves the backend is gone: settle instead of wedging Disconnecting.
+        if (m_phase == Phase::Failed && !m_wanted && m_backendMayExist) {
+            m_backendMayExist = false;
+            setPhase(Phase::Idle);
+            return;
+        }
         if (m_phase != Phase::Stopping) return;
         m_timer.stop();
         m_backendMayExist = false;
