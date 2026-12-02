@@ -117,8 +117,17 @@ private slots:
         protocol.m_endpointSession.timing.cleanupMs = 200; // accelerated test-only timeout
         protocol.stop();
         QCOMPARE(protocol.connectionState(), Vpn::Disconnecting);
-        QTRY_VERIFY(service->canReadLine());
-        const auto request = QJsonDocument::fromJson(service->readLine()).object();
+        // The session cancels any pending lookup before requesting teardown.
+        QJsonObject request;
+        QTRY_VERIFY([&] {
+            while (service->canReadLine()) {
+                const auto row = QJsonDocument::fromJson(service->readLine()).object();
+                if (row.value("type").toString() == "cancel_endpoint_lookup") continue;
+                request = row;
+                return true;
+            }
+            return false;
+        }());
         QCOMPARE(request.value("type").toString(), "deactivate");
         QVERIFY(request.value("request_ack").toBool());
         service->write("{\"type\":\"disconnected\"}\n");
