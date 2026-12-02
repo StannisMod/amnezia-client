@@ -1872,11 +1872,11 @@ std::optional<TwoHopEntryPlan> TwoHopSshWorker::entryFromServiceClient(
         || entryOperation.revision != exitOperation.revision + 1)
         return std::nullopt;
     const auto snapshot = serviceClientSnapshot(materialPlan, completedMaterialReceipt, privateSnapshot);
-    static const QRegularExpression interface(QStringLiteral("\\A[a-zA-Z][a-zA-Z0-9_-]{0,14}\\z"));
+    static const QRegularExpression interfaceName(QStringLiteral("\\A[a-zA-Z][a-zA-Z0-9_-]{0,14}\\z"));
     static const QRegularExpression address(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\z"));
     static const QRegularExpression bridge(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/(?:2[4-9]|30)\\z"));
     if (snapshot.isEmpty() || network.size() != 4
-        || !interface.match(network.value("wan").toString()).hasMatch()
+        || !interfaceName.match(network.value("wan").toString()).hasMatch()
         || !address.match(network.value("healthAddress").toString()).hasMatch()
         || !bridge.match(network.value("bridgeAddress").toString()).hasMatch()
         || !network.value("healthPort").isDouble()

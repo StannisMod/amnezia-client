@@ -59,7 +59,7 @@ std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::
         return v.isString() && address.setAddress(v.toString()) && address.protocol() == QAbstractSocket::IPv4Protocol
             && address.toString() == v.toString() && !address.isNull() && !address.isMulticast();
     };
-    static const QRegularExpression interface(QStringLiteral("\\A[a-zA-Z][a-zA-Z0-9_-]{0,14}\\z"));
+    static const QRegularExpression interfaceName(QStringLiteral("\\A[a-zA-Z][a-zA-Z0-9_-]{0,14}\\z"));
     static const QRegularExpression bridge(QStringLiteral("\\A(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/30\\z"));
     if (!TwoHopSshWorker::validPublicProtocolSpec(inputs.entryProtocolSpec, descriptor.value("entryProtocol").toString())
         || !TwoHopSshWorker::validPublicProtocolSpec(inputs.exitProtocolSpec, descriptor.value("exitProtocol").toString())
@@ -71,7 +71,7 @@ std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::
         || inputs.exitHealth.value("resolvers").toArray().isEmpty()
         || inputs.exitHealth.value("resolvers").toArray().size() > 4
         || inputs.entryNetwork.keys() != QStringList({"bridgeAddress", "healthAddress", "healthPort", "wan"})
-        || !interface.match(inputs.entryNetwork.value("wan").toString()).hasMatch()
+        || !interfaceName.match(inputs.entryNetwork.value("wan").toString()).hasMatch()
         || !bridge.match(inputs.entryNetwork.value("bridgeAddress").toString()).hasMatch()
         || !ip(inputs.entryNetwork.value("healthAddress")) || !port(inputs.entryNetwork.value("healthPort"))
         || inputs.entryNetwork.value("healthAddress") != inputs.exitHealth.value("address")
