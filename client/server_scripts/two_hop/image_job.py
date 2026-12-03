@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 from gateway_runtime import object_pairs, private_bytes, private_json, require, save_private
 from host_job import canonical_id
@@ -26,6 +27,13 @@ from import_staged import check_directory, read_private
 
 SOURCE_LABEL = "org.amnezia.two-hop.source"
 LIMIT = 2 * 1024 * 1024
+BUILD_TIMEOUT = 7200
+# A live build refreshes its heartbeat well inside this window; a pending
+# journal older than this with a free job lock proves the worker is dead.
+HEARTBEAT_INTERVAL = 15
+HEARTBEAT_STALE = 300
+# A failed build is retried by later polls, but never more often than this.
+RETRY_BACKOFF = 600
 REQUEST_FIELDS = frozenset({
     "version", "pairId", "operationId", "revision", "sourceDigest", "workerBundle", "role", "topologyDigest",
 })
@@ -116,6 +124,9 @@ def serial_builder_config(raw):
 
 class Builder:
     lock_fds = ()
+    # Optional callable refreshed while a build runs; the job uses it to prove
+    # liveness so a lost worker is distinguishable from a slow build.
+    heartbeat = None
 
     def call(self, args, data=None, missing=False):
         result = subprocess.run(["docker", *args], input=data, stdout=subprocess.PIPE,
@@ -127,6 +138,43 @@ class Builder:
             raise RuntimeError("runtime_image_build_failed")
         require(len(result.stdout) <= 65536, "oversized_image_build_reply")
         return result.stdout
+
+    def builder_running(self, name):
+        result = subprocess.run(["docker", "container", "inspect", "-f", "{{.State.Running}}",
+                                 "buildx_buildkit_" + name + "0"], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=60, check=False,
+                                pass_fds=self.lock_fds)
+        return result.returncode == 0 and result.stdout.strip() == b"true"
+
+    def build_call(self, name, digest, result_path, raw):
+        # A dead builder must not leave the client (and this job) pending until
+        # the full build timeout: watch its container and fail within seconds.
+        client = subprocess.Popen(["docker", "buildx", "build", "--builder", name, "--load",
+                                   "--quiet", "--label", SOURCE_LABEL + "=" + digest,
+                                   "--iidfile", str(result_path), "-"], stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  pass_fds=self.lock_fds)
+        try:
+            try:
+                client.stdin.write(raw)
+                client.stdin.close()
+            except BrokenPipeError:
+                pass
+            deadline = time.monotonic() + BUILD_TIMEOUT
+            while client.poll() is None:
+                if time.monotonic() > deadline:
+                    raise RuntimeError("runtime_image_build_failed")
+                if self.heartbeat is not None:
+                    self.heartbeat()
+                time.sleep(HEARTBEAT_INTERVAL)
+                if client.poll() is None and not self.builder_running(name):
+                    raise RuntimeError("runtime_image_builder_lost")
+            if client.returncode:
+                raise RuntimeError("runtime_image_build_failed")
+        finally:
+            if client.poll() is None:
+                client.kill()
+            client.wait()
 
     def build(self, raw, digest, directory):
         # Never --use a builder or alter the operator's selected Docker context.
@@ -166,8 +214,7 @@ class Builder:
         result_path = directory / "image-id.pending"
         try:
             result_path.unlink(missing_ok=True)
-            self.call(["buildx", "build", "--builder", name, "--load", "--quiet",
-                       "--label", SOURCE_LABEL + "=" + digest, "--iidfile", str(result_path), "-"], raw)
+            self.build_call(name, digest, result_path, raw)
             # Docker creates the public IID file; it is not a VPN secret.
             fd = os.open(result_path, os.O_RDONLY | os.O_NOFOLLOW)
             with os.fdopen(fd, "rb") as source:
@@ -196,9 +243,14 @@ class ImageJob:
     def receipt(self, stored):
         request = stored["request"]
         digest = validate(request)
-        require(set(stored) == {"request", "complete", "imageId", "failed"}
+        require({"request", "complete", "imageId", "failed"} <= set(stored)
+                <= {"request", "complete", "imageId", "failed", "heartbeatAt", "failedAt"}
                 and type(stored["complete"]) is bool and type(stored["failed"]) is bool,
                 "invalid_image_journal")
+        for field in ("heartbeatAt", "failedAt"):
+            require(field not in stored
+                    or (type(stored[field]) is int and 0 <= stored[field] < 1 << 63),
+                    "invalid_image_journal")
         image = stored["imageId"]
         require((not stored["complete"] and image is None)
                 or (stored["complete"] and not stored["failed"] and isinstance(image, str)
@@ -241,7 +293,8 @@ class ImageJob:
                     os.link(temporary_name, destination, follow_symlinks=False)
                 finally:
                     os.unlink(temporary_name)
-            stored = {"request": request, "complete": False, "failed": False, "imageId": None}
+            stored = {"request": request, "complete": False, "failed": False, "imageId": None,
+                      "heartbeatAt": int(time.time())}
             save_private(path, stored)  # fsyncs the directory, including source publication.
             return self.receipt(stored)
         finally:
@@ -249,6 +302,36 @@ class ImageJob:
 
     def status(self):
         return self.receipt(private_json(self.directory / "image-job.json", maximum=8192))
+
+    def poll_respawn(self):
+        """Decide whether a poll should (re)spawn a detached --run worker.
+
+        A pending journal whose heartbeat is stale while the job lock is free
+        proves the worker died without recording failure (lost SSH session,
+        killed builder): record the failure so the caller sees it, then let a
+        later poll retry after the backoff instead of pending forever.
+        """
+        path = self.directory / "image-job.json"
+        stored = private_json(path, maximum=8192)
+        self.receipt(stored)
+        if stored["complete"]:
+            return False
+        now = int(time.time())
+        if stored["failed"]:
+            return now - stored.get("failedAt", 0) >= RETRY_BACKOFF
+        if now - stored.get("heartbeatAt", 0) < HEARTBEAT_STALE:
+            return True  # Fresh or live pending job; duplicate children exit on the lock.
+        try:
+            fd = locked(self.directory / "image-job.lock")
+        except OSError:
+            return True  # A live worker holds the lock; duplicate exits harmlessly.
+        try:
+            stored["failed"] = True
+            stored["failedAt"] = now
+            save_private(path, stored)
+        finally:
+            os.close(fd)
+        return False  # Report the loss first; retry after the backoff.
 
     def run(self, global_lock):
         fd = locked(self.directory / "image-job.lock")
@@ -270,15 +353,26 @@ class ImageJob:
             # A retry cannot race an orphan client from the same/another pair.
             self.builder.lock_fds = (fd, shared)
             stored["failed"] = False
+            stored.pop("failedAt", None)
+            stored["heartbeatAt"] = int(time.time())
             save_private(self.directory / "image-job.json", stored)
+
+            def beat():
+                stored["heartbeatAt"] = int(time.time())
+                save_private(self.directory / "image-job.json", stored)
+
+            self.builder.heartbeat = beat
             try:
                 image = self.builder.build(raw, stored["request"]["sourceDigest"], self.directory)
                 require(isinstance(image, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image),
                         "invalid_image_builder_result")
             except Exception:
                 stored["failed"] = True
+                stored["failedAt"] = int(time.time())
                 save_private(self.directory / "image-job.json", stored)
                 raise
+            finally:
+                self.builder.heartbeat = None
             stored.update(complete=True, failed=False, imageId=image)
             save_private(self.directory / "image-job.json", stored)
             return self.receipt(stored)
@@ -320,7 +414,12 @@ def main():
     # A pending poll also recovers a lost worker/process or waits for another
     # pair's global build lock without re-uploading the public context. Existing
     # worker/Docker clients hold the locks, so duplicate children exit harmlessly.
-    if not args.run and not receipt["complete"] and (not receipt["failed"] or args.request_base64 is not None):
+    if args.run or args.request_base64 is not None:
+        spawn = not receipt["complete"] and (args.run is False)
+    else:
+        spawn = job.poll_respawn()
+        receipt = job.status()  # A reaped lost worker must be reported as failed now.
+    if spawn:
         subprocess.Popen([sys.executable, "-E", "-s", str(Path(__file__).resolve()),
                           "--state-dir", str(job.directory), "--run"],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

@@ -62,10 +62,68 @@ class ImageJobTest(unittest.TestCase):
         self.assertTrue(receipt["failed"])
         self.assertFalse(receipt["complete"])
         self.assertNotIn("must-not-appear", str(receipt))
+        self.assertIsInstance(private_json(self.directory / "image-job.json")["failedAt"], int)
         class Success:
             def build(self, *args):
                 return "sha256:" + "c" * 64
         self.assertTrue(ImageJob(self.directory, Success()).run(self.directory / "global.lock")["complete"])
+        self.assertNotIn("failedAt", private_json(self.directory / "image-job.json"))
+
+    def test_run_publishes_heartbeat_during_build(self):
+        directory = self.directory
+        class Builder:
+            heartbeat = None
+            def build(self, raw, digest, path):
+                stored = private_json(directory / "image-job.json")
+                assert isinstance(stored["heartbeatAt"], int)
+                if self.heartbeat is not None:
+                    self.heartbeat()
+                return "sha256:" + "d" * 64
+        job = ImageJob(self.directory, Builder())
+        self.stage(job)
+        self.assertTrue(job.run(self.directory / "global.lock")["complete"])
+
+    def test_lost_worker_is_reaped_and_retried_with_backoff(self):
+        import time as clock
+        from image_job import HEARTBEAT_STALE, RETRY_BACKOFF
+        job = ImageJob(self.directory, None)
+        self.stage(job)
+        path = self.directory / "image-job.json"
+        # Fresh pending job: poll keeps (re)spawning, nothing is reaped.
+        self.assertTrue(job.poll_respawn())
+        self.assertFalse(job.status()["failed"])
+        # Stale heartbeat with a free lock proves the worker died unrecorded.
+        stored = private_json(path)
+        stored["heartbeatAt"] = int(clock.time()) - HEARTBEAT_STALE - 1
+        save_private(path, stored)
+        self.assertFalse(job.poll_respawn())
+        receipt = job.status()
+        self.assertTrue(receipt["failed"])
+        self.assertFalse(receipt["complete"])
+        # Failure is retried only after the backoff window.
+        self.assertFalse(job.poll_respawn())
+        stored = private_json(path)
+        stored["failedAt"] = int(clock.time()) - RETRY_BACKOFF - 1
+        save_private(path, stored)
+        self.assertTrue(job.poll_respawn())
+
+    def test_live_worker_lock_is_never_reaped(self):
+        import time as clock
+        from image_job import HEARTBEAT_STALE
+        from image_job import locked
+        job = ImageJob(self.directory, None)
+        self.stage(job)
+        path = self.directory / "image-job.json"
+        stored = private_json(path)
+        stored["heartbeatAt"] = int(clock.time()) - HEARTBEAT_STALE - 1
+        save_private(path, stored)
+        fd = locked(self.directory / "image-job.lock")
+        try:
+            self.assertTrue(job.poll_respawn())
+            self.assertFalse(job.status()["failed"])
+        finally:
+            os.close(fd)
+
 
     def test_conflicting_or_corrupt_pending_never_changes_source(self):
         job = ImageJob(self.directory)
