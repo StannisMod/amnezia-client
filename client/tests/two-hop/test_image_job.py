@@ -124,6 +124,53 @@ class ImageJobTest(unittest.TestCase):
         finally:
             os.close(fd)
 
+    def test_prebuilt_image_pull_verified_and_build_fallback(self):
+        ref = "ghcr.io/example/amnezia-two-hop-runtime@sha256:" + "e" * 64
+        calls = []
+        class Pulling:
+            heartbeat = None
+            def pull(self, image_ref, digest):
+                calls.append(("pull", image_ref, digest))
+                return "sha256:" + "f" * 64
+            def build(self, *args):
+                calls.append(("build",))
+                return "sha256:" + "0" * 64
+        job = ImageJob(self.directory, Pulling())
+        receipt = job.stage(self.request, self.source, os.geteuid(), ref)
+        self.assertNotIn("prebuiltImage", receipt)  # Never echoed into the public receipt.
+        self.assertEqual(receipt["requestDigest"], job.status()["requestDigest"])
+        result = job.run(self.directory / "global.lock")
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["imageId"], "sha256:" + "f" * 64)
+        self.assertEqual(calls, [("pull", ref, self.request["sourceDigest"])])
+        self.assertEqual(job.stage(self.request, self.source, os.geteuid(), ref), result)
+        with self.assertRaises(ValueError):
+            job.stage(self.request, self.source, os.geteuid(), None)  # Conflicting channel.
+        # A pull failure (network, missing image, wrong source label) must
+        # silently fall back to the verified local build.
+        class FailingPull:
+            heartbeat = None
+            def pull(self, *args):
+                raise RuntimeError("prebuilt_image_source_mismatch")
+            def build(self, raw, digest, path):
+                return "sha256:" + "1" * 64
+        other = Path(self.temporary.name) / "other"
+        other.mkdir(mode=0o700)
+        fallback = ImageJob(other, FailingPull())
+        fallback.stage(self.request, self.source, os.geteuid(), ref)
+        self.assertEqual(fallback.run(other / "global.lock")["imageId"], "sha256:" + "1" * 64)
+
+    def test_prebuilt_image_reference_is_strictly_validated(self):
+        job = ImageJob(self.directory, None)
+        for bad in ("", "docker.io/library/alpine@sha256:" + "e" * 64,
+                    "ghcr.io/example/img:latest", "ghcr.io/example/img@sha256:" + "E" * 64,
+                    "ghcr.io/example/img@sha256:" + "e" * 63, None):
+            if bad is None:
+                continue  # None means "no prebuilt image", a valid stage.
+            with self.assertRaises(ValueError):
+                job.stage(self.request, self.source, os.geteuid(), bad)
+
+
 
     def test_conflicting_or_corrupt_pending_never_changes_source(self):
         job = ImageJob(self.directory)

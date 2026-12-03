@@ -283,6 +283,18 @@ std::optional<TwoHopImagePlan> TwoHopImagePlan::create(const TwoHopOperation &op
         {"revision", QString::number(operation.revision)}, {"role", imageRole(operation)},
         {"topologyDigest", hash(QJsonDocument(operation.topology.toJson()).toJson(QJsonDocument::Compact))},
         {"sourceDigest", hash(plan.m_context)}, {"workerBundle", bundle->digest()}};
+    // Optional CI-published image for this exact context, passed out-of-band
+    // (never inside the request/digest chain). The server verifies the
+    // immutable source label and falls back to a local build.
+    QFile prebuilt(":/server_scripts/two_hop/prebuilt-images.json");
+    if (prebuilt.open(QIODevice::ReadOnly) && prebuilt.size() <= 65536) {
+        const auto mapping = QJsonDocument::fromJson(prebuilt.readAll()).object();
+        const auto ref = mapping.value(hash(plan.m_context)).toString();
+        static const QRegularExpression prebuiltRef(
+            QStringLiteral("\\Aghcr\\.io/[a-z0-9._/-]{1,200}@sha256:[0-9a-f]{64}\\z"));
+        if (prebuiltRef.match(ref).hasMatch())
+            plan.m_prebuiltImage = ref;
+    }
     plan.m_requestBytes = QJsonDocument(plan.m_request).toJson(QJsonDocument::Compact);
     return plan;
 }
@@ -325,11 +337,17 @@ TwoHopWorkerResult TwoHopSshWorker::prepareImagePersisted(const TwoHopOperation 
     if (staging.error != ErrorCode::NoError)
         return failed(staging.error);
     QByteArray output;
+    QString prebuiltArgument;
+    static const QRegularExpression prebuiltRef(
+        QStringLiteral("\\Aghcr\\.io/[a-z0-9._/-]{1,200}@sha256:[0-9a-f]{64}\\z"));
+    if (prebuiltRef.match(plan.m_prebuiltImage).hasMatch())
+        prebuiltArgument = " --prebuilt " + quote(plan.m_prebuiltImage);
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -E -s " + quote(staging.workers + "/image_job.py")
         + " --state-dir " + quote(staging.state)
         + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64()))
-        + " --source " + quote(staging.directory + "/runtime-context.pending") + " --source-uid " + staging.uid, output);
+        + " --source " + quote(staging.directory + "/runtime-context.pending") + " --source-uid " + staging.uid
+        + prebuiltArgument, output);
     if (error != ErrorCode::NoError)
         return failed(error);
     const auto receipt = imageReceipt(plan, output);

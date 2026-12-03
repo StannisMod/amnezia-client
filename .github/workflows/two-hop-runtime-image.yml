@@ -1,0 +1,94 @@
+name: Two-hop runtime image
+
+# Builds the server runtime image from the exact public context the app
+# packages (scripts/package-two-hop-runtime.py), publishes it to ghcr.io by
+# immutable digest and records the mapping in the repository so subsequent
+# application builds can offer a pull instead of a multi-gigabyte on-host
+# compile. The installer still verifies the immutable source label on the
+# pulled image and falls back to a local build on any mismatch.
+
+on:
+  push:
+    branches: ['integration/**', 'feature/two-hop-vpn', 'dev']
+    paths:
+      - 'native/routing/**'
+      - 'client/server_scripts/two_hop/**'
+      - '!client/server_scripts/two_hop/prebuilt-images.json'
+      - 'recipes/amnezia-xray-bindings/patches/**'
+      - 'scripts/package-two-hop-runtime.py'
+      - '.github/workflows/two-hop-runtime-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: two-hop-runtime-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'StannisMod/amnezia-client'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package the public runtime context
+        run: |
+          python3 scripts/package-two-hop-runtime.py --repository . \
+            --output "$RUNNER_TEMP/runtime-context.tar.gz"
+          echo "source_digest=$(sha256sum "$RUNNER_TEMP/runtime-context.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Build the runtime image from the packaged context
+        run: |
+          docker build --label "org.amnezia.two-hop.source=$source_digest" \
+            -t "ghcr.io/${GITHUB_REPOSITORY,,}/two-hop-runtime:$source_digest" \
+            - < "$RUNNER_TEMP/runtime-context.tar.gz"
+
+      - name: Push to ghcr.io and resolve the immutable digest
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/two-hop-runtime"
+          docker push "$image:$source_digest"
+          digest=$(docker buildx imagetools inspect "$image:$source_digest" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "image_ref=$image@$digest" >> "$GITHUB_ENV"
+
+      - name: Verify the published image carries the source label
+        run: |
+          docker pull --quiet "$image_ref"
+          test "$(docker image inspect -f '{{index .Config.Labels "org.amnezia.two-hop.source"}}' "$image_ref")" = "$source_digest"
+
+      - name: Record the mapping for future application builds
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          path = pathlib.Path("client/server_scripts/two_hop/prebuilt-images.json")
+          mapping = {}
+          if path.is_file():
+              mapping = json.loads(path.read_text(encoding="utf-8"))
+              assert isinstance(mapping, dict) and len(mapping) <= 64
+          mapping[os.environ["source_digest"]] = os.environ["image_ref"]
+          # Keep only the newest entries; stale digests simply fall back to build.
+          mapping = dict(list(mapping.items())[-16:])
+          path.write_text(json.dumps(mapping, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+          PY
+
+      - name: Commit the mapping when it changed
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add client/server_scripts/two_hop/prebuilt-images.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Pin prebuilt two-hop runtime image $source_digest [skip ci]"
+          git pull --rebase --autostash origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+      - name: Publish the mapping as a run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: two-hop-prebuilt-images
+          path: client/server_scripts/two_hop/prebuilt-images.json

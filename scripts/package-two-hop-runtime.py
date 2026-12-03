@@ -57,14 +57,18 @@ def main():
     parser.add_argument("--repository", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--qrc", type=Path)
+    parser.add_argument("--prebuilt-images", type=Path)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(package(args.repository))
     if args.qrc:
+        entries = '<file alias="runtime-context.tar.gz">' + escape(str(args.output.resolve())) + '</file>'
+        if args.prebuilt_images is not None and args.prebuilt_images.is_file():
+            entries += ('<file alias="prebuilt-images.json">'
+                        + escape(str(args.prebuilt_images.resolve())) + '</file>')
         args.qrc.write_text(
-            '<RCC><qresource prefix="/server_scripts/two_hop">'
-            '<file alias="runtime-context.tar.gz">' + escape(str(args.output.resolve()))
-            + '</file></qresource></RCC>\n', encoding="utf-8")
+            '<RCC><qresource prefix="/server_scripts/two_hop">' + entries
+            + '</qresource></RCC>\n', encoding="utf-8")
 
 
 if __name__ == "__main__":

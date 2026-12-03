@@ -101,6 +101,9 @@ private:
     QByteArray m_context;
     QJsonObject m_request;
     QByteArray m_requestBytes;
+    // Optional CI-published image ref for this exact context; out-of-band
+    // hint only, verified server-side against the immutable source label.
+    QString m_prebuiltImage;
 };
 
 class TwoHopExitIdentityPlan

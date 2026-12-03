@@ -37,6 +37,7 @@ RETRY_BACKOFF = 600
 REQUEST_FIELDS = frozenset({
     "version", "pairId", "operationId", "revision", "sourceDigest", "workerBundle", "role", "topologyDigest",
 })
+PREBUILT_IMAGE = re.compile(r"ghcr\.io/[a-z0-9._/-]{1,200}@sha256:[0-9a-f]{64}")
 
 
 def validate(request):
@@ -138,6 +139,24 @@ class Builder:
             raise RuntimeError("runtime_image_build_failed")
         require(len(result.stdout) <= 65536, "oversized_image_build_reply")
         return result.stdout
+
+    def pull(self, ref, digest):
+        # A CI-published image is admissible only when its source label proves
+        # it was built from this exact public context; anything else falls
+        # back to the local build. The result is used by immutable image ID.
+        result = subprocess.run(["docker", "pull", "--quiet", ref], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=1800, check=False,
+                                pass_fds=self.lock_fds)
+        if result.returncode or len(result.stdout) > 65536:
+            raise RuntimeError("prebuilt_image_pull_failed")
+        inspected = json.loads(self.call(["image", "inspect", ref]))
+        require(isinstance(inspected, list) and len(inspected) == 1, "invalid_prebuilt_image")
+        image = inspected[0].get("Id")
+        require(isinstance(image, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image),
+                "invalid_prebuilt_image")
+        require((inspected[0].get("Config", {}).get("Labels") or {}).get(SOURCE_LABEL) == digest,
+                "prebuilt_image_source_mismatch")
+        return image
 
     def builder_running(self, name):
         result = subprocess.run(["docker", "container", "inspect", "-f", "{{.State.Running}}",
@@ -244,13 +263,18 @@ class ImageJob:
         request = stored["request"]
         digest = validate(request)
         require({"request", "complete", "imageId", "failed"} <= set(stored)
-                <= {"request", "complete", "imageId", "failed", "heartbeatAt", "failedAt"}
+                <= {"request", "complete", "imageId", "failed", "heartbeatAt", "failedAt",
+                    "prebuiltImage"}
                 and type(stored["complete"]) is bool and type(stored["failed"]) is bool,
                 "invalid_image_journal")
         for field in ("heartbeatAt", "failedAt"):
             require(field not in stored
                     or (type(stored[field]) is int and 0 <= stored[field] < 1 << 63),
                     "invalid_image_journal")
+        require("prebuiltImage" not in stored
+                or (isinstance(stored["prebuiltImage"], str)
+                    and PREBUILT_IMAGE.fullmatch(stored["prebuiltImage"]) is not None),
+                "invalid_image_journal")
         image = stored["imageId"]
         require((not stored["complete"] and image is None)
                 or (stored["complete"] and not stored["failed"] and isinstance(image, str)
@@ -258,8 +282,11 @@ class ImageJob:
         return {"version": 1, **request, "requestDigest": digest, "complete": stored["complete"],
                 "failed": stored["failed"], "imageId": image}
 
-    def stage(self, request, source, uid):
+    def stage(self, request, source, uid, prebuilt=None):
         validate(request)
+        if prebuilt is not None:
+            require(isinstance(prebuilt, str) and PREBUILT_IMAGE.fullmatch(prebuilt) is not None,
+                    "invalid_prebuilt_image")
         raw = read_private(Path(source), uid, request["sourceDigest"])
         validate_context(raw)
         fd = locked(self.directory / "image-job.lock")
@@ -274,6 +301,7 @@ class ImageJob:
             if stored is not None:
                 self.receipt(stored)
                 require(stored["request"] == request, "image_job_conflict")
+                require(stored.get("prebuiltImage") == prebuilt, "image_job_conflict")
                 return self.receipt(stored)
             # Source and pending record are durable before spawning or Docker.
             destination = self.directory / "runtime-context.tar.gz"
@@ -295,6 +323,8 @@ class ImageJob:
                     os.unlink(temporary_name)
             stored = {"request": request, "complete": False, "failed": False, "imageId": None,
                       "heartbeatAt": int(time.time())}
+            if prebuilt is not None:
+                stored["prebuiltImage"] = prebuilt
             save_private(path, stored)  # fsyncs the directory, including source publication.
             return self.receipt(stored)
         finally:
@@ -363,7 +393,16 @@ class ImageJob:
 
             self.builder.heartbeat = beat
             try:
-                image = self.builder.build(raw, stored["request"]["sourceDigest"], self.directory)
+                image = None
+                prebuilt = stored.get("prebuiltImage")
+                if prebuilt is not None:
+                    try:
+                        beat()
+                        image = self.builder.pull(prebuilt, stored["request"]["sourceDigest"])
+                    except Exception:
+                        image = None  # The verified local build remains the fallback.
+                if image is None:
+                    image = self.builder.build(raw, stored["request"]["sourceDigest"], self.directory)
                 require(isinstance(image, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", image),
                         "invalid_image_builder_result")
             except Exception:
@@ -390,6 +429,7 @@ def main():
     parser.add_argument("--source-uid", type=int)
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--poll", action="store_true")
+    parser.add_argument("--prebuilt")
     args = parser.parse_args()
     require(os.geteuid() == 0, "image_job_requires_root")
     job = ImageJob(args.state_dir)
@@ -402,10 +442,10 @@ def main():
         require(Path(__file__).resolve().parent.name == request["workerBundle"], "wrong_image_worker_bundle")
         require(job.directory == Path("/opt/amnezia/two-hop") / request["pairId"] / "state",
                 "wrong_image_state_directory")
-        receipt = job.stage(request, args.source, args.source_uid)
+        receipt = job.stage(request, args.source, args.source_uid, args.prebuilt)
     else:
-        require(args.run != args.poll and args.source is None and args.source_uid is None,
-                "invalid_image_job_arguments")
+        require(args.run != args.poll and args.source is None and args.source_uid is None
+                and args.prebuilt is None, "invalid_image_job_arguments")
         receipt = job.status()
         require(Path(__file__).resolve().parent.name == receipt["workerBundle"], "wrong_image_worker_bundle")
         require(job.directory == Path("/opt/amnezia/two-hop") / receipt["pairId"] / "state",
