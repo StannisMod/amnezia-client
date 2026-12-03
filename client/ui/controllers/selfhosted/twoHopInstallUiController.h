@@ -22,6 +22,9 @@ class TwoHopInstallUiController : public QObject
     Q_PROPERTY(QString review READ review NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString resumePairId READ resumePairId NOTIFY changed)
+    // The last pair is offered for resume only while its operation is
+    // genuinely unfinished; completed/removed pairs are managed elsewhere.
+    Q_PROPERTY(QString resumablePairId READ resumablePairId NOTIFY changed)
     Q_PROPERTY(bool hasCredentials READ hasCredentials NOTIFY changed)
     Q_PROPERTY(QVariantList users READ users NOTIFY changed)
     Q_PROPERTY(bool usersPending READ usersPending NOTIFY changed)
@@ -41,6 +44,7 @@ public:
     QString review() const;
     QString error() const { return m_error; }
     QString resumePairId() const;
+    QString resumablePairId() const;
     bool hasCredentials() const { return m_entry.isValid() && m_exit.isValid() && m_entryPin.valid() && m_exitPin.valid(); }
     QVariantList users() const { return m_users.value("users").toArray().toVariantList(); }
     bool usersPending() const;
@@ -66,8 +70,19 @@ public:
     Q_INVOKABLE bool requestRemoval();
     Q_INVOKABLE void clearCredentials();
     Q_INVOKABLE bool selectPair(const QString &pairId);
+    // The installation wizard always starts a new setup; an unfinished or
+    // completed pair stays reachable through the explicit resume action and
+    // the server settings page, never through stale in-memory selection.
+    Q_INVOKABLE bool beginNewSetup();
+    // Escape hatch for an unrecoverable saved pair (lost SSH logins, decom-
+    // missioned hosts). Drops only local journals/caches; deployed server
+    // residue is explicitly out of scope and must be cleaned separately.
+    Q_INVOKABLE bool forgetSavedPair();
     Q_INVOKABLE void refreshUsers();
     Q_INVOKABLE bool createUser(const QString &name);
+    // One-tap sharing: issue a fresh entry user and export its profile as
+    // soon as the mutation is acknowledged. Result arrives via userProfileReady.
+    Q_INVOKABLE bool issueAndExport(const QString &name);
     Q_INVOKABLE bool revokeUser(const QString &id);
     Q_INVOKABLE bool rotateSharedIdentity();
     Q_INVOKABLE void retryUserAction();
@@ -97,6 +112,7 @@ private:
     amnezia::ServerCredentials m_entry, m_exit;
     amnezia::SshIdentity m_entryPin, m_exitPin;
     QString m_pairId, m_error;
+    QString m_exportAfterIssue, m_issueAfterList;
     bool m_busy = false;
     bool m_usersRefreshPending = false;
     QJsonObject m_users;

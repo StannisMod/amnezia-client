@@ -96,8 +96,35 @@ PageType {
         }
     }
 
+    Connections {
+        target: TwoHopInstallController
+
+        function onUserProfileReady(profile) {
+            if (!root.twoHopSharePending) return
+            root.twoHopSharePending = false
+            PageController.showBusyIndicator(false)
+            PageController.goToShareConnectionPage(qsTr("Two-hop connection"), qsTr("Private two-hop profile"),
+                                                   qsTr("Save AmneziaVPN config"), ".vpn", "amnezia_two_hop")
+        }
+
+        function onChanged() {
+            if (root.twoHopSharePending && !TwoHopInstallController.busy
+                    && !TwoHopInstallController.usersPending && !TwoHopInstallController.userExportPending
+                    && TwoHopInstallController.error !== "") {
+                root.twoHopSharePending = false
+                PageController.showBusyIndicator(false)
+                PageController.showErrorMessage(TwoHopInstallController.error)
+            }
+        }
+    }
+
     property bool isSearchBarVisible: false
     property bool showContent: false
+    // A two-hop pair issues a fresh revocable entry user per shared profile
+    // instead of re-exporting one static credential set.
+    readonly property bool isTwoHopPair: ServersUiController.processedServerId !== ""
+            && TwoHopInstallController.canManagePair(ServersUiController.processedServerId)
+    property bool twoHopSharePending: false
     property bool shareButtonEnabled: true
     property list<QtObject> connectionTypesModel: [
         amneziaConnectionFormat
@@ -302,6 +329,13 @@ PageType {
 
                 onActivated: function(index) {
                     if (index === 1) {
+                        if (root.isTwoHopPair) {
+                            if (TwoHopInstallController.selectPair(ServersUiController.processedServerId)
+                                    && TwoHopInstallController.hasCredentials) {
+                                TwoHopInstallController.refreshUsers()
+                            }
+                            return
+                        }
                         PageController.showBusyIndicator(true)
                         ExportController.updateClientManagementModel(ServersUiController.processedServerId,
                                                                      ServersUiController.processedContainerIndex)
@@ -341,6 +375,8 @@ PageType {
 
             SwitchType {
                 id: updatableConnection
+                // two-hop profiles are always plain issued configs
+
                 Layout.fillWidth: true
                 Layout.topMargin: 16
                 Layout.leftMargin: 16
@@ -538,7 +574,7 @@ PageType {
 
                 drawerHeight: 0.4375
 
-                visible: accessTypeSelector.currentIndex === 0
+                visible: accessTypeSelector.currentIndex === 0 && !root.isTwoHopPair
                 enabled: root.connectionTypesModel.length > 1
 
                 descriptionText: qsTr("Connection format")
@@ -605,9 +641,26 @@ PageType {
                 leftImageSource: "qrc:/images/controls/share-2.svg"
 
                 onClicked: {
-                    if (clientNameTextField.textField.text !== "") {
-                        ExportController.generateConfig(root.connectionTypesModel[exportTypeSelector.currentIndex].type)
+                    if (clientNameTextField.textField.text === "") {
+                        return
                     }
+                    if (root.isTwoHopPair) {
+                        if (!TwoHopInstallController.selectPair(ServersUiController.processedServerId)) {
+                            return
+                        }
+                        // Credentials live only in the pair page; shared-password
+                        // pairs have no per-user issuance at all.
+                        if (!TwoHopInstallController.hasCredentials || TwoHopInstallController.sharedUsers) {
+                            PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+                            return
+                        }
+                        if (TwoHopInstallController.issueAndExport(clientNameTextField.textField.text)) {
+                            root.twoHopSharePending = true
+                            PageController.showBusyIndicator(true)
+                        }
+                        return
+                    }
+                    ExportController.generateConfig(root.connectionTypesModel[exportTypeSelector.currentIndex].type)
                 }
             }
 
@@ -688,7 +741,7 @@ PageType {
                 Layout.preferredHeight: contentHeight
                 Layout.bottomMargin: 16
 
-                visible: accessTypeSelector.currentIndex === 1
+                visible: accessTypeSelector.currentIndex === 1 && !root.isTwoHopPair
 
                 function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 
@@ -730,6 +783,89 @@ PageType {
                         trailingIconSource: "qrc:/images/controls/chevron-right.svg"
 
                         onClicked: clientInfoDrawer.show(clientDelegate.index, clientDelegate.model)
+                    }
+                }
+            }
+
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.topMargin: 16
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
+                visible: accessTypeSelector.currentIndex === 1 && root.isTwoHopPair
+                        && !TwoHopInstallController.hasCredentials
+
+                text: qsTr("Manage two-hop pair")
+
+                onClicked: {
+                    if (TwoHopInstallController.selectPair(ServersUiController.processedServerId)) {
+                        PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+                    }
+                }
+            }
+
+            ListView {
+                id: twoHopUsersListView
+
+                Layout.fillWidth: true
+                Layout.preferredHeight: contentHeight
+                Layout.bottomMargin: 16
+
+                visible: accessTypeSelector.currentIndex === 1 && root.isTwoHopPair
+                        && TwoHopInstallController.hasCredentials
+
+                clip: true
+                interactive: false
+                reuseItems: true
+
+                model: TwoHopInstallController.users
+
+                delegate: Item {
+                    id: twoHopUserDelegate
+
+                    required property var modelData
+
+                    implicitWidth: twoHopUsersListView.width
+                    implicitHeight: twoHopUserColumn.implicitHeight
+
+                    ColumnLayout {
+                        id: twoHopUserColumn
+
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
+
+                        ListItemType {
+                            Layout.fillWidth: true
+                            text: twoHopUserDelegate.modelData.name
+                                    + (twoHopUserDelegate.modelData.revoked ? qsTr(" (revoked)") : "")
+                            onClicked: {}
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: !twoHopUserDelegate.modelData.revoked
+
+                            ButtonType {
+                                Layout.fillWidth: true
+                                enabled: !TwoHopInstallController.usersPending && !TwoHopInstallController.userExportPending
+                                text: qsTr("Share")
+                                onClicked: {
+                                    root.twoHopSharePending = true
+                                    PageController.showBusyIndicator(true)
+                                    TwoHopInstallController.exportUser(twoHopUserDelegate.modelData.id)
+                                }
+                            }
+
+                            ButtonType {
+                                Layout.fillWidth: true
+                                enabled: !TwoHopInstallController.usersPending
+                                text: qsTr("Revoke")
+                                onClicked: TwoHopInstallController.revokeUser(twoHopUserDelegate.modelData.id)
+                            }
+                        }
                     }
                 }
             }

@@ -222,12 +222,12 @@ PageType {
                 Layout.fillWidth: true
                 Layout.margins: 16
                 visible: (!root.hasPair || !TwoHopInstallController.hasCredentials)
-                         && TwoHopInstallController.resumePairId.length > 0
+                         && TwoHopInstallController.resumablePairId.length > 0
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Resume saved pair with these SSH logins")
                 onClicked: {
                     if (TwoHopInstallController.recover(root.hasPair ? TwoHopInstallController.pairId
-                                                                   : TwoHopInstallController.resumePairId,
+                                                                   : TwoHopInstallController.resumablePairId,
                                                        entry.credentials(), exit.credentials())) {
                         root.localError = ""
                         root.automatic = true

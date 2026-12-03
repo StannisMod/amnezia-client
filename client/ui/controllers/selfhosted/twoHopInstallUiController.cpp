@@ -93,6 +93,16 @@ QString TwoHopInstallUiController::resumePairId() const
     return m_settings->value("Conf/twoHopLastPair").toString();
 }
 
+QString TwoHopInstallUiController::resumablePairId() const
+{
+    const auto pair = resumePairId();
+    const auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
+    if (!journal) return {};
+    const auto step = journal->operation().step;
+    if (step == TwoHopOperation::Step::Complete || step == TwoHopOperation::Step::Removed) return {};
+    return pair;
+}
+
 bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, const QString &exitProtocol,
     int entryPort, int exitPort, const QString &wan,
     const QString &entryOpenVpnTransport, const QString &exitOpenVpnTransport,
@@ -524,6 +534,46 @@ bool TwoHopInstallUiController::selectPair(const QString &pair)
     return true;
 }
 
+bool TwoHopInstallUiController::beginNewSetup()
+{
+    if (m_busy || usersPending()) return false;
+    m_pairId.clear();
+    m_users = {};
+    m_error.clear();
+    m_exportAfterIssue.clear();
+    m_issueAfterList.clear();
+    emit changed();
+    return true;
+}
+
+bool TwoHopInstallUiController::forgetSavedPair()
+{
+    if (m_busy || usersPending()) return false;
+    const auto pair = m_pairId.isEmpty() ? resumePairId() : m_pairId;
+    if (pair.isEmpty()) return false;
+    for (const auto &group : {"twoHopDeployment", "twoHopDeploymentInputs", "twoHopEntryPreparation",
+                             "twoHopExitPreparation", "twoHopPendingEntry", "twoHopPendingEntryActivation",
+                             "twoHopPendingEntryMaterial", "twoHopPendingExitIdentity",
+                             "twoHopPendingExitMaterial", "twoHopPendingExitService", "twoHopPendingImage",
+                             "twoHopPendingRemoval", "twoHopPendingVerification", "twoHopPrerequisites",
+                             "twoHopReplacements", "twoHopStagedTransfers", "twoHopStagedUserActions",
+                             "twoHopUserActions", "twoHopUserExportPending", "twoHopUserPending",
+                             "twoHopUserProfiles"}) {
+        m_settings->remove("Conf/" + QString::fromLatin1(group) + "/" + pair);
+    }
+    if (resumePairId() == pair) m_settings->remove("Conf/twoHopLastPair");
+    if (!m_settings->sync()) return false;
+    if (m_pairId == pair) {
+        m_pairId.clear();
+        m_users = {};
+    }
+    m_error.clear();
+    m_exportAfterIssue.clear();
+    m_issueAfterList.clear();
+    emit changed();
+    return true;
+}
+
 void TwoHopInstallUiController::refreshUsers()
 {
     runUserOperation("list");
@@ -557,6 +607,22 @@ bool TwoHopInstallUiController::queueUserAction(const QString &kind, const QStri
 bool TwoHopInstallUiController::createUser(const QString &name)
 {
     return !sharedUsers() && queueUserAction("issue", QUuid::createUuid().toString(QUuid::WithoutBraces), name);
+}
+
+bool TwoHopInstallUiController::issueAndExport(const QString &name)
+{
+    if (sharedUsers()) return false;
+    if (m_users.isEmpty()) {
+        // The membership list is loaded on demand; issue right after it arrives.
+        if (m_busy || usersPending()) return false;
+        m_issueAfterList = name;
+        refreshUsers();
+        return true;
+    }
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (!queueUserAction("issue", id, name)) return false;
+    m_exportAfterIssue = id;
+    return true;
 }
 
 bool TwoHopInstallUiController::revokeUser(const QString &id)
@@ -811,9 +877,20 @@ void TwoHopInstallUiController::runUserOperation(const QString &kind, const QJso
                         return;
                     }
                 }
+                if (error != ErrorCode::NoError) { m_exportAfterIssue.clear(); m_issueAfterList.clear(); }
                 finish(error == ErrorCode::NoError ? QString()
                     : tr("Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled."));
                 if (error == ErrorCode::NoError && !exported.isEmpty()) emit userProfileReady(exported);
+                if (error == ErrorCode::NoError && kind == "mutate" && applied && !m_exportAfterIssue.isEmpty()) {
+                    const auto exportId = m_exportAfterIssue;
+                    m_exportAfterIssue.clear();
+                    exportUser(exportId);
+                }
+                if (error == ErrorCode::NoError && kind == "list" && !m_issueAfterList.isEmpty()) {
+                    const auto issueName = m_issueAfterList;
+                    m_issueAfterList.clear();
+                    issueAndExport(issueName);
+                }
             }, Qt::QueuedConnection);
     }));
 }

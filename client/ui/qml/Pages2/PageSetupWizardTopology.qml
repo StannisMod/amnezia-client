@@ -23,7 +23,12 @@ PageType {
             Layout.margins: 16
             text: qsTr("Two-hop")
             subtitle: qsTr("Device → entry → exit, with no direct fallback through entry")
-            onClicked: PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+            onClicked: {
+                // The wizard is an installation flow: never resurrect the
+                // previously selected pair, only an explicit resume may.
+                TwoHopInstallController.beginNewSetup()
+                PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+            }
         }
         Item { Layout.fillHeight: true }
     }
