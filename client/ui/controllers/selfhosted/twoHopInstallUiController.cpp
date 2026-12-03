@@ -82,6 +82,44 @@ std::optional<ServerCredentials> TwoHopInstallUiController::credentials(const QJ
     return result.isValid() && result.port <= 65535 ? std::optional<ServerCredentials>(result) : std::nullopt;
 }
 
+namespace {
+QJsonObject credentialsJson(const ServerCredentials &value)
+{
+    return {{"hostName", value.hostName}, {"userName", value.userName},
+            {"secretData", value.secretData}, {"port", value.port}};
+}
+} // namespace
+
+void TwoHopInstallUiController::savePairCredentials()
+{
+    // Parity with ordinary self-hosted servers: SSH logins persist encrypted at
+    // rest (and inside the encrypted-at-rest settings backup), so reinstalling
+    // or reopening the pair never demands them again. forgetSavedPair removes them.
+    if (m_pairId.isEmpty() || !m_entry.isValid() || !m_exit.isValid()) return;
+    m_settings->setValue("Conf/twoHopCredentials/" + m_pairId,
+        QJsonDocument(QJsonObject {{"version", 1}, {"entry", credentialsJson(m_entry)},
+                                   {"exit", credentialsJson(m_exit)}}).toJson(QJsonDocument::Compact));
+    m_settings->sync();
+}
+
+bool TwoHopInstallUiController::restorePairCredentials(const QString &pair)
+{
+    const auto stored = QJsonDocument::fromJson(
+        m_settings->value("Conf/twoHopCredentials/" + pair).toByteArray()).object();
+    if (stored.value("version").toInt() != 1) return false;
+    const auto entry = credentials(stored.value("entry").toObject());
+    const auto exit = credentials(stored.value("exit").toObject());
+    const auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
+    if (!entry || !exit || !journal) return false;
+    const auto first = journal->reviewedIdentity(false, *entry), second = journal->reviewedIdentity(true, *exit);
+    if (!first.valid() || !second.valid()) return false;
+    m_entry = *entry;
+    m_exit = *exit;
+    m_entryPin = first;
+    m_exitPin = second;
+    return true;
+}
+
 QString TwoHopInstallUiController::phase() const
 {
     const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
@@ -336,6 +374,7 @@ bool TwoHopInstallUiController::approve(const QJsonObject &topologyJson, const Q
         return false;
     m_pairId = topology->id;
     m_settings->setValue("Conf/twoHopLastPair", m_pairId);
+    savePairCredentials();
     if (!m_settings->sync())
         return false;
     m_error.clear();
@@ -361,6 +400,7 @@ bool TwoHopInstallUiController::recover(const QString &pairId, const QJsonObject
     m_exitPin = second;
     m_pairId = pairId;
     m_error.clear();
+    savePairCredentials();
     if (journal->operation().step == TwoHopOperation::Step::Complete && replacementQueued()) {
         const auto plan = replacement(*m_settings, m_pairId);
         // Recover the crash window between durable replacement intent and the
@@ -530,6 +570,7 @@ bool TwoHopInstallUiController::selectPair(const QString &pair)
     if (m_busy || !TwoHopDeploymentJournal::load(pair, *m_settings)) return false;
     clearCredentials();
     m_pairId = pair;
+    restorePairCredentials(pair);
     emit changed();
     return true;
 }
@@ -561,6 +602,7 @@ bool TwoHopInstallUiController::forgetSavedPair()
                              "twoHopUserProfiles"}) {
         m_settings->remove("Conf/" + QString::fromLatin1(group) + "/" + pair);
     }
+    m_settings->remove("Conf/twoHopCredentials/" + pair);
     if (resumePairId() == pair) m_settings->remove("Conf/twoHopLastPair");
     if (!m_settings->sync()) return false;
     if (m_pairId == pair) {

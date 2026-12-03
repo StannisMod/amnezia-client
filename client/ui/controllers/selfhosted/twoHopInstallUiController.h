@@ -78,6 +78,10 @@ public:
     // missioned hosts). Drops only local journals/caches; deployed server
     // residue is explicitly out of scope and must be cleaned separately.
     Q_INVOKABLE bool forgetSavedPair();
+private:
+    void savePairCredentials();
+    bool restorePairCredentials(const QString &pair);
+public:
     Q_INVOKABLE void refreshUsers();
     Q_INVOKABLE bool createUser(const QString &name);
     // One-tap sharing: issue a fresh entry user and export its profile as

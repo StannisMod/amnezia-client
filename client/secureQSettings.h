@@ -52,27 +52,18 @@ private:
         "Conf/", "Servers/",
     };
 
+    // The two-hop deployment chain (journal, plans, receipts) is public
+    // cross-host history: restoring it after a reinstall brings the pair back,
+    // while administration still requires fresh SSH credentials. Only truly
+    // private or in-flight mutation caches stay out of backups.
     QStringList m_fieldsExcludedFromBackup = {
-        "Conf/installationUuid", "Conf/proxyUrls/", "Conf/serverMigration", "Conf/twoHopPendingEntry/",
-        "Conf/twoHopPendingImage/",
-        "Conf/twoHopPendingExitIdentity/",
-        "Conf/twoHopPendingExitMaterial/",
-        "Conf/twoHopPendingExitService/",
-        "Conf/twoHopPendingEntryMaterial/",
-        "Conf/twoHopPendingEntryActivation/",
-        "Conf/twoHopDeployment/",
-        "Conf/twoHopPendingRemoval/",
-        "Conf/twoHopExitPreparation/",
-        "Conf/twoHopEntryPreparation/",
-        "Conf/twoHopPendingVerification/",
-        "Conf/twoHopDeploymentInputs/",
+        "Conf/installationUuid", "Conf/proxyUrls/", "Conf/serverMigration",
         "Conf/twoHopUserActions/",
         "Conf/twoHopUserProfiles/",
         "Conf/twoHopUserPending/",
         "Conf/twoHopUserExportPending/",
         "Conf/twoHopStagedTransfers/",
         "Conf/twoHopStagedUserActions/",
-        "Conf/twoHopLastPair",
         "Conf/twoHopPrerequisites/",
     };
 

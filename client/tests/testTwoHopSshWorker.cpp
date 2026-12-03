@@ -1644,7 +1644,7 @@ private slots:
         auto encoded = QJsonDocument(recovered->toJson()).toJson(QJsonDocument::Compact);
         QVERIFY(!encoded.contains("SYNTHETIC-ENTRY-SSH-SECRET"));
         QVERIFY(!encoded.contains("SYNTHETIC-EXIT-SSH-SECRET"));
-        QVERIFY(!settings.backupAppConfig().contains("twoHopDeployment"));
+        QVERIFY(settings.backupAppConfig().contains("twoHopDeployment"));
         QVERIFY(recovered->requestRemoval(settings));
         QVERIFY(recovered->begin(settings));
         QCOMPARE(recovered->operation().step, TwoHopOperation::Step::RemoveEntry);
@@ -1746,7 +1746,7 @@ private slots:
         QCOMPARE(initialized.error, ErrorCode::NoError);
         QVERIFY(initialized.complete);
         QVERIFY(materialTransport.uploads.isEmpty());
-        QVERIFY(!settings.backupAppConfig().contains("twoHopPendingEntryMaterial"));
+        QVERIFY(settings.backupAppConfig().contains("twoHopPendingEntryMaterial"));
         const auto restored = TwoHopSshWorker::pendingEntryMaterial(material->pairId(), settings);
         QVERIFY(restored);
         QCOMPARE(restored->request(), material->request());
@@ -1815,7 +1815,7 @@ private slots:
             activate, *recoveredActivation, settings, activationTransport);
         QCOMPARE(activated.error, ErrorCode::NoError);
         QVERIFY(activated.complete);
-        QVERIFY(!settings.backupAppConfig().contains("twoHopPendingEntryActivation"));
+        QVERIFY(settings.backupAppConfig().contains("twoHopPendingEntryActivation"));
         const QJsonObject device {
             {"version", 1}, {"pairId", activation->pairId()}, {"requestDigest", activation->requestDigest()},
             {"planDigest", entry->requestDigest()}, {"materialDigest", initialized.receipt.value("materialDigest")},
@@ -2033,7 +2033,7 @@ private slots:
         QVERIFY(transport.uploads.isEmpty());
         QVERIFY(op.pending);
         QVERIFY(!op.canIssueProfiles());
-        QVERIFY(!settings.backupAppConfig().contains("twoHopPendingExitMaterial"));
+        QVERIFY(settings.backupAppConfig().contains("twoHopPendingExitMaterial"));
         const QJsonObject health {{"address", "10.201.0.1"}, {"adminPort", 18080}, {"clientPort", 18081},
                                  {"resolvers", QJsonArray {"1.1.1.1"}}};
         const auto service = TwoHopExitServicePlan::create(op, *plan, result.receipt, initialized.receipt, health);
@@ -2073,7 +2073,7 @@ private slots:
         QVERIFY(observedService.complete); // historical acknowledgement, even when processes are down
         QVERIFY(!observedService.receipt.value("processesRunning").toBool());
         QVERIFY(!op.canIssueProfiles());
-        QVERIFY(!settings.backupAppConfig().contains("twoHopPendingExitService"));
+        QVERIFY(settings.backupAppConfig().contains("twoHopPendingExitService"));
         const QJsonObject reviewed {
             {"hostName", "entry.test"}, {"userName", "root"}, {"port", 22}, {"address", "192.0.2.2"},
             {"fingerprint", "SHA256:" + QString::fromLatin1(
@@ -2121,7 +2121,7 @@ private slots:
         QVERIFY(prepared.complete);
         QCOMPARE(journal->operation().step, TwoHopOperation::Step::PrepareEntry);
         QVERIFY(!journal->operation().canIssueProfiles());
-        QVERIFY(!settings.backupAppConfig().contains("twoHopExitPreparation"));
+        QVERIFY(settings.backupAppConfig().contains("twoHopExitPreparation"));
         const auto selectedHealth = TwoHopDeploymentCoordinator::preparedExitHealth(*journal, settings);
         QVERIFY(selectedHealth);
         QCOMPARE(selectedHealth->pairId, op.topology.id);
@@ -2158,7 +2158,7 @@ private slots:
         auto changedInputs = inputs;
         changedInputs.entryNetwork.insert("healthPort", 62001);
         QVERIFY(!TwoHopDeploymentCoordinator::saveInputs(*journal, changedInputs, settings));
-        QVERIFY(!settings.backupAppConfig().contains("twoHopDeploymentInputs"));
+        QVERIFY(settings.backupAppConfig().contains("twoHopDeploymentInputs"));
         const auto originalReceipts = settings.value(receiptKey);
         auto tampered = QJsonDocument::fromJson(originalReceipts.toByteArray()).object();
         auto tamperedIdentity = tampered.value("identity").toObject();
@@ -2264,7 +2264,7 @@ private slots:
         QVERIFY(entryComplete.complete);
         QCOMPARE(journal->operation().step, TwoHopOperation::Step::Verify);
         QVERIFY(!journal->operation().canIssueProfiles());
-        QVERIFY(!coordinated.backupAppConfig().contains("twoHopEntryPreparation"));
+        QVERIFY(coordinated.backupAppConfig().contains("twoHopEntryPreparation"));
         coordinatedEntryTransport.complete = false;
         const auto unhealthy = TwoHopDeploymentCoordinator::verifyClosed(*journal, coordinated, entryRoute);
         QCOMPARE(unhealthy.error, ErrorCode::NoError);
@@ -2342,7 +2342,7 @@ private slots:
             QCOMPARE(transport.commands.size(), 1);
             QVERIFY(transport.uploads.isEmpty());
             QVERIFY(!transport.commands.first().contains("signingKey"));
-            QVERIFY(!settings.backupAppConfig().contains("twoHopPendingExitIdentity"));
+            QVERIFY(settings.backupAppConfig().contains("twoHopPendingExitIdentity"));
             QVERIFY(op.pending);
             QVERIFY(!op.canIssueProfiles());
         }
@@ -2425,7 +2425,7 @@ private slots:
             QVERIFY(transport.uploads.contains(transport.directory() + "/openvpn_material.py"));
             QVERIFY(transport.uploads.value(transport.directory() + "/runtime-context.pending")
                         .startsWith(QByteArray::fromHex("1f8b")));
-            QVERIFY(!settings.backupAppConfig().contains("twoHopPendingImage"));
+            QVERIFY(settings.backupAppConfig().contains("twoHopPendingImage"));
         }
         SecureQSettings settings("TwoHopWorkerTest", "images", nullptr, false);
         TwoHopOperation recovered;
@@ -2504,7 +2504,7 @@ private slots:
             const auto stored = settings.value("Conf/twoHopPendingEntry/" + plan->pairId()).toByteArray();
             QVERIFY(!stored.isEmpty());
             QVERIFY(!stored.contains("SYNTHETIC"));
-            QVERIFY(!settings.backupAppConfig().contains("twoHopPendingEntry"));
+            QVERIFY(settings.backupAppConfig().contains("twoHopPendingEntry"));
         }
         SecureQSettings settings("TwoHopWorkerTest", "pending", nullptr, false);
         TwoHopOperation recovered;

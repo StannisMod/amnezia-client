@@ -100,11 +100,17 @@ private slots:
             // round-trip assertion by treating routing/default identity as volatile.
             app->setRouteMode(app->routeMode());
             app->setAppsRouteMode(app->appsRouteMode());
+            // The completed deployment chain is public history and must survive
+            // backup/restore; in-flight private mutation caches must not.
             m_settings->setValue("Conf/twoHopDeployment/" + syntheticId,
-                                 QByteArray("SYNTHETIC-PRIVATE-JOURNAL-MUST-NOT-EXPORT"));
+                                 QByteArray("SYNTHETIC-PUBLIC-JOURNAL-RESTORED"));
+            m_settings->setValue("Conf/twoHopUserPending/" + syntheticId,
+                                 QByteArray("SYNTHETIC-PRIVATE-MUTATION-MUST-NOT-EXPORT"));
             const auto generated = m_coreController->m_settingsController->backupAppConfig();
-            QVERIFY(!generated.contains("SYNTHETIC-PRIVATE-JOURNAL-MUST-NOT-EXPORT"));
-            QVERIFY(!QJsonDocument::fromJson(generated).object().contains("Conf/twoHopDeployment/" + syntheticId));
+            QVERIFY(!generated.contains("SYNTHETIC-PRIVATE-MUTATION-MUST-NOT-EXPORT"));
+            QVERIFY(!QJsonDocument::fromJson(generated).object().contains("Conf/twoHopUserPending/" + syntheticId));
+            QCOMPARE(QJsonDocument::fromJson(generated).object().value("Conf/twoHopDeployment/" + syntheticId).toString(),
+                     QStringLiteral("SYNTHETIC-PUBLIC-JOURNAL-RESTORED"));
             backup = temporary.filePath("synthetic-backup.json");
             QFile output(backup);
             QVERIFY(output.open(QIODevice::WriteOnly | QIODevice::NewOnly));
@@ -131,7 +137,9 @@ private slots:
             const auto restored = m_coreController->m_serversRepository->serverJsonById(syntheticId);
             QVERIFY(restored);
             QCOMPARE(*restored, syntheticServer);
-            QVERIFY(!m_settings->value("Conf/twoHopDeployment/" + syntheticId).isValid());
+            QCOMPARE(m_settings->value("Conf/twoHopDeployment/" + syntheticId).toByteArray(),
+                     QByteArray("SYNTHETIC-PUBLIC-JOURNAL-RESTORED"));
+            QVERIFY(!m_settings->value("Conf/twoHopUserPending/" + syntheticId).isValid());
             QCOMPARE(m_settings->value("Conf/primaryDns").toString(), QStringLiteral("9.9.9.9"));
             SecureServersRepository reopened(m_settings);
             QCOMPARE(reopened.serverJsonById(syntheticId), restored);

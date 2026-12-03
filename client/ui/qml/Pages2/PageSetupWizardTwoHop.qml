@@ -221,8 +221,11 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
-                visible: (!root.hasPair || !TwoHopInstallController.hasCredentials)
-                         && TwoHopInstallController.resumablePairId.length > 0
+                // A selected pair without credentials always offers the login
+                // form (management unlock); a fresh wizard only offers resume
+                // for genuinely unfinished saved operations.
+                visible: root.hasPair ? !TwoHopInstallController.hasCredentials
+                                      : TwoHopInstallController.resumablePairId.length > 0
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Resume saved pair with these SSH logins")
                 onClicked: {
