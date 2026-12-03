@@ -34,6 +34,16 @@ def transport_ports(transport):
     return ("tcp", "udp") if transport == "tcp+udp" else (transport,)
 
 
+def container_cpu_quota():
+    # Docker rejects --cpus above the host's core count; small VPS plans ship
+    # a single vCPU, so the fixed 2-CPU limit made the gateway unstartable.
+    return min(2, os.cpu_count() or 1)
+
+
+def container_nano_cpus():
+    return container_cpu_quota() * 1000000000
+
+
 def port_bindings(port, transport):
     return {f"{port}/{item}": [{"HostIp": "", "HostPort": str(port)}]
             for item in transport_ports(transport)}
@@ -486,7 +496,7 @@ class MaterialEntryRuntime(EntryRuntime):
                 and (host.get("RestartPolicy") or {}).get("Name") == "no"
                 and host.get("PidMode", "") == "" and host.get("IpcMode") == "private"
                 and host.get("Memory") == 512 * 1024**2 and host.get("MemorySwap") == 512 * 1024**2
-                and host.get("NanoCpus") == 2000000000 and host.get("PidsLimit") == 128,
+                and host.get("NanoCpus") == container_nano_cpus() and host.get("PidsLimit") == 128,
                 "entry_listener_security_changed")
         mode = host.get("NetworkMode", "")
         require(mode == "bridge" if is_gateway else
@@ -558,7 +568,7 @@ class MaterialEntryRuntime(EntryRuntime):
             "--read-only", "--user", "0:0", "--network", "bridge", "--ipc", "private",
             "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_BIND_SERVICE",
             "--security-opt", "no-new-privileges", "--device", "/dev/net/tun",
-            "--cpus", "2", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
+            "--cpus", str(container_cpu_quota()), "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
             "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",
             "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
             "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777",
@@ -653,7 +663,7 @@ class MaterialEntryRuntime(EntryRuntime):
             "--read-only", "--user", "0:0", "--network", "container:" + gateway["Id"], "--ipc", "private",
             "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_BIND_SERVICE",
             "--security-opt", "no-new-privileges", "--device", "/dev/net/tun",
-            "--cpus", "2", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
+            "--cpus", str(container_cpu_quota()), "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
             "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
             "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777", "--entrypoint", "python3",
         ]
@@ -842,7 +852,7 @@ class ExitRuntime:
                 "exit_host_container_security_changed")
         require(host.get("Sysctls") == {"net.ipv4.ip_forward": "1", "net.ipv4.conf.all.rp_filter": "0"}
                 and host.get("Memory") == 512 * 1024**2 and host.get("MemorySwap") == 512 * 1024**2
-                and host.get("NanoCpus") == 2000000000 and host.get("PidsLimit") == 128,
+                and host.get("NanoCpus") == container_nano_cpus() and host.get("PidsLimit") == 128,
                 "exit_host_container_limits_changed")
         tmpfs = host.get("Tmpfs") or {}
         require(set(tmpfs) == {"/run", "/tmp"}
@@ -939,7 +949,7 @@ class ExitRuntime:
                 "--read-only", "--user", "0:0", "--network", "bridge", "--ipc", "private",
                 "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_BIND_SERVICE",
                 "--security-opt", "no-new-privileges", "--device", "/dev/net/tun",
-                "--cpus", "2", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
+                "--cpus", str(container_cpu_quota()), "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
                 "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",
                 "--tmpfs", "/run:rw,nosuid,nodev,noexec,size=16m,mode=755",
                 "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777",
