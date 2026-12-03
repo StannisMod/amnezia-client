@@ -7512,6 +7512,10 @@ Step: %2</source>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
         <translation>Tous les appareils utilisant le mot de passe Shadowsocks actuel perdront l’accès. Cet appareil enregistrera le nouveau profil vérifié ; partagez les nouveaux profils avec les autres appareils après le renouvellement.</translation>
     </message>
+    <message>
+        <source>Attach to an existing pair on these servers</source>
+        <translation>Associer une paire existante sur ces serveurs</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7605,6 +7609,10 @@ Sortie : %3
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
         <translation>Échec d’une opération utilisateur de la paire à deux sauts. Réessayez l’opération enregistrée ; aucun repli vers un accès direct n’est activé.</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>Impossible d'associer la paire enregistrée sur ce serveur.</translation>
     </message>
 </context>
 </TS>

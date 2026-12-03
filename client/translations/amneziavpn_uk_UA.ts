@@ -7515,6 +7515,10 @@ Step: %2</source>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
         <translation>Усі пристрої з поточним паролем Shadowsocks втратять доступ. Цей пристрій збереже перевірений новий профіль; після зміни пароля передайте нові профілі іншим пристроям.</translation>
     </message>
+    <message>
+        <source>Attach to an existing pair on these servers</source>
+        <translation>Прив'язатися до наявного ланцюжка на цих серверах</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7608,6 +7612,10 @@ Exit: %3
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
         <translation>Помилка операції з користувачем двовузлового ланцюжка. Повторіть збережену операцію; резервний прямий вихід не вмикається.</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>Не вдалося прив'язатися до збереженого ланцюжка на цьому сервері.</translation>
     </message>
 </context>
 </TS>

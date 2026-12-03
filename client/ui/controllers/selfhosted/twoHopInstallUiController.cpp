@@ -120,6 +120,90 @@ bool TwoHopInstallUiController::restorePairCredentials(const QString &pair)
     return true;
 }
 
+void TwoHopInstallUiController::publishAdminRecoveryIfNeeded()
+{
+    if (m_busy || !hasCredentials() || phase() != "complete") return;
+    const auto record = TwoHopSshWorker::assembleAdminRecovery(*m_settings, m_pairId);
+    if (record.isEmpty()) return;
+    const auto digest = QString::fromLatin1(QCryptographicHash::hash(record, QCryptographicHash::Sha256).toHex());
+    if (m_settings->value("Conf/twoHopAdminRecoveryPublished/" + m_pairId).toString() == digest) return;
+    const auto pair = m_pairId;
+    const auto entry = m_entry;
+    const auto pin = m_entryPin;
+    m_pool.start(QRunnable::create([this, pair, entry, pin, record, digest] {
+        PinnedSshSession session;
+        ErrorCode error = ErrorCode::SshInternalError;
+        if (session.connect(entry, pin).isEmpty() && !m_stopping->load()) {
+            TwoHopPinnedTransport transport(session);
+            error = TwoHopSshWorker::uploadAdminRecovery(transport, pair, record);
+        }
+        if (m_stopping->load()) return;
+        QMetaObject::invokeMethod(this, [this, pair, digest, error] {
+            if (pair == m_pairId && error == ErrorCode::NoError) {
+                m_settings->setValue("Conf/twoHopAdminRecoveryPublished/" + pair, digest);
+                m_settings->sync();
+            }
+        }, Qt::QueuedConnection);
+    }));
+}
+
+bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials)
+{
+    if (m_busy || (!m_pairId.isEmpty() && phase() != "removed")
+        || !m_entryPin.valid() || !m_exitPin.valid())
+        return false;
+    const auto entry = credentials(entryCredentials), exit = credentials(exitCredentials);
+    if (!entry || !exit) return false;
+    m_entry = *entry;
+    m_exit = *exit;
+    m_busy = true;
+    m_error.clear();
+    emit changed();
+    const auto entryPin = m_entryPin;
+    m_pool.start(QRunnable::create([this, entry = *entry, entryPin] {
+        PinnedSshSession session;
+        ErrorCode error = ErrorCode::SshInternalError;
+        QByteArray record;
+        QString pair;
+        if (session.connect(entry, entryPin).isEmpty() && !m_stopping->load()) {
+            TwoHopPinnedTransport transport(session);
+            // The pair id is discovered from the single owned state directory.
+            QByteArray listing;
+            if (transport.runPublicCommand(
+                    "sudo ls /opt/amnezia/two-hop/", listing) == ErrorCode::NoError) {
+                for (const auto &line : listing.split('\n')) {
+                    const auto candidate = line.trimmed();
+                    if (QUuid::fromString(candidate).toString(QUuid::WithoutBraces) == candidate) {
+                        if (!pair.isEmpty()) { pair.clear(); break; } // ambiguous: more than one pair
+                        pair = candidate;
+                    }
+                }
+            }
+            if (!pair.isEmpty())
+                error = TwoHopSshWorker::downloadAdminRecovery(transport, pair, record);
+        }
+        if (m_stopping->load()) return;
+        QMetaObject::invokeMethod(this, [this, pair, record, error] {
+            m_busy = false;
+            if (error != ErrorCode::NoError || pair.isEmpty()
+                || !TwoHopSshWorker::restoreAdminRecovery(*m_settings, pair, record)) {
+                finish(tr("Cannot attach to the saved pair on this server."));
+                return;
+            }
+            m_pairId = pair;
+            m_settings->setValue("Conf/twoHopLastPair", pair);
+            savePairCredentials();
+    publishAdminRecoveryIfNeeded();
+            m_settings->sync();
+            m_error.clear();
+            emit changed();
+            publishAdminRecoveryIfNeeded();
+            refreshUsers();
+        }, Qt::QueuedConnection);
+    }));
+    return true;
+}
+
 QString TwoHopInstallUiController::phase() const
 {
     const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
@@ -494,6 +578,9 @@ void TwoHopInstallUiController::advance()
                         || current->operation().step == TwoHopOperation::Step::RemoveExit);
                 finish(result.error == ErrorCode::NoError || removing ? QString()
                     : tr("Two-hop step failed. The saved operation can be retried."));
+                // The pair just became (or already is) complete: make sure the
+                // public admin-recovery record exists on the entry host.
+                publishAdminRecoveryIfNeeded();
             }, Qt::QueuedConnection);
     }));
 }

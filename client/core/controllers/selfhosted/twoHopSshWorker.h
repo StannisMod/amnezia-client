@@ -265,6 +265,14 @@ public:
     // retries are allowed; conflicting pending work requires reconciliation.
     static TwoHopWorkerResult prepareEntryPersisted(const TwoHopOperation &operation,
         const TwoHopEntryPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+    // Public admin-recovery record: the completed journal, plans and receipts
+    // (never credentials, device profiles or admin keys). Published on the
+    // entry host so a fresh installation can re-attach to an existing pair
+    // after a reviewed-SSH fingerprint check.
+    static QByteArray assembleAdminRecovery(SecureQSettings &settings, const QString &pairId);
+    static bool restoreAdminRecovery(SecureQSettings &settings, const QString &pairId, const QByteArray &record);
+    static ErrorCode uploadAdminRecovery(TwoHopSshTransport &transport, const QString &pairId, const QByteArray &record);
+    static ErrorCode downloadAdminRecovery(TwoHopSshTransport &transport, const QString &pairId, QByteArray &record);
     static std::optional<TwoHopEntryPlan> pendingEntry(const QString &pairId,
         SecureQSettings &settings, TwoHopOperation *operation = nullptr);
     static TwoHopWorkerResult pollEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);

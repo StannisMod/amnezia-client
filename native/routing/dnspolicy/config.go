@@ -260,6 +260,14 @@ func (c Config) InterfaceOutbounds() []any {
 	return result
 }
 
+// Measurement services pick servers and probe latency from resolved addresses;
+// synthetic FakeIP answers break their startup checks. They always resolve to
+// real addresses; connection routing still applies through sniffing/IP rules.
+var FakeIPExclusions = []string{
+	"speedtest.net", "ookla.com", "ooklalabs.com", "speedtestcustom.com",
+	"fast.com", "speed.cloudflare.com",
+}
+
 // Compile emits only validated DNS transports and name rules. The first rule
 // supplies FakeIP to captured A/AAAA; real internal lookups skip FakeIP.
 func (c Config) Compile(route rules.Config, capture string) (map[string]any, error) {
@@ -342,5 +350,6 @@ func (c Config) Compile(route rules.Config, capture string) (map[string]any, err
 			final = n.Direct
 		}
 	}
+	entries = append(entries, map[string]any{"domain_suffix": FakeIPExclusions, "action": "route", "server": Tag(final)})
 	return map[string]any{"servers": servers, "rules": entries, "final": Tag(final), "reverse_mapping": false}, nil
 }

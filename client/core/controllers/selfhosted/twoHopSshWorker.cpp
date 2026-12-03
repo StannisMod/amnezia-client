@@ -12,6 +12,7 @@
 #include <QUuid>
 #include "core/utils/selfhosted/sshSession.h"
 #include "core/utils/selfhosted/pinnedSshSession.h"
+#include "core/controllers/selfhosted/twoHopDeploymentJournal.h"
 #include "secureQSettings.h"
 
 namespace amnezia {
@@ -173,6 +174,120 @@ TwoHopWorkerResult TwoHopSshWorker::prepareEntryPersisted(const TwoHopOperation 
     // Completion is a historical prepare receipt, not permission to discard the
     // pending record or activate admission. Reconciliation owns that transition.
     return prepareEntry(plan, transport, &settings);
+}
+
+namespace {
+// Verbatim byte-for-byte records: restoring must never re-serialize, because
+// pending records are compared byte-exact by the fail-closed resume paths.
+const char *adminRecoveryKeys[] = {
+    "twoHopDeployment", "twoHopDeploymentInputs", "twoHopEntryPreparation", "twoHopExitPreparation",
+    "twoHopPendingEntry", "twoHopPendingEntryActivation", "twoHopPendingEntryMaterial",
+    "twoHopPendingExitIdentity", "twoHopPendingExitMaterial", "twoHopPendingExitService",
+    "twoHopPendingImage/entry", "twoHopPendingImage/exit",
+};
+const qint64 adminRecoveryLimit = 256 * 1024;
+
+QString adminRecoveryPath(const QString &pairId)
+{
+    return "/opt/amnezia/two-hop/" + pairId + "/state/admin-recovery.json";
+}
+
+// Record names mirror the settings layout; PendingImage nests the role after
+// the pair id, everything else is Conf/<name>/<pair>.
+QString adminRecoverySettingsKey(const QString &name, const QString &pairId)
+{
+    if (name.startsWith("twoHopPendingImage/"))
+        return "Conf/twoHopPendingImage/" + pairId + "/" + name.section('/', 1);
+    return "Conf/" + name + "/" + pairId;
+}
+} // namespace
+
+QByteArray TwoHopSshWorker::assembleAdminRecovery(SecureQSettings &settings, const QString &pairId)
+{
+    const auto journalBytes = settings.value("Conf/twoHopDeployment/" + pairId).toByteArray();
+    const auto journal = TwoHopDeploymentJournal::fromJson(
+        QJsonDocument::fromJson(journalBytes).object());
+    if (!journal || journal->operation().step != TwoHopOperation::Step::Complete
+        || journal->operation().topology.id != pairId)
+        return {};
+    QJsonObject records;
+    for (const auto *name : adminRecoveryKeys) {
+        const auto key = QString::fromLatin1(name);
+        const auto bytes = settings.value(adminRecoverySettingsKey(key, pairId)).toByteArray();
+        if (!bytes.isEmpty())
+            records.insert(key, QString::fromLatin1(bytes.toBase64()));
+    }
+    if (!records.contains("twoHopDeployment") || !records.contains("twoHopPendingEntry"))
+        return {};
+    const auto record = QJsonDocument(QJsonObject {
+        {"version", 1}, {"pairId", pairId}, {"records", records}}).toJson(QJsonDocument::Compact);
+    return record.size() <= adminRecoveryLimit ? record : QByteArray{};
+}
+
+bool TwoHopSshWorker::restoreAdminRecovery(SecureQSettings &settings, const QString &pairId, const QByteArray &record)
+{
+    if (record.isEmpty() || record.size() > adminRecoveryLimit)
+        return false;
+    const auto doc = QJsonDocument::fromJson(record);
+    const auto root = doc.object();
+    if (!doc.isObject() || root.size() != 3 || root.value("version").toInt() != 1
+        || root.value("pairId").toString() != pairId || !root.value("records").isObject())
+        return false;
+    const auto records = root.value("records").toObject();
+    static const QRegularExpression base64(QStringLiteral("\\A[A-Za-z0-9+/]*={0,2}\\z"));
+    QJsonObject decoded;
+    for (auto it = records.begin(); it != records.end(); ++it) {
+        bool known = false;
+        for (const auto *name : adminRecoveryKeys)
+            known = known || it.key() == QLatin1String(name);
+        if (!known || !it.value().isString() || !base64.match(it.value().toString()).hasMatch())
+            return false;
+        const auto bytes = QByteArray::fromBase64(it.value().toString().toLatin1());
+        if (bytes.isEmpty() || !QJsonDocument::fromJson(bytes).isObject())
+            return false;
+        decoded.insert(it.key(), it.value());
+    }
+    const auto journalBytes = QByteArray::fromBase64(
+        decoded.value("twoHopDeployment").toString().toLatin1());
+    const auto journal = TwoHopDeploymentJournal::fromJson(QJsonDocument::fromJson(journalBytes).object());
+    if (!journal || journal->operation().step != TwoHopOperation::Step::Complete
+        || journal->operation().topology.id != pairId)
+        return false;
+    // Never clobber a different local journal for the same pair.
+    const auto existing = settings.value("Conf/twoHopDeployment/" + pairId).toByteArray();
+    if (!existing.isEmpty() && existing != journalBytes)
+        return false;
+    for (auto it = decoded.begin(); it != decoded.end(); ++it)
+        settings.setValue(adminRecoverySettingsKey(it.key(), pairId),
+                          QByteArray::fromBase64(it.value().toString().toLatin1()));
+    return settings.sync();
+}
+
+ErrorCode TwoHopSshWorker::uploadAdminRecovery(TwoHopSshTransport &transport, const QString &pairId, const QByteArray &record)
+{
+    if (record.isEmpty() || record.size() > adminRecoveryLimit)
+        return ErrorCode::SshInternalError;
+    const auto path = adminRecoveryPath(pairId);
+    QByteArray output;
+    return transport.runPublicCommand(
+        "printf %s " + quote(QString::fromLatin1(record.toBase64()))
+        + " | base64 -d | sudo tee " + quote(path) + " >/dev/null"
+        + " && sudo chmod 600 " + quote(path) + " && sudo test -s " + quote(path), output)
+        == ErrorCode::NoError ? ErrorCode::NoError : ErrorCode::SshInternalError;
+}
+
+ErrorCode TwoHopSshWorker::downloadAdminRecovery(TwoHopSshTransport &transport, const QString &pairId, QByteArray &record)
+{
+    const auto path = adminRecoveryPath(pairId);
+    QByteArray output;
+    const auto error = transport.runPublicCommand("sudo cat " + quote(path), output);
+    if (error != ErrorCode::NoError)
+        return error;
+    output = output.trimmed();
+    if (output.isEmpty() || output.size() > adminRecoveryLimit)
+        return ErrorCode::SshInternalError;
+    record = output;
+    return ErrorCode::NoError;
 }
 
 std::optional<TwoHopEntryPlan> TwoHopSshWorker::pendingEntry(const QString &pairId,

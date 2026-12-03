@@ -1563,6 +1563,63 @@ private slots:
         connections.releaseDeployment(&anotherDeployment);
     }
 
+    void adminRecoveryRecordRoundTripsVerbatimAndRefusesClobber()
+    {
+        SecureQSettings settings("TwoHopWorkerTest", "admin-recovery", nullptr, false);
+        settings.clearSettings();
+        const ServerCredentials entry {"entry.test", "root", "SYNTHETIC-SSH-SECRET", 22};
+        const ServerCredentials exit {"exit.test", "root", "SYNTHETIC-SSH-SECRET", 22};
+        const SshIdentity entryPin {"192.0.2.2",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        const SshIdentity exitPin {"192.0.2.100",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'b').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        auto journal = TwoHopDeploymentJournal::create(operation().topology, entry, entryPin, exit, exitPin);
+        QVERIFY(journal);
+        QVERIFY(journal->persistInitial(settings));
+        const auto pair = operation().topology.id;
+        // Drive the journal to Complete through the real acknowledge chain:
+        // hand-edited records are rejected by the replay validation below.
+        while (journal->operation().step != TwoHopOperation::Step::Complete) {
+            QVERIFY(journal->begin(settings));
+            QVERIFY(journal->acknowledge(journal->operation(), QString(64, 'a'), QString(64, 'b'), settings));
+        }
+        const auto journalBytes = settings.value("Conf/twoHopDeployment/" + pair).toByteArray();
+        const auto loaded = TwoHopDeploymentJournal::load(pair, settings);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->operation().step, TwoHopOperation::Step::Complete);
+        settings.setValue("Conf/twoHopPendingEntry/" + pair, QByteArray("{\"version\":1,\"marker\":\"ENTRY\"}"));
+        settings.setValue("Conf/twoHopPendingImage/" + pair + "/entry", QByteArray("{\"version\":1,\"marker\":\"IMG\"}"));
+        settings.setValue("Conf/twoHopEntryPreparation/" + pair, QByteArray("{\"marker\":\"PREP\"}"));
+        settings.setValue("Conf/twoHopUserProfiles/" + pair, QByteArray("{\"secret\":true}"));
+        QVERIFY(settings.sync());
+        const auto assembled = TwoHopSshWorker::assembleAdminRecovery(settings, pair);
+        QVERIFY(!assembled.isEmpty());
+        QVERIFY(!assembled.contains("twoHopUserProfiles"));
+        QVERIFY(!assembled.contains("SYNTHETIC-SSH-SECRET"));
+        settings.clearSettings();
+        QVERIFY(!settings.value("Conf/twoHopDeployment/" + pair).isValid());
+        QVERIFY(TwoHopSshWorker::restoreAdminRecovery(settings, pair, assembled));
+        QCOMPARE(settings.value("Conf/twoHopDeployment/" + pair).toByteArray(), journalBytes);
+        QCOMPARE(settings.value("Conf/twoHopPendingEntry/" + pair).toByteArray(),
+                 QByteArray("{\"version\":1,\"marker\":\"ENTRY\"}"));
+        QCOMPARE(settings.value("Conf/twoHopPendingImage/" + pair + "/entry").toByteArray(),
+                 QByteArray("{\"version\":1,\"marker\":\"IMG\"}"));
+        // A record for another pair never applies here.
+        QVERIFY(!TwoHopSshWorker::restoreAdminRecovery(settings,
+            "b1223344-5566-7788-9900-aabbccddeeff", assembled));
+        // A different existing journal for the same pair is never clobbered.
+        auto other = loaded->toJson();
+        auto otherOp = other.value("operation").toObject();
+        otherOp.insert("revision", QString::number(loaded->operation().revision + 7));
+        other.insert("operation", otherOp);
+        const auto otherBytes = QJsonDocument(other).toJson(QJsonDocument::Compact);
+        settings.setValue("Conf/twoHopDeployment/" + pair, otherBytes);
+        QVERIFY(settings.sync());
+        QVERIFY(!TwoHopSshWorker::restoreAdminRecovery(settings, pair, assembled));
+        QCOMPARE(settings.value("Conf/twoHopDeployment/" + pair).toByteArray(), otherBytes);
+        settings.clearSettings();
+    }
+
     void durablePublicCrossHostJournalPinsReviewsAndRejectsStaleTransitions()
     {
         QTemporaryDir directory;

@@ -64,7 +64,10 @@ func (c RoutingConfig) compile(vpn map[string]any) ([]byte, error) {
 				map[string]any{"type": "udp", "tag": "upstream", "server": c.Resolver.Addr().String(), "server_port": c.Resolver.Port(), "detour": c.ResolverAction},
 				map[string]any{"type": "fakeip", "tag": "fake", "inet4_range": "198.18.0.0/15", "inet6_range": "fc00::/18"},
 			},
-			"rules": []any{map[string]any{"inbound": []string{TUNTag}, "query_type": []string{"A", "AAAA"}, "action": "route", "server": "fake"}},
+			"rules": []any{
+				map[string]any{"inbound": []string{TUNTag}, "query_type": []string{"A", "AAAA"}, "action": "route", "server": "fake"},
+				map[string]any{"domain_suffix": dnspolicy.FakeIPExclusions, "action": "route", "server": "upstream"},
+			},
 			"final": "upstream", "reverse_mapping": false,
 		},
 		"route": route,

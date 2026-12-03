@@ -78,9 +78,14 @@ public:
     // missioned hosts). Drops only local journals/caches; deployed server
     // residue is explicitly out of scope and must be cleaned separately.
     Q_INVOKABLE bool forgetSavedPair();
+    // Re-attach to a pair deployed earlier: fetches the public admin-recovery
+    // record from the entry host over reviewed SSH (run discover() first) and
+    // restores the local journal/plans. No server-side effects.
+    Q_INVOKABLE bool attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
 private:
     void savePairCredentials();
     bool restorePairCredentials(const QString &pair);
+    void publishAdminRecoveryIfNeeded();
 public:
     Q_INVOKABLE void refreshUsers();
     Q_INVOKABLE bool createUser(const QString &name);

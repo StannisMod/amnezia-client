@@ -195,6 +195,25 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
+                // Re-attach to a pair that is already deployed on these servers
+                // (fresh app install, another admin device). Read-only on the
+                // servers; restores the local journal from the public record.
+                visible: !root.hasPair && TwoHopInstallController.review.length > 0
+                enabled: !TwoHopInstallController.busy
+                text: qsTr("Attach to an existing pair on these servers")
+                onClicked: {
+                    if (!TwoHopInstallController.attach(entry.credentials(), exit.credentials())) {
+                        root.localError = qsTr("Cannot attach to the saved pair on this server.")
+                    } else {
+                        root.localError = ""
+                        entry.clearSecret()
+                        exit.clearSecret()
+                    }
+                }
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
                 visible: !root.hasPair && TwoHopInstallController.review.length > 0
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Approve both keys and install")

@@ -8440,6 +8440,10 @@ Step: %2</source>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
         <translation>Все устройства с текущим паролем Shadowsocks потеряют доступ. Это устройство сохранит проверенный новый профиль; после смены пароля передайте новые профили остальным устройствам.</translation>
     </message>
+    <message>
+        <source>Attach to an existing pair on these servers</source>
+        <translation>Привязаться к существующей цепочке на этих серверах</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -8533,6 +8537,10 @@ Exit: %3
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
         <translation>Ошибка операции с пользователем двухузловой цепочки. Повторите сохранённую операцию; резервный прямой выход не включается.</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>Не удалось привязаться к сохранённой цепочке на этом сервере.</translation>
     </message>
 </context>
 </TS>

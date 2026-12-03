@@ -7512,6 +7512,10 @@ Step: %2</source>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
         <translation>موجودہ Shadowsocks پاس ورڈ استعمال کرنے والے تمام آلات رسائی کھو دیں گے۔ یہ آلہ تصدیق شدہ نیا پروفائل محفوظ کرے گا؛ پاس ورڈ بدلنے کے بعد باقی آلات کو نئے پروفائلز دیں۔</translation>
     </message>
+    <message>
+        <source>Attach to an existing pair on these servers</source>
+        <translation>ان سرورز پر موجود جوڑی سے منسلک ہوں</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7605,6 +7609,10 @@ Exit: %3
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
         <translation>دو ہاپ صارف کارروائی ناکام ہوئی۔ محفوظ کردہ کارروائی کی دوبارہ کوشش کریں؛ براہِ راست انٹرنیٹ کا کوئی متبادل راستہ فعال نہیں کیا جاتا۔</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>اس سرور پر محفوظ جوڑی سے منسلک نہیں ہو سکے۔</translation>
     </message>
 </context>
 </TS>

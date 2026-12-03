@@ -22,8 +22,13 @@ func TestCompilePrecedenceAndSiteRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries := got["rules"].([]any)
-	if len(entries) != 4 {
+	// The last entry is the fixed measurement-service FakeIP exclusion.
+	if len(entries) != 5 {
 		t.Fatalf("unexpected rules: %#v", entries)
+	}
+	exclusion := entries[4].(map[string]any)
+	if exclusion["server"] != Tag("tunnel") || exclusion["domain_suffix"].([]string)[0] != "speedtest.net" {
+		t.Fatalf("measurement FakeIP exclusion lost: %#v", exclusion)
 	}
 	if entries[1].(map[string]any)["domain"].([]string)[0] != "public.corp.example" || entries[2].(map[string]any)["domain_suffix"].([]string)[0] != "corp.example" {
 		t.Fatal("lost exact-over-suffix precedence")
@@ -38,7 +43,7 @@ func TestCompilePrecedenceAndSiteRouting(t *testing.T) {
 	}
 	c.FollowRouting = false
 	got, err = c.Compile(r, "tun")
-	if err != nil || len(got["rules"].([]any)) != 3 || got["final"] != Tag("tunnel") {
+	if err != nil || len(got["rules"].([]any)) != 4 || got["final"] != Tag("tunnel") {
 		t.Fatal("explicit DNS was changed by site routes", err)
 	}
 }
@@ -132,7 +137,7 @@ func TestSiteDNSWithPortableFlowConditionsAndBlock(t *testing.T) {
 			t.Fatal(err)
 		}
 		entries := got["rules"].([]any)
-		if len(entries) != 3 || entries[1].(map[string]any)["server"] != Tag("tunnel") || entries[2].(map[string]any)["server"] != Tag("lan") {
+		if len(entries) != 4 || entries[1].(map[string]any)["server"] != Tag("tunnel") || entries[2].(map[string]any)["server"] != Tag("lan") {
 			t.Fatalf("flow conditions changed DNS or Block selected a direct resolver: %#v", got)
 		}
 		want := Tag("tunnel")

@@ -7509,6 +7509,10 @@ Step: %2</source>
         <source>Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.</source>
         <translation>所有使用当前 Shadowsocks 密码的设备都将失去访问权限。此设备将保存经过验证的新配置文件；更换密码后，请向其他设备分发新的配置文件。</translation>
     </message>
+    <message>
+        <source>Attach to an existing pair on these servers</source>
+        <translation>连接到这些服务器上已有的链路</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7602,6 +7606,10 @@ Exit: %3
     <message>
         <source>Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled.</source>
         <translation>双跳用户操作失败。请重试已保存的操作；不会启用备用直接出口。</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>无法连接到该服务器上保存的链路。</translation>
     </message>
 </context>
 </TS>
