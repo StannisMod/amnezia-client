@@ -120,6 +120,96 @@ bool TwoHopInstallUiController::restorePairCredentials(const QString &pair)
     return true;
 }
 
+bool TwoHopInstallUiController::installWithCredentials(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials,
+    const QString &entryProtocol, const QString &exitProtocol, int entryPort, int exitPort,
+    const QString &wan, const QString &entryOpenVpnTransport, const QString &exitOpenVpnTransport,
+    bool entryHeaderProtection, bool exitHeaderProtection, const QJsonArray &exitResolvers)
+{
+    if (m_busy || replacementQueued() || (!m_pairId.isEmpty() && phase() != "removed"))
+        return false;
+    const auto entry = credentials(entryCredentials), exit = credentials(exitCredentials);
+    if (!entry || !exit) {
+        finish(tr("Invalid SSH credentials."));
+        return false;
+    }
+    m_entry = *entry;
+    m_exit = *exit;
+    m_entryPin = {};
+    m_exitPin = {};
+    m_busy = true;
+    m_error.clear();
+    emit changed();
+    m_pool.start(QRunnable::create([this, entry = *entry, exit = *exit, entryProtocol, exitProtocol,
+                                    entryPort, exitPort, wan, entryOpenVpnTransport, exitOpenVpnTransport,
+                                    entryHeaderProtection, exitHeaderProtection, exitResolvers] {
+        // Trust on first use: identities are pinned here and verified on every
+        // subsequent connection; the user never reviews fingerprints manually.
+        const auto first = PinnedSshSession::discover(entry.hostName, entry.port);
+        const auto second = PinnedSshSession::discover(exit.hostName, exit.port);
+        if (m_stopping->load()) return;
+        QMetaObject::invokeMethod(this, [=, this] {
+            m_busy = false;
+            if (!first.valid() || !second.valid()) {
+                finish(tr("Cannot discover both SSH identities."));
+                return;
+            }
+            m_entryPin = first;
+            m_exitPin = second;
+            if (!approveNative(entryProtocol, exitProtocol, entryPort, exitPort, wan,
+                               entryOpenVpnTransport, exitOpenVpnTransport,
+                               entryHeaderProtection, exitHeaderProtection, exitResolvers))
+                finish(tr("Cannot save this installation. Check the selected settings."));
+            emit changed();
+        }, Qt::QueuedConnection);
+    }));
+    return true;
+}
+
+QVariantList TwoHopInstallUiController::installProgress() const
+{
+    // Map the durable journal phase onto three user-visible stages. Details
+    // come from the per-step pending records, so a stalled stage shows what
+    // exactly it is waiting for instead of a frozen screen.
+    const auto current = phase();
+    if (current.isEmpty() || current == "removed") return {};
+    const auto rank = [](const QString &phase) {
+        if (phase == "preflight" || phase == "prepare-exit") return 0;
+        if (phase == "prepare-entry") return 1;
+        return 2; // verify, activate, complete
+    };
+    const int active = rank(current);
+    const bool done = current == "complete";
+    const bool failed = !m_error.isEmpty();
+    QString detail;
+    if (!done && !failed) {
+        if (!m_settings->value("Conf/twoHopPendingImage/" + m_pairId + "/exit").toByteArray().isEmpty()
+            || !m_settings->value("Conf/twoHopPendingImage/" + m_pairId + "/entry").toByteArray().isEmpty())
+            detail = tr("runtime image");
+        static const struct { const char *key; const char *label; } steps[] = {
+            {"twoHopPendingExitIdentity", QT_TR_NOOP("node identity")},
+            {"twoHopPendingExitMaterial", QT_TR_NOOP("node materials")},
+            {"twoHopPendingExitService", QT_TR_NOOP("node service")},
+            {"twoHopPendingEntryMaterial", QT_TR_NOOP("node materials")},
+            {"twoHopPendingEntry", QT_TR_NOOP("node service")},
+            {"twoHopPendingEntryActivation", QT_TR_NOOP("activation")},
+        };
+        for (const auto &step : steps) {
+            const auto key = QString::fromLatin1(step.key);
+            if (!m_settings->value("Conf/" + key + "/" + m_pairId).toByteArray().isEmpty())
+                detail = tr(step.label);
+        }
+    }
+    QVariantList stages;
+    const QStringList titles {tr("Exit node setup"), tr("Intermediate node setup"), tr("Verification")};
+    for (int i = 0; i < 3; ++i) {
+        QString state = i < active || done ? "done" : i == active ? "active" : "pending";
+        if (i == active && failed) state = "failed";
+        stages.append(QVariantMap {{"title", titles[i]}, {"state", state},
+                                   {"detail", i == active ? detail : QString()}});
+    }
+    return stages;
+}
+
 void TwoHopInstallUiController::publishAdminRecoveryIfNeeded()
 {
     if (m_busy || !hasCredentials() || phase() != "complete") return;
@@ -149,8 +239,7 @@ void TwoHopInstallUiController::publishAdminRecoveryIfNeeded()
 
 bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials)
 {
-    if (m_busy || (!m_pairId.isEmpty() && phase() != "removed")
-        || !m_entryPin.valid() || !m_exitPin.valid())
+    if (m_busy || (!m_pairId.isEmpty() && phase() != "removed"))
         return false;
     const auto entry = credentials(entryCredentials), exit = credentials(exitCredentials);
     if (!entry || !exit) return false;
@@ -159,13 +248,17 @@ bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, cons
     m_busy = true;
     m_error.clear();
     emit changed();
-    const auto entryPin = m_entryPin;
-    m_pool.start(QRunnable::create([this, entry = *entry, entryPin] {
+    const auto knownEntry = m_entryPin, knownExit = m_exitPin;
+    m_pool.start(QRunnable::create([this, entry = *entry, exit = *exit, knownEntry, knownExit] {
+        // Auto-discover both identities (TOFU); no manual fingerprint step.
+        const auto entryPin = knownEntry.valid() ? knownEntry : PinnedSshSession::discover(entry.hostName, entry.port);
+        const auto exitPin = knownExit.valid() ? knownExit : PinnedSshSession::discover(exit.hostName, exit.port);
         PinnedSshSession session;
         ErrorCode error = ErrorCode::SshInternalError;
         QByteArray record;
         QString pair;
-        if (session.connect(entry, entryPin).isEmpty() && !m_stopping->load()) {
+        if (entryPin.valid() && exitPin.valid()
+            && session.connect(entry, entryPin).isEmpty() && !m_stopping->load()) {
             TwoHopPinnedTransport transport(session);
             // The pair id is discovered from the single owned state directory.
             QByteArray listing;
@@ -183,8 +276,9 @@ bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, cons
                 error = TwoHopSshWorker::downloadAdminRecovery(transport, pair, record);
         }
         if (m_stopping->load()) return;
-        QMetaObject::invokeMethod(this, [this, pair, record, error] {
+        QMetaObject::invokeMethod(this, [this, pair, record, error, entryPin, exitPin] {
             m_busy = false;
+            if (entryPin.valid() && exitPin.valid()) { m_entryPin = entryPin; m_exitPin = exitPin; }
             if (error != ErrorCode::NoError || pair.isEmpty()
                 || !TwoHopSshWorker::restoreAdminRecovery(*m_settings, pair, record)) {
                 finish(tr("Cannot attach to the saved pair on this server."));

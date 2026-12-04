@@ -7396,7 +7396,7 @@ Remove the server from the app to continue.</source>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation>यह इंस्टॉलेशन सहेजा नहीं जा सकता। चुनी गई सेटिंग जाँचें।</translation>
+        <translation>यह इंस्टॉलेशन सहेजा नहीं जा सका। चयनित सेटिंग्स जांचें।</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
@@ -7516,6 +7516,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>इन सर्वरों पर मौजूदा जोड़ी से जुड़ें</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>मध्यवर्ती नोड का SSH नियंत्रण चैनल अनुपलब्ध है। ट्रांज़िट और एग्ज़िट नोड की स्थिति अज्ञात है।</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>पिछली स्क्रीन पर दर्ज सर्वर एग्ज़िट नोड है। मध्यवर्ती नोड जोड़ें और दोनों खंडों के लिए प्रोटोकॉल चुनें।</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>मध्यवर्ती नोड</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>एग्ज़िट नोड</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>इंस्टॉल करें</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>इस सर्वर पर सहेजे गए पेयर से जुड़ा नहीं जा सका।</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>विफल: %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>मध्यवर्ती नोड के उपयोगकर्ता</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7612,7 +7644,43 @@ Exit: %3
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>इस सर्वर पर सहेजी गई जोड़ी से जुड़ नहीं सके।</translation>
+        <translation>इस सर्वर पर सहेजे गए पेयर से जुड़ा नहीं जा सका।</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>यह इंस्टॉलेशन सहेजा नहीं जा सका। चयनित सेटिंग्स जांचें।</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>रनटाइम इमेज</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>नोड पहचान</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>नोड सामग्री</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>नोड सेवा</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>सक्रियण</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>एग्ज़िट नोड सेटअप</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>मध्यवर्ती नोड सेटअप</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>सत्यापन</translation>
     </message>
 </context>
 </TS>

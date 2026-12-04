@@ -7396,7 +7396,7 @@ Quite el servidor de la aplicación para continuar.</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation>No se puede guardar esta instalación. Compruebe los ajustes seleccionados.</translation>
+        <translation>No se pudo guardar esta instalación. Compruebe los ajustes seleccionados.</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
@@ -7516,6 +7516,38 @@ Paso: %2</translation>
         <source>Attach to an existing pair on these servers</source>
         <translation>Vincular a un par existente en estos servidores</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>El canal de control SSH del nodo intermedio no está disponible. El estado del tránsito y del nodo de salida es desconocido.</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>El servidor que introdujo en la pantalla anterior es el nodo de salida. Añada el nodo intermedio y elija los protocolos para ambos tramos.</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>Nodo intermedio</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>Nodo de salida</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Instalar</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>No se pudo vincular al par guardado en este servidor.</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>Error: %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>Usuarios del nodo intermedio</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7613,6 +7645,42 @@ Salida: %3
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
         <translation>No se pudo vincular al par guardado en este servidor.</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>No se pudo guardar esta instalación. Compruebe los ajustes seleccionados.</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>imagen de ejecución</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>identidad del nodo</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>materiales del nodo</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>servicio del nodo</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>activación</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>Instalación del nodo de salida</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>Instalación del nodo intermedio</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>Verificación</translation>
     </message>
 </context>
 </TS>

@@ -34,6 +34,9 @@ class TwoHopInstallUiController : public QObject
     Q_PROPERTY(QJsonObject publicPair READ publicPair NOTIFY changed)
     Q_PROPERTY(bool replacementQueued READ replacementQueued NOTIFY changed)
     Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY changed)
+    // Three visible installation stages (exit node, intermediate node, verify)
+    // with per-stage state and a live detail line for the progress UI.
+    Q_PROPERTY(QVariantList installProgress READ installProgress NOTIFY changed)
 public:
     TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent = nullptr,
                              ConnectionController *connections = nullptr);
@@ -47,6 +50,7 @@ public:
     QString resumablePairId() const;
     bool hasCredentials() const { return m_entry.isValid() && m_exit.isValid() && m_entryPin.valid() && m_exitPin.valid(); }
     QVariantList users() const { return m_users.value("users").toArray().toVariantList(); }
+    QVariantList installProgress() const;
     bool usersPending() const;
     bool userExportPending() const;
     bool sharedUsers() const;
@@ -82,6 +86,12 @@ public:
     // record from the entry host over reviewed SSH (run discover() first) and
     // restores the local journal/plans. No server-side effects.
     Q_INVOKABLE bool attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
+    // One-click install: discovers and pins both SSH identities internally
+    // (TOFU on first contact) and starts the deployment. No fingerprint UI.
+    Q_INVOKABLE bool installWithCredentials(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials,
+        const QString &entryProtocol, const QString &exitProtocol, int entryPort, int exitPort,
+        const QString &wan, const QString &entryOpenVpnTransport, const QString &exitOpenVpnTransport,
+        bool entryHeaderProtection, bool exitHeaderProtection, const QJsonArray &exitResolvers);
 private:
     void savePairCredentials();
     bool restorePairCredentials(const QString &pair);

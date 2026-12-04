@@ -8444,6 +8444,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>Привязаться к существующей цепочке на этих серверах</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>Контрольный SSH-канал промежуточного узла недоступен. Состояние транзита и выходного узла неизвестно.</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>Сервер, указанный на предыдущем экране, — выходной узел. Добавьте промежуточный узел и выберите протоколы для обоих плеч.</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>Промежуточный узел</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>Выходной узел</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Установить</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>Не удалось подключиться к сохранённой паре на этом сервере.</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>Ошибка: %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>Пользователи промежуточного узла</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -8540,7 +8572,43 @@ Exit: %3
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>Не удалось привязаться к сохранённой цепочке на этом сервере.</translation>
+        <translation>Не удалось подключиться к сохранённой паре на этом сервере.</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>Не удалось сохранить установку. Проверьте выбранные настройки.</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>образ среды выполнения</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>идентичность узла</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>материалы узла</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>служба узла</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>активация</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>Установка выходного узла</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>Установка промежуточного узла</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>Проверка</translation>
     </message>
 </context>
 </TS>

@@ -7396,7 +7396,7 @@ Supprimez le serveur de l&apos;application pour continuer.</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation>Impossible d’enregistrer cette installation. Vérifiez les paramètres sélectionnés.</translation>
+        <translation>Impossible d'enregistrer cette installation. Vérifiez les paramètres sélectionnés.</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
@@ -7516,6 +7516,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>Associer une paire existante sur ces serveurs</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>Le canal de contrôle SSH du nœud intermédiaire est injoignable. L'état du transit et du nœud de sortie est inconnu.</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>Le serveur saisi à l'écran précédent est le nœud de sortie. Ajoutez le nœud intermédiaire et choisissez les protocoles des deux segments.</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>Nœud intermédiaire</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>Nœud de sortie</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Installer</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>Impossible de se rattacher à la paire enregistrée sur ce serveur.</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>Échec : %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>Utilisateurs du nœud intermédiaire</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7612,7 +7644,43 @@ Sortie : %3
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>Impossible d'associer la paire enregistrée sur ce serveur.</translation>
+        <translation>Impossible de se rattacher à la paire enregistrée sur ce serveur.</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>Impossible d'enregistrer cette installation. Vérifiez les paramètres sélectionnés.</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>image d'exécution</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>identité du nœud</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>matériaux du nœud</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>service du nœud</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>activation</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>Installation du nœud de sortie</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>Installation du nœud intermédiaire</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>Vérification</translation>
     </message>
 </context>
 </TS>

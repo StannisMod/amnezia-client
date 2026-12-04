@@ -7393,7 +7393,7 @@ Remove the server from the app to continue.</source>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation>ذخیره این نصب ممکن نیست. تنظیمات انتخاب‌شده را بررسی کنید.</translation>
+        <translation>ذخیره این نصب ممکن نشد. تنظیمات انتخاب‌شده را بررسی کنید.</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
@@ -7513,6 +7513,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>اتصال به جفت موجود روی این سرورها</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>کانال کنترل SSH گره واسط در دسترس نیست. وضعیت عبور و گره خروج ناشناخته است.</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>سروری که در صفحه قبلی وارد کردید گره خروج است. گره واسط را اضافه کنید و پروتکل‌های هر دو مسیر را انتخاب کنید.</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>گره واسط</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>گره خروج</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>نصب</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>اتصال به جفت ذخیره‌شده روی این سرور ممکن نشد.</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>ناموفق: %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>کاربران گره واسط</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7610,6 +7642,42 @@ Exit: %3
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
         <translation>اتصال به جفت ذخیره‌شده روی این سرور ممکن نشد.</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>ذخیره این نصب ممکن نشد. تنظیمات انتخاب‌شده را بررسی کنید.</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>ایمیج زمان اجرا</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>هویت گره</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>مواد گره</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>سرویس گره</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>فعال‌سازی</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>نصب گره خروج</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>نصب گره واسط</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>بررسی</translation>
     </message>
 </context>
 </TS>

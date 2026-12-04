@@ -7409,7 +7409,7 @@ Remove the server from the app to continue.</source>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation>يتعذر حفظ هذا التثبيت. تحقق من الإعدادات المحددة.</translation>
+        <translation>تعذر حفظ هذا التثبيت. تحقق من الإعدادات المحددة.</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
@@ -7529,6 +7529,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>الارتباط بزوج موجود على هذه الخوادم</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>قناة تحكم SSH للعقدة الوسيطة غير قابلة للوصول. حالة العبور وعقدة الخروج غير معروفة.</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>الخادم الذي أدخلته في الشاشة السابقة هو عقدة الخروج. أضف العقدة الوسيطة واختر البروتوكولات لكلا المقطعين.</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>العقدة الوسيطة</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>عقدة الخروج</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>تثبيت</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>تعذر الارتباط بالزوج المحفوظ على هذا الخادم.</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>فشل: %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>مستخدمو العقدة الوسيطة</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7626,6 +7658,42 @@ Exit: %3
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
         <translation>تعذر الارتباط بالزوج المحفوظ على هذا الخادم.</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>تعذر حفظ هذا التثبيت. تحقق من الإعدادات المحددة.</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>صورة وقت التشغيل</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>هوية العقدة</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>مواد العقدة</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>خدمة العقدة</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>التفعيل</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>تثبيت عقدة الخروج</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>تثبيت العقدة الوسيطة</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>التحقق</translation>
     </message>
 </context>
 </TS>

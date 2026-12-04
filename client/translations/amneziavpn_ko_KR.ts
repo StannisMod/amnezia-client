@@ -7513,6 +7513,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>이 서버들의 기존 페어에 연결</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>중간 노드의 SSH 제어 채널에 연결할 수 없습니다. 경유 및 출구 노드 상태를 알 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>이전 화면에서 입력한 서버가 출구 노드입니다. 중간 노드를 추가하고 두 구간의 프로토콜을 선택하세요.</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>중간 노드</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>출구 노드</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>설치</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>이 서버의 저장된 페어에 연결할 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>실패: %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>중간 노드 사용자</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7610,6 +7642,42 @@ Exit: %3
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
         <translation>이 서버의 저장된 페어에 연결할 수 없습니다.</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>이 설치를 저장할 수 없습니다. 선택한 설정을 확인하세요.</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>런타임 이미지</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>노드 ID</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>노드 자료</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>노드 서비스</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>활성화</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>출구 노드 설치</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>중간 노드 설치</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>검증</translation>
     </message>
 </context>
 </TS>

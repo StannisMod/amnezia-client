@@ -7519,6 +7519,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>Прив'язатися до наявного ланцюжка на цих серверах</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>Контрольний SSH-канал проміжного вузла недоступний. Стан транзиту та вихідного вузла невідомий.</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>Сервер, вказаний на попередньому екрані, — вихідний вузол. Додайте проміжний вузол і виберіть протоколи для обох плечей.</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>Проміжний вузол</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>Вихідний вузол</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Встановити</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>Не вдалося приєднатися до збереженої пари на цьому сервері.</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>Помилка: %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>Користувачі проміжного вузла</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7615,7 +7647,43 @@ Exit: %3
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>Не вдалося прив'язатися до збереженого ланцюжка на цьому сервері.</translation>
+        <translation>Не вдалося приєднатися до збереженої пари на цьому сервері.</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>Не вдалося зберегти встановлення. Перевірте вибрані налаштування.</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>образ середовища виконання</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>ідентичність вузла</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>матеріали вузла</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>служба вузла</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>активація</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>Встановлення вихідного вузла</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>Встановлення проміжного вузла</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>Перевірка</translation>
     </message>
 </context>
 </TS>

@@ -63,6 +63,9 @@ public:
 public slots:
     void install(DockerContainer container, int port, TransportProto transportProto, const QString &serverId);
     void setProcessedServerCredentials(const QString &hostName, const QString &userName, const QString &secretData);
+    // The server entered on the first wizard screen becomes the two-hop exit
+    // node without a second manual entry.
+    Q_INVOKABLE QJsonObject processedServerCredentials() const;
     void clearProcessedServerCredentials();
 
     void scanServerForInstalledContainers(const QString &serverId);

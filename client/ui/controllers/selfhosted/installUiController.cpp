@@ -659,6 +659,14 @@ void InstallUiController::setProcessedServerCredentials(const QString &hostName,
     m_processedServerCredentials.secretData = secretData;
 }
 
+QJsonObject InstallUiController::processedServerCredentials() const
+{
+    return {{"hostName", m_processedServerCredentials.hostName},
+            {"userName", m_processedServerCredentials.userName},
+            {"port", m_processedServerCredentials.port},
+            {"secretData", m_processedServerCredentials.secretData}};
+}
+
 void InstallUiController::mountSftpDrive(const QString &serverId, const QString &port, const QString &password, const QString &username)
 {
     ServerCredentials serverCredentials = m_serversController->getServerCredentials(serverId);

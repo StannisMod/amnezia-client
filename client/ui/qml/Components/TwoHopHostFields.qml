@@ -19,6 +19,12 @@ ColumnLayout {
                 port: Number(sshPort.textField.text), secretData: secret.textField.text}
     }
     function clearSecret() { secret.textField.text = "" }
+    function setCredentials(credentials) {
+        host.textField.text = credentials.hostName || ""
+        user.textField.text = credentials.userName || ""
+        sshPort.textField.text = String(credentials.port || 22)
+        secret.textField.text = credentials.secretData || ""
+    }
     function restorePublic(review, spec) {
         if (!review || !spec) return
         host.textField.text = review.hostName || ""

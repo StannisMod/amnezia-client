@@ -12,7 +12,7 @@ PageType {
     function diagnosticText(code) {
         switch (code) {
         case "ready": return qsTr("Fresh hop readiness confirmed. This is not the device VPN Connected check.")
-        case "entry-unreachable": return qsTr("Entry SSH control channel is unreachable. Transit and exit state are unknown.")
+        case "entry-unreachable": return qsTr("Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.")
         case "exit-readiness-failed": return qsTr("The exit authenticated a failed readiness check. Its configured Internet probes failed.")
         case "transit-unconfirmed": return qsTr("No authenticated hop response. Transit, exit availability or filtering may be responsible.")
         case "adapter-unavailable": return qsTr("The entry transit adapter is unavailable.")
@@ -36,7 +36,17 @@ PageType {
             if (saved.resolvers) exitReadiness.textField.text = saved.resolvers.join(", ")
         }
     }
-    Component.onCompleted: restorePublicPair()
+    function prefillExitFromFirstScreen() {
+        if (root.hasPair || exit.credentials().hostName.length > 0) return
+        if (typeof InstallController === "undefined" || !InstallController) return
+        const saved = InstallController.processedServerCredentials()
+        if (!saved || !saved.hostName || saved.hostName.length === 0) return
+        exit.setCredentials(saved)
+    }
+    Component.onCompleted: {
+        restorePublicPair()
+        prefillExitFromFirstScreen()
+    }
 
     Component.onDestruction: {
         entry.clearSecret()
@@ -84,7 +94,7 @@ PageType {
             NavigationBarType {
                 Layout.fillWidth: true
                 title: qsTr("Two-hop installation")
-                description: qsTr("Use two independent SSH logins. Verify both fingerprints before approving installation.")
+                description: qsTr("The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.")
             }
             NotificationType {
                 Layout.fillWidth: true
@@ -96,7 +106,7 @@ PageType {
                 objectName: "twoHopEntryFields"
                 Layout.fillWidth: true
                 Layout.margins: 16
-                title: qsTr("Entry server")
+                title: qsTr("Intermediate node")
                 protocolLocked: root.hasPair
                 protocolSettingsLocked: TwoHopInstallController.busy || (root.hasPair && !root.editingReplacement)
                 locked: TwoHopInstallController.busy || (root.hasPair && TwoHopInstallController.hasCredentials)
@@ -107,7 +117,7 @@ PageType {
                 objectName: "twoHopExitFields"
                 Layout.fillWidth: true
                 Layout.margins: 16
-                title: qsTr("Exit server")
+                title: qsTr("Exit node")
                 protocolLocked: root.hasPair
                 protocolSettingsLocked: entry.protocolSettingsLocked
                 locked: entry.locked
@@ -179,18 +189,27 @@ PageType {
                 Layout.margins: 16
                 visible: !root.hasPair
                 enabled: !TwoHopInstallController.busy
-                text: qsTr("Review SSH fingerprints")
+                text: qsTr("Install")
                 onClicked: {
-                    root.localError = ""
-                    TwoHopInstallController.discover(entry.credentials(), exit.credentials())
+                    const resolvers = exitReadiness.textField.text.split(",").map(function(value) {
+                        return value.trim()
+                    }).filter(function(value) { return value.length > 0 })
+                    if (resolvers.length < 1 || resolvers.length > 4) {
+                        root.localError = qsTr("Enter one to four exit readiness DNS IPv4 addresses.")
+                        return
+                    }
+                    if (TwoHopInstallController.installWithCredentials(entry.credentials(), exit.credentials(),
+                              entry.protocol, exit.protocol, entry.vpnPort, exit.vpnPort, "eth0",
+                              entry.openVpnTransport, exit.openVpnTransport,
+                              entry.headerProtection, exit.headerProtection, resolvers)) {
+                        root.localError = ""
+                        root.automatic = true
+                        entry.clearSecret()
+                        exit.clearSecret()
+                    } else {
+                        root.localError = qsTr("Cannot save this installation. Check the selected settings.")
+                    }
                 }
-            }
-            Label {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                textFormat: Text.PlainText
-                wrapMode: Text.WrapAnywhere
-                text: TwoHopInstallController.review
             }
             ButtonType {
                 Layout.fillWidth: true
@@ -198,7 +217,7 @@ PageType {
                 // Re-attach to a pair that is already deployed on these servers
                 // (fresh app install, another admin device). Read-only on the
                 // servers; restores the local journal from the public record.
-                visible: !root.hasPair && TwoHopInstallController.review.length > 0
+                visible: !root.hasPair
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Attach to an existing pair on these servers")
                 onClicked: {
@@ -211,29 +230,37 @@ PageType {
                     }
                 }
             }
-            ButtonType {
+            ColumnLayout {
+                // Live installation progress: exit node, intermediate node,
+                // verification. Replaces the previously frozen-looking screen.
                 Layout.fillWidth: true
                 Layout.margins: 16
-                visible: !root.hasPair && TwoHopInstallController.review.length > 0
-                enabled: !TwoHopInstallController.busy
-                text: qsTr("Approve both keys and install")
-                onClicked: {
-                    const resolvers = exitReadiness.textField.text.split(",").map(function(value) {
-                        return value.trim()
-                    }).filter(function(value) { return value.length > 0 })
-                    if (resolvers.length < 1 || resolvers.length > 4) {
-                        root.localError = qsTr("Enter one to four exit readiness DNS IPv4 addresses.")
-                        return
-                    }
-                    if (TwoHopInstallController.approveNative(entry.protocol, exit.protocol,
-                                                              entry.vpnPort, exit.vpnPort, "eth0",
-                                                              entry.openVpnTransport, exit.openVpnTransport,
-                                                              entry.headerProtection, exit.headerProtection, resolvers)) {
-                        root.automatic = true
-                        entry.clearSecret()
-                        exit.clearSecret()
-                    } else {
-                        root.localError = qsTr("Cannot save this installation. Check the selected settings.")
+                visible: TwoHopInstallController.installProgress.length > 0
+                spacing: 12
+                Repeater {
+                    model: TwoHopInstallController.installProgress
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Label {
+                            text: modelData.title
+                            font.bold: true
+                            opacity: modelData.state === "pending" ? 0.5 : 1
+                        }
+                        ProgressBarType {
+                            Layout.fillWidth: true
+                            indeterminate: modelData.state === "active"
+                            value: modelData.state === "done" ? 1 : 0
+                        }
+                        Label {
+                            visible: text.length > 0
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            opacity: 0.7
+                            text: modelData.state === "failed" ? qsTr("Failed: %1").arg(TwoHopInstallController.error)
+                                                               : modelData.detail
+                        }
                     }
                 }
             }
@@ -298,7 +325,7 @@ PageType {
                 Layout.margins: 16
                 visible: TwoHopInstallController.phase === "complete" && TwoHopInstallController.hasCredentials
                 enabled: !TwoHopInstallController.busy
-                Label { text: qsTr("Entry users"); font.bold: true }
+                Label { text: qsTr("Intermediate node users"); font.bold: true }
                 ButtonType {
                     Layout.fillWidth: true
                     text: qsTr("Refresh users")

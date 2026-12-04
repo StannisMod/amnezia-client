@@ -7393,7 +7393,7 @@ Remove the server from the app to continue.</source>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation>ဤတပ်ဆင်မှုကို မသိမ်းနိုင်ပါ။ ရွေးထားသော ဆက်တင်များကို စစ်ဆေးပါ။</translation>
+        <translation>ဤထည့်သွင်းမှုကို သိမ်း၍မရပါ။ ရွေးချယ်ထားသော ဆက်တင်များကို စစ်ဆေးပါ။</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
@@ -7513,6 +7513,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>ဤဆာဗာများပေါ်ရှိ ရှိပြီးသားစုံတွဲသို့ ချိတ်ဆက်ရန်</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>ကြားခံနိုးဒ်၏ SSH ထိန်းချုပ်မှုချန်နယ်သည် သို့ ရောက်ရှိမည်မဟုတ်ပါ။ လမ်းကြောင်းနှင့် အထွက်နိုးဒ် အခြေအနေ မသိရပါ။</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>ယခင်စခရင်တွင် ရိုက်ထည့်ထားသော ဆာဗာသည် အထွက်နိုးဒ်ဖြစ်သည်။ ကြားခံနိုးဒ်ကို ထည့်ပြီး လမ်းကြောင်းနှစ်ခုစလုံးအတွက် ပရိုတိုကော်များကို ရွေးချယ်ပါ။</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>ကြားခံနိုးဒ်</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>အထွက်နိုးဒ်</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>ထည့်သွင်းရန်</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>ဤဆာဗာရှိ သိမ်းဆည်းထားသော ပဲာတွင် ချိတ်ဆက်၍မရပါ။</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>ပျက်ကွက်သွားသည်- %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>ကြားခံနိုးဒ် အသုံးပြုသူများ</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7609,7 +7641,43 @@ Exit: %3
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>ဤဆာဗာရှိ သိမ်းထားသောစုံတွဲကို ချိတ်ဆက်၍မရပါ။</translation>
+        <translation>ဤဆာဗာရှိ သိမ်းဆည်းထားသော ပဲာတွင် ချိတ်ဆက်၍မရပါ။</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>ဤထည့်သွင်းမှုကို သိမ်း၍မရပါ။ ရွေးချယ်ထားသော ဆက်တင်များကို စစ်ဆေးပါ။</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>runtime ပုံရိပ်</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>နိုးဒ် အမှတ်အသားများ</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>နိုးဒ် ပစ္စည်းများ</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>နိုးဒ် ဝန်ဆောင်မှု</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>အသက်သွင်းခြင်း</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>အထွက်နိုးဒ် ထည့်သွင်းခြင်း</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>ကြားခံနိုးဒ် ထည့်သွင်းခြင်း</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>စစ်ဆေးခြင်း</translation>
     </message>
 </context>
 </TS>

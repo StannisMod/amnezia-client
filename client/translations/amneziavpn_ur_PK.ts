@@ -7396,7 +7396,7 @@ Remove the server from the app to continue.</source>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation>یہ تنصیب محفوظ نہیں کی جا سکتی۔ منتخب ترتیبات جانچیں۔</translation>
+        <translation>یہ تنصیب محفوظ نہیں ہو سکی۔ منتخب کردہ ترتیبات چیک کریں۔</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
@@ -7516,6 +7516,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>ان سرورز پر موجود جوڑی سے منسلک ہوں</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>درمیانی نوڈ کا SSH کنٹرول چینل دستیاب نہیں ہے۔ ٹرانزٹ اور ایگزٹ نوڈ کی حیثیت نامعلوم ہے۔</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>پچھلی اسکرین پر درج کردہ سرور ایگزٹ نوڈ ہے۔ درمیانی نوڈ شامل کریں اور دونوں حصوں کے لیے پروٹوکول منتخب کریں۔</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>درمیانی نوڈ</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>ایگزٹ نوڈ</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>انسٹال کریں</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>اس سرور پر محفوظ جوڑی سے منسلک نہیں ہو سکا۔</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>ناکام: %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>درمیانی نوڈ کے صارفین</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7612,7 +7644,43 @@ Exit: %3
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>اس سرور پر محفوظ جوڑی سے منسلک نہیں ہو سکے۔</translation>
+        <translation>اس سرور پر محفوظ جوڑی سے منسلک نہیں ہو سکا۔</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>یہ تنصیب محفوظ نہیں ہو سکی۔ منتخب کردہ ترتیبات چیک کریں۔</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>رن ٹائم امیج</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>نوڈ شناخت</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>نوڈ مواد</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>نوڈ سروس</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>چالو کرنا</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>ایگزٹ نوڈ سیٹ اپ</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>درمیانی نوڈ سیٹ اپ</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>تصدیق</translation>
     </message>
 </context>
 </TS>

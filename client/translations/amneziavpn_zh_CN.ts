@@ -7393,7 +7393,7 @@ Remove the server from the app to continue.</source>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation>无法保存此次安装。请检查所选设置。</translation>
+        <translation>无法保存此安装。请检查所选设置。</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
@@ -7513,6 +7513,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>连接到这些服务器上已有的链路</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>中间节点的 SSH 控制通道不可达。中转和出口节点的状态未知。</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>您在上一个界面输入的服务器是出口节点。请添加中间节点并为两段链路选择协议。</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>中间节点</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>出口节点</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>安装</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>无法关联此服务器上已保存的配对。</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>失败：%1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>中间节点用户</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7609,7 +7641,43 @@ Exit: %3
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>无法连接到该服务器上保存的链路。</translation>
+        <translation>无法关联此服务器上已保存的配对。</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>无法保存此安装。请检查所选设置。</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>运行时镜像</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>节点标识</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>节点材料</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>节点服务</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>激活</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>安装出口节点</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>安装中间节点</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>验证</translation>
     </message>
 </context>
 </TS>

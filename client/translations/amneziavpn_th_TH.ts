@@ -7393,7 +7393,7 @@ Remove the server from the app to continue.</source>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>
-        <translation>ไม่สามารถบันทึกการติดตั้งนี้ได้ โปรดตรวจสอบการตั้งค่าที่เลือก</translation>
+        <translation>ไม่สามารถบันทึกการติดตั้งนี้ได้ ตรวจสอบการตั้งค่าที่เลือก</translation>
     </message>
     <message>
         <source>Resume saved pair with these SSH logins</source>
@@ -7513,6 +7513,38 @@ Step: %2</source>
         <source>Attach to an existing pair on these servers</source>
         <translation>เชื่อมต่อกับคู่ที่มีอยู่บนเซิร์ฟเวอร์เหล่านี้</translation>
     </message>
+    <message>
+        <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
+        <translation>ไม่สามารถเข้าถึงช่องควบคุม SSH ของโหนดตัวกลางได้ สถานะของทรานซิตและโหนดทางออกไม่ทราบ</translation>
+    </message>
+    <message>
+        <source>The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.</source>
+        <translation>เซิร์ฟเวอร์ที่คุณกรอกในหน้าจอก่อนหน้าคือโหนดทางออก เพิ่มโหนดตัวกลางและเลือกโปรโตคอลสำหรับทั้งสองช่วง</translation>
+    </message>
+    <message>
+        <source>Intermediate node</source>
+        <translation>โหนดตัวกลาง</translation>
+    </message>
+    <message>
+        <source>Exit node</source>
+        <translation>โหนดทางออก</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>ติดตั้ง</translation>
+    </message>
+    <message>
+        <source>Cannot attach to the saved pair on this server.</source>
+        <translation>ไม่สามารถเชื่อมกับคู่ที่บันทึกไว้บนเซิร์ฟเวอร์นี้ได้</translation>
+    </message>
+    <message>
+        <source>Failed: %1</source>
+        <translation>ล้มเหลว: %1</translation>
+    </message>
+    <message>
+        <source>Intermediate node users</source>
+        <translation>ผู้ใช้โหนดตัวกลาง</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7609,7 +7641,43 @@ Exit: %3
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>ไม่สามารถเชื่อมต่อกับคู่ที่บันทึกไว้บนเซิร์ฟเวอร์นี้</translation>
+        <translation>ไม่สามารถเชื่อมกับคู่ที่บันทึกไว้บนเซิร์ฟเวอร์นี้ได้</translation>
+    </message>
+    <message>
+        <source>Cannot save this installation. Check the selected settings.</source>
+        <translation>ไม่สามารถบันทึกการติดตั้งนี้ได้ ตรวจสอบการตั้งค่าที่เลือก</translation>
+    </message>
+    <message>
+        <source>runtime image</source>
+        <translation>อิมเมจรันไทม์</translation>
+    </message>
+    <message>
+        <source>node identity</source>
+        <translation>ข้อมูลประจำตัวโหนด</translation>
+    </message>
+    <message>
+        <source>node materials</source>
+        <translation>วัสดุโหนด</translation>
+    </message>
+    <message>
+        <source>node service</source>
+        <translation>บริการโหนด</translation>
+    </message>
+    <message>
+        <source>activation</source>
+        <translation>การเปิดใช้งาน</translation>
+    </message>
+    <message>
+        <source>Exit node setup</source>
+        <translation>การติดตั้งโหนดทางออก</translation>
+    </message>
+    <message>
+        <source>Intermediate node setup</source>
+        <translation>การติดตั้งโหนดตัวกลาง</translation>
+    </message>
+    <message>
+        <source>Verification</source>
+        <translation>การตรวจสอบ</translation>
     </message>
 </context>
 </TS>
