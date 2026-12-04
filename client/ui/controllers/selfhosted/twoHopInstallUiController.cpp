@@ -147,7 +147,9 @@ bool TwoHopInstallUiController::installWithCredentials(const QJsonObject &entryC
         const auto first = PinnedSshSession::discover(entry.hostName, entry.port);
         const auto second = PinnedSshSession::discover(exit.hostName, exit.port);
         if (m_stopping->load()) return;
-        QMetaObject::invokeMethod(this, [=, this] {
+        QMetaObject::invokeMethod(this, [this, first, second, entryProtocol, exitProtocol,
+                                         entryPort, exitPort, wan, entryOpenVpnTransport, exitOpenVpnTransport,
+                                         entryHeaderProtection, exitHeaderProtection, exitResolvers] {
             m_busy = false;
             if (!first.valid() || !second.valid()) {
                 finish(tr("Cannot discover both SSH identities."));
