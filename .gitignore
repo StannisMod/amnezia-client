@@ -153,3 +153,4 @@ DeveloperIdInstallerCertificate.p12
 gwenv.sh
 
 /tcp-stability-artifacts/
+.l10n/
