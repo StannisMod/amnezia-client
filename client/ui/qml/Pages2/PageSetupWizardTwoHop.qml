@@ -90,6 +90,8 @@ PageType {
         target: TwoHopInstallController
         function onChanged() { root.restorePublicPair() }
         function onUserProfileReady(profile) {
+            if (typeof ExportController !== "undefined" && ExportController)
+                ExportController.setTwoHopUserProfile(profile)
             PageController.goToShareConnectionPage(qsTr("Two-hop connection"), qsTr("Private two-hop profile"),
                                                    qsTr("Save AmneziaVPN config"), ".vpn", "amnezia_two_hop")
         }
