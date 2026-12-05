@@ -8,6 +8,17 @@ ProgressBar {
 
     implicitHeight: 4
 
+    // Custom contentItem replaces the style's own indeterminate animation,
+    // so drive the sweep here: a third-width chunk travels across the track.
+    property real sweepPosition: 0
+    NumberAnimation on sweepPosition {
+        from: 0
+        to: 1
+        duration: 1200
+        loops: Animation.Infinite
+        running: root.indeterminate && root.visible
+    }
+
     background: Rectangle {
         implicitHeight: 4
 
@@ -17,9 +28,13 @@ ProgressBar {
 
     contentItem: Item {
         implicitHeight: 4
+        clip: true
 
         Rectangle {
-            width: root.visualPosition * parent.width
+            width: root.indeterminate ? parent.width / 3
+                                      : root.visualPosition * parent.width
+            x: root.indeterminate ? (parent.width / 3 + parent.width) * root.sweepPosition - parent.width / 3
+                                  : 0
             height: parent.height
 
             radius: 2
