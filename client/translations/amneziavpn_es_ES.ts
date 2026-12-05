@@ -7548,6 +7548,14 @@ Paso: %2</translation>
         <source>Intermediate node users</source>
         <translation>Usuarios del nodo intermedio</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>Introduzca abajo los accesos SSH de ambos nodos para gestionar este par: compartir perfiles, usuarios y eliminación.</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>Actualizar el diagnóstico del nodo intermedio y del tránsito</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

@@ -7545,6 +7545,14 @@ Step: %2</source>
         <source>Intermediate node users</source>
         <translation>中间节点用户</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>在下方输入两个节点的 SSH 登录信息以管理此配对：共享配置、用户和删除。</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>刷新中间节点与中转诊断</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

@@ -7548,6 +7548,14 @@ Step: %2</source>
         <source>Intermediate node users</source>
         <translation>درمیانی نوڈ کے صارفین</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>اس جوڑی کا انتظام کرنے کے لیے — پروفائل شیئرنگ، صارفین اور حذف — نیچے دونوں نوڈز کے SSH لاگ اِن درج کریں۔</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>درمیانی نوڈ اور ٹرانزٹ کی تشخیص تازہ کریں</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

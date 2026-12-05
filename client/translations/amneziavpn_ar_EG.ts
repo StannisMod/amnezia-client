@@ -7561,6 +7561,14 @@ Step: %2</source>
         <source>Intermediate node users</source>
         <translation>مستخدمو العقدة الوسيطة</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>أدخل أدناه بيانات SSH لكلا العقدتين لإدارة هذا الزوج: مشاركة الملفات والمستخدمين والإزالة.</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>تحديث تشخيص العقدة الوسيطة والعبور</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

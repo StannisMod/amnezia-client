@@ -60,6 +60,16 @@ PageType {
         onTriggered: TwoHopInstallController.expireDiagnostic()
     }
     Timer {
+        // Keep the readiness observation live while the pair is unlocked;
+        // without SSH credentials the check cannot run and the block is hidden.
+        interval: 10000
+        running: root.hasPair && TwoHopInstallController.hasCredentials
+                 && !TwoHopInstallController.busy
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: TwoHopInstallController.refreshDiagnostic()
+    }
+    Timer {
         interval: 1500
         running: root.automatic && root.hasPair && !root.terminal
                   && !TwoHopInstallController.busy && TwoHopInstallController.error.length === 0
@@ -100,6 +110,12 @@ PageType {
                 Layout.fillWidth: true
                 Layout.margins: 16
                 text: qsTr("In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.")
+            }
+            NotificationType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: root.hasPair && !TwoHopInstallController.hasCredentials
+                text: qsTr("Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.")
             }
             TwoHopHostFields {
                 id: entry
@@ -301,7 +317,7 @@ PageType {
             Label {
                 Layout.fillWidth: true
                 Layout.margins: 16
-                visible: root.hasPair
+                visible: root.hasPair && TwoHopInstallController.hasCredentials
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 text: root.diagnosticText(TwoHopInstallController.diagnostic)
@@ -309,9 +325,9 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
-                visible: root.hasPair
-                enabled: !TwoHopInstallController.busy && TwoHopInstallController.hasCredentials
-                text: qsTr("Refresh entry and hop diagnostics")
+                visible: root.hasPair && TwoHopInstallController.hasCredentials
+                enabled: !TwoHopInstallController.busy
+                text: qsTr("Refresh intermediate node and hop diagnostics")
                 onClicked: TwoHopInstallController.refreshDiagnostic()
             }
             NotificationType {

@@ -7545,6 +7545,14 @@ Step: %2</source>
         <source>Intermediate node users</source>
         <translation>중간 노드 사용자</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>이 페어를 관리하려면(프로필 공유, 사용자, 삭제) 아래에 두 노드의 SSH 로그인을 입력하세요.</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>중간 노드 및 경유 진단 새로 고침</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

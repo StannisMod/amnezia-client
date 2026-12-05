@@ -383,7 +383,7 @@ QString TwoHopInstallUiController::diagnostic() const
 
 void TwoHopInstallUiController::expireDiagnostic()
 {
-    if (m_diagnosticAge.isValid() && m_diagnosticAge.elapsed() >= 5000) {
+    if (m_diagnosticAge.isValid() && m_diagnosticAge.elapsed() >= 15000) {
         m_diagnostic = QStringLiteral("stale");
         m_diagnosticAge.invalidate();
         emit changed();

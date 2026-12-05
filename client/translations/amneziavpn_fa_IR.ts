@@ -7545,6 +7545,14 @@ Step: %2</source>
         <source>Intermediate node users</source>
         <translation>کاربران گره واسط</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>برای مدیریت این جفت — اشتراک‌گذاری پروفایل‌ها، کاربران و حذف — دسترسی‌های SSH هر دو گره را در پایین وارد کنید.</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>به‌روزرسانی عیب‌یابی گره واسط و گذر</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

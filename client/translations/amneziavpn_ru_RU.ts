@@ -8476,6 +8476,14 @@ Step: %2</source>
         <source>Intermediate node users</source>
         <translation>Пользователи промежуточного узла</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>Введите SSH-доступы обоих узлов ниже, чтобы управлять этой парой: шаринг профилей, пользователи и удаление.</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>Обновить диагностику промежуточного узла и транзита</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

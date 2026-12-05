@@ -7545,6 +7545,14 @@ Step: %2</source>
         <source>Intermediate node users</source>
         <translation>ผู้ใช้โหนดตัวกลาง</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>กรอกข้อมูลล็อกอิน SSH ของทั้งสองโหนดด้านล่างเพื่อจัดการคู่นี้: แชร์โปรไฟล์ ผู้ใช้ และการลบ</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>รีเฟรชการวินิจฉัยโหนดตัวกลางและทรานซิต</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

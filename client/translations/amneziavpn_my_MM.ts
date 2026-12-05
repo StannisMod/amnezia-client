@@ -7545,6 +7545,14 @@ Step: %2</source>
         <source>Intermediate node users</source>
         <translation>ကြားခံနိုးဒ် အသုံးပြုသူများ</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>ဤပဲာကို စီမံခန့်ခွဲရန် (ပရိုဖိုင်းမျှဝေခြင်း၊ အသုံးပြုသူများ၊ ဖျက်သိမ်းခြင်း) အောက်တွင် နိုးဒ်နှစ်ခုစလုံး၏ SSH လော့ဂ်အင်များ ထည့်ပါ။</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>ကြားခံနိုးဒ်နှင့် လမ်းကြောင်း ရောဂါရှာဖွေမှု ပြန်လည်စစ်ဆေးရန်</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

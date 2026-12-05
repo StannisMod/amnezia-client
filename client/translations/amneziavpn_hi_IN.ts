@@ -7548,6 +7548,14 @@ Step: %2</source>
         <source>Intermediate node users</source>
         <translation>मध्यवर्ती नोड के उपयोगकर्ता</translation>
     </message>
+    <message>
+        <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
+        <translation>इस पेयर को प्रबंधित करने के लिए — प्रोफ़ाइल साझा करना, उपयोगकर्ता और हटाना — नीचे दोनों नोड के SSH लॉगिन दर्ज करें।</translation>
+    </message>
+    <message>
+        <source>Refresh intermediate node and hop diagnostics</source>
+        <translation>मध्यवर्ती नोड और ट्रांज़िट निदान रीफ़्रेश करें</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
