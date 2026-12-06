@@ -7591,6 +7591,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>Оновити діагностику проміжного вузла та транзиту</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>Керування ланцюжком</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>Встановлення ланцюжка</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>Видалити встановлення з обох серверів</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>Скасувати встановлення</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7724,6 +7740,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>Перевірка</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>Підключення до серверів</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>Пристрій адміністратора</translation>
     </message>
 </context>
 </TS>

@@ -7585,6 +7585,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>به‌روزرسانی عیب‌یابی گره واسط و گذر</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>مدیریت زنجیره</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>نصب زنجیره</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>حذف نصب از هر دو سرور</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>لغو نصب</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7718,6 +7734,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>بررسی</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>در حال اتصال به سرورها</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>دستگاه مدیر</translation>
     </message>
 </context>
 </TS>

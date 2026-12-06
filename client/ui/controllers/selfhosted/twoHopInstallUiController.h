@@ -136,6 +136,9 @@ private:
     amnezia::SshIdentity m_entryPin, m_exitPin;
     QString m_pairId, m_error;
     QString m_exportAfterIssue, m_issueAfterList;
+    // Set when the issued profile must be imported for this device instead of
+    // being shown on the share page (automatic issuance after attach).
+    bool m_importIssuedProfile = false;
     bool m_busy = false;
     bool m_usersRefreshPending = false;
     QJsonObject m_users;

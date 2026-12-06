@@ -7588,6 +7588,22 @@ Paso: %2</translation>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>Actualizar el diagnóstico del nodo intermedio y del tránsito</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>Gestión de la cadena</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>Instalación de la cadena</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>Eliminar la instalación de ambos servidores</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>Cancelar la instalación</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7721,6 +7737,14 @@ Salida: %3
     <message>
         <source>Verification</source>
         <translation>Verificación</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>Conectando a los servidores</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>Dispositivo del administrador</translation>
     </message>
 </context>
 </TS>

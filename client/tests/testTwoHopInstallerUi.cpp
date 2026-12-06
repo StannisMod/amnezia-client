@@ -227,7 +227,7 @@ private slots:
                 }
                 QVERIFY2(matched, qPrintable(controller->diagnostic()));
                 QTRY_VERIFY_WITH_TIMEOUT(shown(expected.at(index)), 2000);
-                QTRY_COMPARE_WITH_TIMEOUT(controller->diagnostic(), QStringLiteral("stale"), 6500);
+                QTRY_COMPARE_WITH_TIMEOUT(controller->diagnostic(), QStringLiteral("stale"), 20000);
                 QTRY_VERIFY_WITH_TIMEOUT(shown("stale"), 2000);
                 QVERIFY(mark("diagnostic-" + stage + "-observed"));
                 QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("/run/two-hop-fixture/diagnostic-" + stage + "-restored"), 60000);

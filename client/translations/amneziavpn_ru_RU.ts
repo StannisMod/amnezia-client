@@ -8500,6 +8500,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>Обновить диагностику промежуточного узла и транзита</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>Управление цепочкой</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>Установка цепочки</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>Удалить установку с обоих серверов</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>Отменить установку</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -8633,6 +8649,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>Проверка</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>Подключение к серверам</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>Устройство администратора</translation>
     </message>
 </context>
 </TS>

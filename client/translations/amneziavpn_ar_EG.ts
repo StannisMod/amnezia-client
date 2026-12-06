@@ -7601,6 +7601,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>تحديث تشخيص العقدة الوسيطة والعبور</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>إدارة السلسلة</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>تثبيت السلسلة</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>إزالة التثبيت من كلا الخادمين</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>إلغاء التثبيت</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7734,6 +7750,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>التحقق</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>جارٍ الاتصال بالخوادم</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>جهاز المسؤول</translation>
     </message>
 </context>
 </TS>

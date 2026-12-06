@@ -7585,6 +7585,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>중간 노드 및 경유 진단 새로 고침</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>체인 관리</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>체인 설치</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>두 서버에서 설치 제거</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>설치 취소</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7718,6 +7734,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>검증</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>서버에 연결 중</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>관리자 기기</translation>
     </message>
 </context>
 </TS>

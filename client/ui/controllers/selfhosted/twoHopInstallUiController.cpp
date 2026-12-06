@@ -173,7 +173,13 @@ QVariantList TwoHopInstallUiController::installProgress() const
     // come from the per-step pending records, so a stalled stage shows what
     // exactly it is waiting for instead of a frozen screen.
     const auto current = phase();
-    if (current.isEmpty() || current == "removed") return {};
+    if (current.isEmpty() || current == "removed") {
+        // Stage zero: SSH discovery and journal creation right after the click,
+        // and the attach flow, both previously showed no progress at all.
+        if (m_busy && m_pairId.isEmpty())
+            return {QVariantMap {{"title", tr("Connecting to servers")}, {"state", "active"}, {"detail", QString()}}};
+        return {};
+    }
     const auto rank = [](const QString &phase) {
         if (phase == "preflight" || phase == "prepare-exit") return 0;
         if (phase == "prepare-entry") return 1;
@@ -310,6 +316,12 @@ bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, cons
             m_error.clear();
             emit changed();
             publishAdminRecoveryIfNeeded();
+            // Every attached administrator gets a working connection: issue
+            // and import this device's profile automatically when none exists.
+            if (m_importer->twoHopDeviceSnapshot(pair).isEmpty() && !sharedUsers()) {
+                m_importIssuedProfile = true;
+                issueAndExport(tr("Administrator device"));
+            }
             refreshUsers();
         }, Qt::QueuedConnection);
     }));
@@ -1118,10 +1130,18 @@ void TwoHopInstallUiController::runUserOperation(const QString &kind, const QJso
                         return;
                     }
                 }
-                if (error != ErrorCode::NoError) { m_exportAfterIssue.clear(); m_issueAfterList.clear(); }
+                if (error != ErrorCode::NoError) { m_exportAfterIssue.clear(); m_issueAfterList.clear(); m_importIssuedProfile = false; }
                 finish(error == ErrorCode::NoError ? QString()
                     : tr("Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled."));
-                if (error == ErrorCode::NoError && !exported.isEmpty()) emit userProfileReady(exported);
+                if (error == ErrorCode::NoError && !exported.isEmpty()) {
+                    if (m_importIssuedProfile) {
+                        // Attach flow: the profile belongs to this device.
+                        m_importIssuedProfile = false;
+                        m_importer->importConfig(exported);
+                    } else {
+                        emit userProfileReady(exported);
+                    }
+                }
                 if (error == ErrorCode::NoError && kind == "mutate" && applied && !m_exportAfterIssue.isEmpty()) {
                     const auto exportId = m_exportAfterIssue;
                     m_exportAfterIssue.clear();

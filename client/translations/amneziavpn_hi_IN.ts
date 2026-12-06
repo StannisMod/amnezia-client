@@ -7588,6 +7588,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>मध्यवर्ती नोड और ट्रांज़िट निदान रीफ़्रेश करें</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>श्रृंखला प्रबंधन</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>श्रृंखला इंस्टॉलेशन</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>दोनों सर्वरों से इंस्टॉलेशन हटाएँ</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>इंस्टॉलेशन रद्द करें</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7721,6 +7737,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>सत्यापन</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>सर्वर से जुड़ रहा है</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>प्रशासक का डिवाइस</translation>
     </message>
 </context>
 </TS>

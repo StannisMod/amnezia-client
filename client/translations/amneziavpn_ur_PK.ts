@@ -7588,6 +7588,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>درمیانی نوڈ اور ٹرانزٹ کی تشخیص تازہ کریں</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>زنجیر کا انتظام</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>زنجیر کی تنصیب</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>دونوں سرورز سے تنصیب حذف کریں</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>تنصیب منسوخ کریں</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7721,6 +7737,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>تصدیق</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>سرورز سے منسلک ہو رہا ہے</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>منتظم کا ڈیوائس</translation>
     </message>
 </context>
 </TS>

@@ -7585,6 +7585,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>ကြားခံနိုးဒ်နှင့် လမ်းကြောင်း ရောဂါရှာဖွေမှု ပြန်လည်စစ်ဆေးရန်</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>ဇကြိုး စီမံခန့်ခွဲမှု</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>ဇကြိုး ထည့်သွင်းခြင်း</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>ဆာဗာနှစ်လုံးလုံးမှ ထည့်သွင်းမှုကို ဖျက်သိမ်းရန်</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>ထည့်သွင်းမှုကို ပယ်ဖျက်ရန်</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7718,6 +7734,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>စစ်ဆေးခြင်း</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>ဆာဗာများသို့ ချိတ်ဆက်နေသည်</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>စီမံသူ၏ စက်ပစ္စည်း</translation>
     </message>
 </context>
 </TS>

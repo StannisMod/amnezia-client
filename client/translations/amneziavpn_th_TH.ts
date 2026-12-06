@@ -7585,6 +7585,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>รีเฟรชการวินิจฉัยโหนดตัวกลางและทรานซิต</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>การจัดการเชน</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>การติดตั้งเชน</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>ลบการติดตั้งออกจากทั้งสองเซิร์ฟเวอร์</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>ยกเลิกการติดตั้ง</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7718,6 +7734,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>การตรวจสอบ</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>กำลังเชื่อมต่อกับเซิร์ฟเวอร์</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>อุปกรณ์ของผู้ดูแล</translation>
     </message>
 </context>
 </TS>

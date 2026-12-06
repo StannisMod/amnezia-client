@@ -7585,6 +7585,22 @@ Step: %2</source>
         <source>Refresh intermediate node and hop diagnostics</source>
         <translation>刷新中间节点与中转诊断</translation>
     </message>
+    <message>
+        <source>Chain management</source>
+        <translation>链式管理</translation>
+    </message>
+    <message>
+        <source>Chain installation</source>
+        <translation>链式安装</translation>
+    </message>
+    <message>
+        <source>Remove the installation from both servers</source>
+        <translation>从两台服务器上删除安装</translation>
+    </message>
+    <message>
+        <source>Cancel installation</source>
+        <translation>取消安装</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7718,6 +7734,14 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>验证</translation>
+    </message>
+    <message>
+        <source>Connecting to servers</source>
+        <translation>正在连接服务器</translation>
+    </message>
+    <message>
+        <source>Administrator device</source>
+        <translation>管理员设备</translation>
     </message>
 </context>
 </TS>

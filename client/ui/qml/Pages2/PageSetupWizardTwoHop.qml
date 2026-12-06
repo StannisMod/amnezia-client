@@ -62,7 +62,7 @@ PageType {
     Timer {
         // Keep the readiness observation live while the pair is unlocked;
         // without SSH credentials the check cannot run and the block is hidden.
-        interval: 10000
+        interval: 60000
         running: root.hasPair && TwoHopInstallController.hasCredentials
                  && !TwoHopInstallController.busy
         repeat: true
@@ -105,7 +105,7 @@ PageType {
             spacing: 16
             NavigationBarType {
                 Layout.fillWidth: true
-                title: qsTr("Two-hop installation")
+                title: root.hasPair && root.terminal ? qsTr("Chain management") : qsTr("Chain installation")
                 description: qsTr("The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.")
             }
             NotificationType {
@@ -308,13 +308,15 @@ PageType {
                 }
             }
             Label {
+                // Technical journal line, not a user status: hidden while the
+                // progress bars and diagnostics carry the human-readable state.
                 Layout.fillWidth: true
                 Layout.margins: 16
+                visible: TwoHopInstallController.error.length > 0
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
-                text: root.terminal
-                      ? qsTr("Installation state: %1. VPN Connected is verified separately through the exit.").arg(TwoHopInstallController.phase)
-                      : qsTr("Saved pair: %1\nStep: %2").arg(TwoHopInstallController.pairId).arg(TwoHopInstallController.phase)
+                opacity: 0.6
+                text: qsTr("Saved pair: %1\nStep: %2").arg(TwoHopInstallController.pairId).arg(TwoHopInstallController.phase)
             }
             Label {
                 Layout.fillWidth: true
@@ -440,7 +442,8 @@ PageType {
                 enabled: TwoHopInstallController.phase !== "remove-entry"
                          && TwoHopInstallController.phase !== "remove-exit"
                          && (!TwoHopInstallController.busy || TwoHopInstallController.phase !== "complete")
-                text: qsTr("Stop pair: entry first, then exit")
+                text: root.terminal ? qsTr("Remove the installation from both servers")
+                                    : qsTr("Cancel installation")
                 onClicked: {
                     if (TwoHopInstallController.requestRemoval()) {
                         root.automatic = true
