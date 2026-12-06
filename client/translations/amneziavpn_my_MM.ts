@@ -5575,6 +5575,38 @@ Create one from the current settings.</source>
         <source>Connect</source>
         <translation>ချိတ်ဆက်မည်</translation>
     </message>
+    <message>
+        <source>Cannot attach this pair. Finish or remove the current two-hop operation first.</source>
+        <translation>ဤပဲာကို ချိတ်ဆက်၍မရပါ။ လက်ရှိ two-hop လုပ်ဆောင်ချက်ကို အရင်ပြီးဆုံး သို့မဟုတ် ဖျက်သိမ်းပါ။</translation>
+    </message>
+    <message>
+        <source>Connection updates enabled. Your device key and local settings were kept.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Two-hop administration</source>
+        <translation>two-hop စီမံခန့်ခွဲမှု</translation>
+    </message>
+    <message>
+        <source>Connection updates</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Allow this server to send signed settings to your existing VPN profile. The device key, DNS and local routing rules will be kept. Only enable updates from a server owner you trust.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This grants full control over a two-hop pair: both servers, all users and removal. Attach it only if you are an administrator of this pair.</source>
+        <translation>၎င်းက two-hop ပဲာ၏ အပြည့်အဝ ထိန်းချုပ်မှု (ဆာဗာနှစ်လုံး၊ အသုံးပြုသူအားလုံး၊ ဖျက်သိမ်းခြင်း) ကို ပေးသည်။ ဤပဲာ၏ စီမံသူဖြစ်မှသာ ချိတ်ဆက်ပါ။</translation>
+    </message>
+    <message>
+        <source>Attach pair</source>
+        <translation>ပဲာချိတ်ဆက်ရန်</translation>
+    </message>
+    <message>
+        <source>Enable updates</source>
+        <translation type="unfinished" />
+    </message>
 </context>
 <context>
     <name>PageShare</name>

@@ -41,6 +41,7 @@ public:
     ExportResult generateConnectionConfig(const QString &serverId, int containerIndex, const QString &clientName, bool updatable = false);
     ExportResult generateConnectionUpdates(const QString &serverId, int containerIndex, const QString &clientPublicKey);
     ExportResult generateIssuedTwoHopConfig(const QJsonObject &profile);
+    ExportResult generateTwoHopAdminConfig(const QJsonObject &config);
     ExportResult generateOpenVpnConfig(const QString &serverId, const QString &clientName);
     ExportResult generateWireGuardConfig(const QString &serverId, const QString &clientName);
     ExportResult generateAwgConfig(const QString &serverId, int containerIndex, const QString &clientName);

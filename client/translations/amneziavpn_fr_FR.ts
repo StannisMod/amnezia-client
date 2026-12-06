@@ -5578,6 +5578,38 @@ Créez-en une à partir des paramètres actuels.</translation>
         <source>Connect</source>
         <translation>Se connecter</translation>
     </message>
+    <message>
+        <source>Cannot attach this pair. Finish or remove the current two-hop operation first.</source>
+        <translation>Impossible de rattacher cette paire. Terminez ou supprimez d'abord l'opération two-hop en cours.</translation>
+    </message>
+    <message>
+        <source>Connection updates enabled. Your device key and local settings were kept.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Two-hop administration</source>
+        <translation>Administration two-hop</translation>
+    </message>
+    <message>
+        <source>Connection updates</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Allow this server to send signed settings to your existing VPN profile. The device key, DNS and local routing rules will be kept. Only enable updates from a server owner you trust.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This grants full control over a two-hop pair: both servers, all users and removal. Attach it only if you are an administrator of this pair.</source>
+        <translation>Ceci donne un contrôle total sur une paire two-hop : les deux serveurs, tous les utilisateurs et la suppression. Ne la rattachez que si vous êtes administrateur de cette paire.</translation>
+    </message>
+    <message>
+        <source>Attach pair</source>
+        <translation>Rattacher la paire</translation>
+    </message>
+    <message>
+        <source>Enable updates</source>
+        <translation type="unfinished" />
+    </message>
 </context>
 <context>
     <name>PageShare</name>

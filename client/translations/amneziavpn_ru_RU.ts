@@ -6137,6 +6137,22 @@ Create one from the current settings.</source>
         <source>Enable updates</source>
         <translation>Включить обновления</translation>
     </message>
+    <message>
+        <source>Cannot attach this pair. Finish or remove the current two-hop operation first.</source>
+        <translation>Не удалось присоединить эту пару. Сначала завершите или удалите текущую операцию two-hop.</translation>
+    </message>
+    <message>
+        <source>Two-hop administration</source>
+        <translation>Управление two-hop</translation>
+    </message>
+    <message>
+        <source>This grants full control over a two-hop pair: both servers, all users and removal. Attach it only if you are an administrator of this pair.</source>
+        <translation>Это даёт полный контроль над парой two-hop: оба сервера, все пользователи и удаление. Присоединяйте, только если вы администратор этой пары.</translation>
+    </message>
+    <message>
+        <source>Attach pair</source>
+        <translation>Присоединить пару</translation>
+    </message>
 </context>
 <context>
     <name>PageShare</name>

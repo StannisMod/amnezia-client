@@ -24,6 +24,12 @@ void ExportUiController::setTwoHopUserProfile(const QJsonObject &profile)
     applyExportResult(m_exportController->generateIssuedTwoHopConfig(profile));
 }
 
+void ExportUiController::setTwoHopAdminConfig(const QJsonObject &config)
+{
+    clearPreviousConfig();
+    applyExportResult(m_exportController->generateTwoHopAdminConfig(config));
+}
+
 void ExportUiController::generateFullAccessConfig(const QString &serverId)
 {
     clearPreviousConfig();

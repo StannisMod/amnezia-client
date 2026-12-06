@@ -5578,6 +5578,38 @@ Create one from the current settings.</source>
         <source>Connect</source>
         <translation>कनेक्ट</translation>
     </message>
+    <message>
+        <source>Cannot attach this pair. Finish or remove the current two-hop operation first.</source>
+        <translation>यह पेयर नहीं जोड़ा जा सका। पहले मौजूदा two-hop ऑपरेशन समाप्त या हटाएँ।</translation>
+    </message>
+    <message>
+        <source>Connection updates enabled. Your device key and local settings were kept.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Two-hop administration</source>
+        <translation>two-hop प्रशासन</translation>
+    </message>
+    <message>
+        <source>Connection updates</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Allow this server to send signed settings to your existing VPN profile. The device key, DNS and local routing rules will be kept. Only enable updates from a server owner you trust.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This grants full control over a two-hop pair: both servers, all users and removal. Attach it only if you are an administrator of this pair.</source>
+        <translation>यह two-hop पेयर का पूर्ण नियंत्रण देता है: दोनों सर्वर, सभी उपयोगकर्ता और हटाना। इसे तभी जोड़ें जब आप इस पेयर के व्यवस्थापक हों।</translation>
+    </message>
+    <message>
+        <source>Attach pair</source>
+        <translation>पेयर जोड़ें</translation>
+    </message>
+    <message>
+        <source>Enable updates</source>
+        <translation type="unfinished" />
+    </message>
 </context>
 <context>
     <name>PageShare</name>

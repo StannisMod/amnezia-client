@@ -414,13 +414,13 @@ PageType {
                         id: proxyServersModel
                         sourceModel: ServersModel
                         filters: [
-                            ValueFilter {
-                                roleName: "hasWriteAccess"
-                                value: true
-                            },
-                            ValueFilter {
-                                roleName: "hasInstalledContainers"
-                                value: true
+                            // Two-hop pairs are administered through the pair
+                            // journal (SSH logins live there, not in the server
+                            // record), so hasWriteAccess alone hides them.
+                            ExpressionFilter {
+                                expression: (model.hasWriteAccess === true
+                                             || TwoHopInstallController.canManagePair(model.serverId))
+                                            && model.hasInstalledContainers === true
                             }
                         ]
                     }
@@ -437,10 +437,13 @@ PageType {
                     }
 
                     Component.onCompleted: {
-                        if (ServersUiController.isServerHasWriteAccess(ServersUiController.defaultServerId)
-                            && ServersUiController.serverHasInstalledContainers(ServersUiController.defaultServerId)) {
+                        var defaultId = ServersUiController.defaultServerId
+                        var defaultManageable = ServersUiController.isServerHasWriteAccess(defaultId)
+                                || TwoHopInstallController.canManagePair(defaultId)
+                        if (defaultManageable
+                            && ServersUiController.serverHasInstalledContainers(defaultId)) {
                             serverSelectorListView.selectedIndex =
-                                proxyServersModel.mapFromSource(ServersUiController.getServerIndexById(ServersUiController.defaultServerId))
+                                proxyServersModel.mapFromSource(ServersUiController.getServerIndexById(defaultId))
                         } else {
                             serverSelectorListView.selectedIndex = 0
                         }

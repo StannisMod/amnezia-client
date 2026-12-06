@@ -13,6 +13,7 @@ class ImportUiController : public QObject
     Q_PROPERTY(QString configFileName READ getConfigFileName NOTIFY importConfigChanged)
     Q_PROPERTY(QString maliciousWarningText READ getMaliciousWarningText NOTIFY importConfigChanged)
     Q_PROPERTY(bool isUpdateInvitation READ isUpdateInvitation NOTIFY importConfigChanged)
+    Q_PROPERTY(bool isTwoHopAdminShare READ isTwoHopAdminShare NOTIFY importConfigChanged)
     Q_PROPERTY(bool isNativeWireGuardConfig READ isNativeWireGuardConfig NOTIFY importConfigChanged)
 
 public:
@@ -29,6 +30,7 @@ public slots:
     QString getMaliciousWarningText();
     bool isNativeWireGuardConfig();
     bool isUpdateInvitation() const { return m_config.value("type") == "amnezia-update-invitation"; }
+    bool isTwoHopAdminShare() const { return m_config.value("type") == "amnezia_two_hop_admin"; }
     void processNativeWireGuardConfig();
     QString readTextFile(const QString &fileName);
 
@@ -45,6 +47,8 @@ public slots:
 #endif
 
 signals:
+    // Full-access two-hop share: handed to TwoHopInstallUiController::importAdminShare.
+    void twoHopAdminShareReady(const QJsonObject &config);
     void importFinished();
     void updatesAttached(const QString &serverId);
     void importErrorOccurred(ErrorCode errorCode, bool goToPageHome);

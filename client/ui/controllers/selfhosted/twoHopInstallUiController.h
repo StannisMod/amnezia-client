@@ -86,6 +86,10 @@ public:
     // record from the entry host over reviewed SSH (run discover() first) and
     // restores the local journal/plans. No server-side effects.
     Q_INVOKABLE bool attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
+    // Full-access share: both SSH logins of the pair in one importable config.
+    // Only available while the pair is unlocked on this device.
+    Q_INVOKABLE QJsonObject adminShareConfig() const;
+    Q_INVOKABLE bool importAdminShare(const QJsonObject &config);
     // One-click install: discovers and pins both SSH identities internally
     // (TOFU on first contact) and starts the deployment. No fingerprint UI.
     Q_INVOKABLE bool installWithCredentials(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials,

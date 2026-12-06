@@ -50,6 +50,22 @@ ExportController::ExportResult ExportController::generateIssuedTwoHopConfig(cons
     return result;
 }
 
+ExportController::ExportResult ExportController::generateTwoHopAdminConfig(const QJsonObject &config)
+{
+    ExportResult result;
+    if (config.value("type").toString() != QLatin1String("amnezia_two_hop_admin")
+        || config.value("version").toInt() != 1
+        || config.value("entry").toObject().value("hostName").toString().isEmpty()
+        || config.value("exit").toObject().value("hostName").toString().isEmpty()) {
+        result.errorCode = ErrorCode::InternalError;
+        return result;
+    }
+    const auto compressed = qCompress(QJsonDocument(config).toJson(), 8);
+    result.config = generateVpnUrl(compressed);
+    result.qrCodes = generateQrCodesFromConfig(compressed);
+    return result;
+}
+
 ExportController::ExportResult ExportController::generateFullAccessConfig(const QString &serverId)
 {
     ExportResult result;

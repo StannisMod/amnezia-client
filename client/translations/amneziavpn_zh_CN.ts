@@ -5575,6 +5575,38 @@ Create one from the current settings.</source>
         <source>Connect</source>
         <translation>连接</translation>
     </message>
+    <message>
+        <source>Cannot attach this pair. Finish or remove the current two-hop operation first.</source>
+        <translation>无法关联此配对。请先完成或删除当前的 two-hop 操作。</translation>
+    </message>
+    <message>
+        <source>Connection updates enabled. Your device key and local settings were kept.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Two-hop administration</source>
+        <translation>two-hop 管理</translation>
+    </message>
+    <message>
+        <source>Connection updates</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Allow this server to send signed settings to your existing VPN profile. The device key, DNS and local routing rules will be kept. Only enable updates from a server owner you trust.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This grants full control over a two-hop pair: both servers, all users and removal. Attach it only if you are an administrator of this pair.</source>
+        <translation>这将授予对 two-hop 配对的完全控制权：两台服务器、所有用户和删除。仅在您是此配对的管理员时才关联。</translation>
+    </message>
+    <message>
+        <source>Attach pair</source>
+        <translation>关联配对</translation>
+    </message>
+    <message>
+        <source>Enable updates</source>
+        <translation type="unfinished" />
+    </message>
 </context>
 <context>
     <name>PageShare</name>

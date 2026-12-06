@@ -5575,6 +5575,38 @@ Create one from the current settings.</source>
         <source>Connect</source>
         <translation>연결</translation>
     </message>
+    <message>
+        <source>Cannot attach this pair. Finish or remove the current two-hop operation first.</source>
+        <translation>이 페어를 연결할 수 없습니다. 먼저 현재 two-hop 작업을 완료하거나 제거하세요.</translation>
+    </message>
+    <message>
+        <source>Connection updates enabled. Your device key and local settings were kept.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Two-hop administration</source>
+        <translation>two-hop 관리</translation>
+    </message>
+    <message>
+        <source>Connection updates</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Allow this server to send signed settings to your existing VPN profile. The device key, DNS and local routing rules will be kept. Only enable updates from a server owner you trust.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This grants full control over a two-hop pair: both servers, all users and removal. Attach it only if you are an administrator of this pair.</source>
+        <translation>이것은 two-hop 페어에 대한 완전한 제어권(두 서버, 모든 사용자, 삭제)을 부여합니다. 이 페어의 관리자인 경우에만 연결하세요.</translation>
+    </message>
+    <message>
+        <source>Attach pair</source>
+        <translation>페어 연결</translation>
+    </message>
+    <message>
+        <source>Enable updates</source>
+        <translation type="unfinished" />
+    </message>
 </context>
 <context>
     <name>PageShare</name>

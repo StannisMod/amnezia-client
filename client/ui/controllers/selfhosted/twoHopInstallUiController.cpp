@@ -239,6 +239,22 @@ void TwoHopInstallUiController::publishAdminRecoveryIfNeeded()
     }));
 }
 
+QJsonObject TwoHopInstallUiController::adminShareConfig() const
+{
+    if (m_pairId.isEmpty() || !m_entry.isValid() || !m_exit.isValid())
+        return {};
+    return {{"type", "amnezia_two_hop_admin"}, {"version", 1}, {"pairId", m_pairId},
+            {"entry", credentialsJson(m_entry)}, {"exit", credentialsJson(m_exit)}};
+}
+
+bool TwoHopInstallUiController::importAdminShare(const QJsonObject &config)
+{
+    if (config.value("type").toString() != QLatin1String("amnezia_two_hop_admin")
+        || config.value("version").toInt() != 1)
+        return false;
+    return attach(config.value("entry").toObject(), config.value("exit").toObject());
+}
+
 bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials)
 {
     if (m_busy || (!m_pairId.isEmpty() && phase() != "removed"))

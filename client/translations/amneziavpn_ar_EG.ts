@@ -5591,6 +5591,38 @@ Create one from the current settings.</source>
         <source>Connect</source>
         <translation>اتصل</translation>
     </message>
+    <message>
+        <source>Cannot attach this pair. Finish or remove the current two-hop operation first.</source>
+        <translation>تعذر إرفاق هذا الزوج. أنهِ أو أزل عملية two-hop الحالية أولاً.</translation>
+    </message>
+    <message>
+        <source>Connection updates enabled. Your device key and local settings were kept.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Two-hop administration</source>
+        <translation>إدارة two-hop</translation>
+    </message>
+    <message>
+        <source>Connection updates</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Allow this server to send signed settings to your existing VPN profile. The device key, DNS and local routing rules will be kept. Only enable updates from a server owner you trust.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This grants full control over a two-hop pair: both servers, all users and removal. Attach it only if you are an administrator of this pair.</source>
+        <translation>هذا يمنح تحكماً كاملاً بزوج two-hop: كلا الخادمين وجميع المستخدمين والإزالة. أرفقه فقط إذا كنت مسؤولاً عن هذا الزوج.</translation>
+    </message>
+    <message>
+        <source>Attach pair</source>
+        <translation>إرفاق الزوج</translation>
+    </message>
+    <message>
+        <source>Enable updates</source>
+        <translation type="unfinished" />
+    </message>
 </context>
 <context>
     <name>PageShare</name>

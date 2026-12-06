@@ -127,7 +127,12 @@ void ImportUiController::processNativeWireGuardConfig()
 
 void ImportUiController::importConfig()
 {
-    m_importController->importConfig(m_config);
+    if (isTwoHopAdminShare()) {
+        // Not a server config: route to the two-hop pair attach flow instead.
+        emit twoHopAdminShareReady(m_config);
+    } else {
+        m_importController->importConfig(m_config);
+    }
     
     m_config = {};
     m_configFileName.clear();

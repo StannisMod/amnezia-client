@@ -28,6 +28,15 @@ PageType {
     Connections {
         target: ImportController
 
+        function onTwoHopAdminShareReady(config) {
+            PageController.showBusyIndicator(false)
+            if (TwoHopInstallController.importAdminShare(config)) {
+                PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+            } else {
+                PageController.showErrorMessage(qsTr("Cannot attach this pair. Finish or remove the current two-hop operation first."))
+            }
+        }
+
         function onImportErrorOccurred(error, goToPageHome) {
             PageController.showBusyIndicator(false)
             if (goToPageHome) {
@@ -69,7 +78,8 @@ PageType {
             NavigationBarType {
                 Layout.fillWidth: true
 
-                title: ImportController.isUpdateInvitation ? qsTr("Connection updates") : qsTr("New connection")
+                title: ImportController.isTwoHopAdminShare ? qsTr("Two-hop administration")
+                      : ImportController.isUpdateInvitation ? qsTr("Connection updates") : qsTr("New connection")
             }
 
             NotificationType {
@@ -78,6 +88,13 @@ PageType {
                 Layout.rightMargin: 16
                 visible: ImportController.isUpdateInvitation
                 text: qsTr("Allow this server to send signed settings to your existing VPN profile. The device key, DNS and local routing rules will be kept. Only enable updates from a server owner you trust.")
+            }
+            NotificationType {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                visible: ImportController.isTwoHopAdminShare
+                text: qsTr("This grants full control over a two-hop pair: both servers, all users and removal. Attach it only if you are an administrator of this pair.")
             }
 
             ColumnLayout {
@@ -200,7 +217,8 @@ PageType {
 
             Layout.fillWidth: true
 
-            text: ImportController.isUpdateInvitation ? qsTr("Enable updates") : qsTr("Connect")
+            text: ImportController.isTwoHopAdminShare ? qsTr("Attach pair")
+                  : ImportController.isUpdateInvitation ? qsTr("Enable updates") : qsTr("Connect")
 
             onClicked: {
                 if (cloakingCheckBox.checked) {

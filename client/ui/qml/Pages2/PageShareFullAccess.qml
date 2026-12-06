@@ -70,9 +70,12 @@ PageType {
                         id: proxyServersModel
                         sourceModel: ServersModel
                         filters: [
-                            ValueFilter {
-                                roleName: "hasWriteAccess"
-                                value: true
+                            // Two-hop pairs are administered through the pair
+                            // journal; their SSH logins are not in the server
+                            // record, so hasWriteAccess alone hides them.
+                            ExpressionFilter {
+                                expression: model.hasWriteAccess === true
+                                            || TwoHopInstallController.canManagePair(model.serverId)
                             }
                         ]
                     }
@@ -125,6 +128,20 @@ PageType {
                 PageController.showBusyIndicator(false)
                 ExportController.exportErrorOccurred(qsTr("Access error!"))
                 return
+            }
+            if (TwoHopInstallController.canManagePair(ServersUiController.processedServerId)) {
+                // Full access to a pair = both SSH logins; requires the pair
+                // to be unlocked on this device.
+                if (!TwoHopInstallController.selectPair(ServersUiController.processedServerId)) {
+                    PageController.showBusyIndicator(false)
+                    return
+                }
+                if (!TwoHopInstallController.hasCredentials) {
+                    PageController.showBusyIndicator(false)
+                    PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+                    return
+                }
+                ExportController.setTwoHopAdminConfig(TwoHopInstallController.adminShareConfig())
             } else {
                 ExportController.generateFullAccessConfig(ServersUiController.processedServerId)
             }
