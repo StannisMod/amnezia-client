@@ -113,6 +113,38 @@ PageType {
                 Layout.margins: 16
                 text: qsTr("In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.")
             }
+            ColumnLayout {
+                // Orphaned pair: manageable journal exists but this device has
+                // no profile/server entry (e.g. the server entry was deleted).
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: !root.hasPair && TwoHopInstallController.orphanPairIds().length > 0
+                spacing: 8
+                NotificationType {
+                    Layout.fillWidth: true
+                    text: qsTr("A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.")
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    enabled: !TwoHopInstallController.busy
+                    text: qsTr("Restore chain and issue a profile")
+                    onClicked: {
+                        var orphans = TwoHopInstallController.orphanPairIds()
+                        if (orphans.length > 0 && !TwoHopInstallController.restoreOrphan(orphans[0]))
+                            root.localError = qsTr("Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.")
+                    }
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    enabled: !TwoHopInstallController.busy
+                    text: qsTr("Forget the saved chain")
+                    onClicked: {
+                        var orphans = TwoHopInstallController.orphanPairIds()
+                        if (orphans.length > 0 && TwoHopInstallController.selectPair(orphans[0]))
+                            TwoHopInstallController.forgetSavedPair()
+                    }
+                }
+            }
             NotificationType {
                 Layout.fillWidth: true
                 Layout.margins: 16

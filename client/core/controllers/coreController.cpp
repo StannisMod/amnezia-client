@@ -244,6 +244,7 @@ void CoreController::initControllers()
     });
 
     m_serversUiController = new ServersUiController(m_serversController, m_settingsController, m_serversModel, m_containersModel, m_defaultServerContainersModel, this);
+    m_serversUiController->setTwoHopPairManager(static_cast<TwoHopInstallUiController *>(m_twoHopInstallUiController));
     setQmlContextProperty("ServersUiController", m_serversUiController);
 
     m_ipSplitTunnelingUiController = new IpSplitTunnelingUiController(m_ipSplitTunnelingController, m_ipSplitTunnelingModel, this);

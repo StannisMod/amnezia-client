@@ -74,8 +74,7 @@ PageType {
                             // journal; their SSH logins are not in the server
                             // record, so hasWriteAccess alone hides them.
                             ExpressionFilter {
-                                expression: model.hasWriteAccess === true
-                                            || TwoHopInstallController.canManagePair(model.serverId)
+                                expression: ServersUiController.isServerManageable(model.serverId)
                             }
                         ]
                     }

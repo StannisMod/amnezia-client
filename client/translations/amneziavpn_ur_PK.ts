@@ -7604,6 +7604,22 @@ Step: %2</source>
         <source>Cancel installation</source>
         <translation>تنصیب منسوخ کریں</translation>
     </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>پہلے انسٹال شدہ ایک زنجیر ملی ہے جس کے ذریعے یہ ڈیوائس ابھی منسلک نہیں ہو سکتی۔ اس ڈیوائس کے لیے پروفائل جاری کرنے کے لیے اسے بحال کریں یا بھول جائیں۔</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>زنجیر بحال کریں اور پروفائل جاری کریں</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>زنجیر بحال نہیں ہو سکی۔ نیچے SSH لاگ اِن درج کریں اور «Resume» استعمال کریں۔</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>محفوظ زنجیر بھول جائیں</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

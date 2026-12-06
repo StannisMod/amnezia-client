@@ -7604,6 +7604,22 @@ Paso: %2</translation>
         <source>Cancel installation</source>
         <translation>Cancelar la instalación</translation>
     </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>Se encontró una cadena instalada anteriormente a través de la cual este dispositivo aún no puede conectarse. Restáurela para emitir un perfil para este dispositivo u olvídela.</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>Restaurar la cadena y emitir un perfil</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>No se pudo restaurar la cadena. Introduzca los accesos SSH abajo y use «Resume».</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>Olvidar la cadena guardada</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

@@ -1,4 +1,5 @@
 #include "serversUiController.h"
+#include "selfhosted/twoHopInstallUiController.h"
 
 #include "core/utils/api/apiUtils.h"
 #include "core/utils/containerEnum.h"
@@ -327,6 +328,17 @@ bool ServersUiController::isServerCountrySelectionAvailable(const QString &serve
 bool ServersUiController::isServerHasWriteAccess(const QString &serverId) const
 {
     return serverDescriptionById(serverId).hasWriteAccess;
+}
+
+void ServersUiController::setTwoHopPairManager(TwoHopInstallUiController *manager)
+{
+    m_twoHopPairManager = manager;
+}
+
+bool ServersUiController::isServerManageable(const QString &serverId) const
+{
+    return isServerHasWriteAccess(serverId)
+           || (m_twoHopPairManager && m_twoHopPairManager->canManagePair(serverId));
 }
 
 bool ServersUiController::serverHasInstalledContainers(const QString &serverId) const

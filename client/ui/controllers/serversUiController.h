@@ -86,6 +86,10 @@ public slots:
     bool isServerFromApi(const QString &serverId) const;
     bool isServerCountrySelectionAvailable(const QString &serverId) const;
     bool isServerHasWriteAccess(const QString &serverId) const;
+    // Single source of truth for "can administer this server": regular SSH
+    // credentials in the record, or a manageable two-hop pair journal.
+    Q_INVOKABLE bool isServerManageable(const QString &serverId) const;
+    void setTwoHopPairManager(class TwoHopInstallUiController *manager);
     bool serverHasInstalledContainers(const QString &serverId) const;
     QString serverAdEndpoint(const QString &serverId) const;
     bool isServerRenewalAvailable(const QString &serverId) const;
@@ -126,6 +130,7 @@ public:
     void updateModel();
     
 private:
+    class TwoHopInstallUiController *m_twoHopPairManager = nullptr;
     const ServerDescription &serverDescriptionById(const QString &serverId) const;
     const ServerDescription &processedServerDescription() const;
     int serverIndexForId(const QString &serverId) const;

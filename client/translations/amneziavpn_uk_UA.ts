@@ -7607,6 +7607,22 @@ Step: %2</source>
         <source>Cancel installation</source>
         <translation>Скасувати встановлення</translation>
     </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>Знайдено раніше встановлений ланцюжок, через який цей пристрій ще не може підключатися. Відновіть його, щоб випустити профіль для цього пристрою, або забудьте.</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>Відновити ланцюжок і випустити профіль</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>Не вдалося відновити ланцюжок. Введіть SSH-доступи нижче та скористайтеся «Resume».</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>Забути збережений ланцюжок</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

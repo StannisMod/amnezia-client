@@ -7604,6 +7604,22 @@ Step: %2</source>
         <source>Cancel installation</source>
         <translation>इंस्टॉलेशन रद्द करें</translation>
     </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>पहले इंस्टॉल की गई एक श्रृंखला मिली है जिसके माध्यम से यह डिवाइस अभी कनेक्ट नहीं हो सकता। इस डिवाइस के लिए प्रोफ़ाइल जारी करने हेतु इसे पुनर्स्थापित करें या भूल जाएँ।</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>श्रृंखला पुनर्स्थापित करें और प्रोफ़ाइल जारी करें</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>श्रृंखला पुनर्स्थापित नहीं हो सकी। नीचे SSH लॉगिन दर्ज करें और «Resume» का उपयोग करें।</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>सहेजी गई श्रृंखला भूल जाएँ</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

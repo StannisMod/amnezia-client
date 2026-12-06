@@ -40,6 +40,11 @@ SecureQSettings::SecureQSettings(const QString &organization, const QString &app
     }
 }
 
+QStringList SecureQSettings::allKeys() const
+{
+    return m_settings.allKeys();
+}
+
 QVariant SecureQSettings::value(const QString &key, const QVariant &defaultValue) const
 {
     QMutexLocker locker(&m_mutex);

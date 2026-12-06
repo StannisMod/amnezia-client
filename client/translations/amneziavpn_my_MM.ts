@@ -7601,6 +7601,22 @@ Step: %2</source>
         <source>Cancel installation</source>
         <translation>ထည့်သွင်းမှုကို ပယ်ဖျက်ရန်</translation>
     </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>ယခင်က ထည့်သွင်းထားသော ဇကြိုးကို တွေ့ရှိပါသည်၊ ဤစက်ဖြင့် မချိတ်ဆက်နိုင်သေးပါ။ ဤစက်အတွက် ပရိုဖိုင်ထုတ်ပေးရန် ပြန်လည်ရယူပါ၊ သို့မဟုတ် မေ့ဖျောက်ပါ။</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>ဇကြိုးပြန်လည်ရယူပြီး ပရိုဖိုင်ထုတ်ရန်</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>ဇကြိုးကို ပြန်လည်ရယူ၍မရပါ။ အောက်တွင် SSH လော့ဂ်အင် ထည့်ပြီး «Resume» ကို သုံးပါ။</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>သိမ်းထားသော ဇကြိုးကို မေ့ဖျောက်ရန်</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

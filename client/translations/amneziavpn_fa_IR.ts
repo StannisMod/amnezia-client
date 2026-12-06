@@ -7601,6 +7601,22 @@ Step: %2</source>
         <source>Cancel installation</source>
         <translation>لغو نصب</translation>
     </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>زنجیره‌ای که قبلاً نصب شده یافت شد که این دستگاه هنوز نمی‌تواند از طریق آن متصل شود. برای صدور پروفایل برای این دستگاه آن را بازیابی کنید یا فراموشش کنید.</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>بازیابی زنجیره و صدور پروفایل</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>بازیابی زنجیره ممکن نشد. دسترسی‌های SSH را در پایین وارد کنید و از «Resume» استفاده کنید.</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>فراموشی زنجیره ذخیره‌شده</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

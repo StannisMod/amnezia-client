@@ -7601,6 +7601,22 @@ Step: %2</source>
         <source>Cancel installation</source>
         <translation>설치 취소</translation>
     </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>이전에 설치된 체인이 발견되었지만 이 기기는 아직 연결할 수 없습니다. 이 기기용 프로필을 발급하려면 복원하고, 아니면 잊으세요.</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>체인 복원 및 프로필 발급</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>체인을 복원할 수 없습니다. 아래에 SSH 로그인을 입력하고 «Resume»을 사용하세요.</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>저장된 체인 잊기</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

@@ -90,6 +90,10 @@ public:
     // Only available while the pair is unlocked on this device.
     Q_INVOKABLE QJsonObject adminShareConfig() const;
     Q_INVOKABLE bool importAdminShare(const QJsonObject &config);
+    // Pairs manageable from this device (journal + stored logins) that have no
+    // device profile/server entry, e.g. after the server entry was deleted.
+    Q_INVOKABLE QStringList orphanPairIds() const;
+    Q_INVOKABLE bool restoreOrphan(const QString &pairId);
     // One-click install: discovers and pins both SSH identities internally
     // (TOFU on first contact) and starts the deployment. No fingerprint UI.
     Q_INVOKABLE bool installWithCredentials(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials,
@@ -99,6 +103,7 @@ public:
 private:
     void savePairCredentials();
     bool restorePairCredentials(const QString &pair);
+    bool restorePairCredentialsProbe(const QString &pair) const;
     void publishAdminRecoveryIfNeeded();
 public:
     Q_INVOKABLE void refreshUsers();
@@ -139,6 +144,9 @@ private:
     // Set when the issued profile must be imported for this device instead of
     // being shown on the share page (automatic issuance after attach).
     bool m_importIssuedProfile = false;
+    // Shared-password pairs cannot issue per-user profiles; the attached
+    // device exports the current shared profile once the user list arrives.
+    bool m_exportSharedAfterList = false;
     bool m_busy = false;
     bool m_usersRefreshPending = false;
     QJsonObject m_users;

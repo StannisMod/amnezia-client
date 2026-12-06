@@ -7601,6 +7601,22 @@ Step: %2</source>
         <source>Cancel installation</source>
         <translation>取消安装</translation>
     </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>发现先前安装的链，但此设备尚无法通过它连接。请恢复以为此设备签发配置文件，或将其遗忘。</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>恢复链并签发配置文件</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>无法恢复该链。请在下方输入 SSH 登录信息并使用“Resume”。</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>遗忘已保存的链</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

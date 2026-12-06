@@ -7617,6 +7617,22 @@ Step: %2</source>
         <source>Cancel installation</source>
         <translation>إلغاء التثبيت</translation>
     </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>تم العثور على سلسلة مثبتة سابقاً لا يستطيع هذا الجهاز الاتصال عبرها بعد. استعدها لإصدار ملف لهذا الجهاز أو انسها.</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>استعادة السلسلة وإصدار ملف</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>تعذر استعادة السلسلة. أدخل بيانات SSH أدناه واستخدم «Resume».</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>نسيان السلسلة المحفوظة</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>

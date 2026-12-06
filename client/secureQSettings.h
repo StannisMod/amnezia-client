@@ -18,6 +18,8 @@ public:
                              QObject *parent = nullptr, bool enableEncryption = true);
 
     QVariant value(const QString &key, const QVariant &defaultValue = QVariant()) const;
+    // Read-only key enumeration (e.g. discovering stored two-hop journals).
+    QStringList allKeys() const;
     void setValue(const QString &key, const QVariant &value);
     void remove(const QString &key);
     // Flush pending writes before a caller performs irreversible remote work.

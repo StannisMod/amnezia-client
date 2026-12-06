@@ -5190,7 +5190,7 @@ Create one from the current settings.</source>
     </message>
     <message>
         <source>Both nodes, entry users, private profiles and safe ordered removal</source>
-        <translation>Оба узла, пользователи входного сервера, приватные профили и безопасное последовательное удаление</translation>
+        <translation>Оба узла, пользователи промежуточного узла, приватные профили и безопасное последовательное удаление</translation>
     </message>
 </context>
 <context>
@@ -8217,7 +8217,7 @@ Target: %2</source>
     </message>
     <message>
         <source>Standard uses one server. Two-hop routes through an entry server and a separate exit server.</source>
-        <translation>Стандартная схема использует один сервер. Двухузловая цепочка направляет трафик через входной сервер и отдельный выходной сервер.</translation>
+        <translation>Стандартная схема использует один сервер. Цепочка направляет трафик через промежуточный сервер и отдельный выходной сервер.</translation>
     </message>
     <message>
         <source>Standard</source>
@@ -8233,7 +8233,7 @@ Target: %2</source>
     </message>
     <message>
         <source>Device → entry → exit, with no direct fallback through entry</source>
-        <translation>Устройство → вход → выход, без резервного прямого выхода через входной сервер</translation>
+        <translation>Устройство → промежуточный узел → выходной узел, без прямого резервного выхода через промежуточный</translation>
     </message>
 </context>
 <context>
@@ -8256,7 +8256,7 @@ Target: %2</source>
     </message>
     <message>
         <source>The entry transit adapter is unavailable.</source>
-        <translation>Транзитный адаптер входного сервера недоступен.</translation>
+        <translation>Транзитный адаптер промежуточного узла недоступен.</translation>
     </message>
     <message>
         <source>Diagnostic observation expired. Refresh to check again.</source>
@@ -8482,7 +8482,7 @@ Step: %2</source>
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>Не удалось подключиться к сохранённой паре на этом сервере.</translation>
+        <translation>Не удалось присоединить сохранённую цепочку на этом сервере.</translation>
     </message>
     <message>
         <source>Failed: %1</source>
@@ -8494,7 +8494,7 @@ Step: %2</source>
     </message>
     <message>
         <source>Enter the SSH logins of both nodes below to manage this pair: sharing profiles, users and removal.</source>
-        <translation>Введите SSH-доступы обоих узлов ниже, чтобы управлять этой парой: шаринг профилей, пользователи и удаление.</translation>
+        <translation>Введите SSH-доступы обоих узлов ниже, чтобы управлять этой цепочкой: шаринг профилей, пользователи и удаление.</translation>
     </message>
     <message>
         <source>Refresh intermediate node and hop diagnostics</source>
@@ -8515,6 +8515,22 @@ Step: %2</source>
     <message>
         <source>Cancel installation</source>
         <translation>Отменить установку</translation>
+    </message>
+    <message>
+        <source>A previously installed chain was found that this device cannot connect through yet. Restore it to issue a profile for this device, or forget it.</source>
+        <translation>Найдена ранее установленная цепочка, через которую это устройство пока не может подключаться. Восстановите её, чтобы выпустить профиль для этого устройства, или забудьте.</translation>
+    </message>
+    <message>
+        <source>Restore chain and issue a profile</source>
+        <translation>Восстановить цепочку и выпустить профиль</translation>
+    </message>
+    <message>
+        <source>Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.</source>
+        <translation>Не удалось восстановить цепочку. Введите SSH-доступы ниже и используйте «Resume».</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain</source>
+        <translation>Забыть сохранённую цепочку</translation>
     </message>
 </context>
 <context>
@@ -8612,7 +8628,7 @@ Exit: %3
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>
-        <translation>Не удалось подключиться к сохранённой паре на этом сервере.</translation>
+        <translation>Не удалось присоединить сохранённую цепочку на этом сервере.</translation>
     </message>
     <message>
         <source>Cannot save this installation. Check the selected settings.</source>

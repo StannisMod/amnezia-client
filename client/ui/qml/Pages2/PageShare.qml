@@ -418,8 +418,7 @@ PageType {
                             // journal (SSH logins live there, not in the server
                             // record), so hasWriteAccess alone hides them.
                             ExpressionFilter {
-                                expression: (model.hasWriteAccess === true
-                                             || TwoHopInstallController.canManagePair(model.serverId))
+                                expression: ServersUiController.isServerManageable(model.serverId)
                                             && model.hasInstalledContainers === true
                             }
                         ]
@@ -438,8 +437,7 @@ PageType {
 
                     Component.onCompleted: {
                         var defaultId = ServersUiController.defaultServerId
-                        var defaultManageable = ServersUiController.isServerHasWriteAccess(defaultId)
-                                || TwoHopInstallController.canManagePair(defaultId)
+                        var defaultManageable = ServersUiController.isServerManageable(defaultId)
                         if (defaultManageable
                             && ServersUiController.serverHasInstalledContainers(defaultId)) {
                             serverSelectorListView.selectedIndex =

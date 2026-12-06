@@ -318,9 +318,13 @@ bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, cons
             publishAdminRecoveryIfNeeded();
             // Every attached administrator gets a working connection: issue
             // and import this device's profile automatically when none exists.
-            if (m_importer->twoHopDeviceSnapshot(pair).isEmpty() && !sharedUsers()) {
-                m_importIssuedProfile = true;
-                issueAndExport(tr("Administrator device"));
+            if (m_importer->twoHopDeviceSnapshot(pair).isEmpty()) {
+                if (sharedUsers()) {
+                    m_exportSharedAfterList = true; // export once the list arrives
+                } else {
+                    m_importIssuedProfile = true;
+                    issueAndExport(tr("Administrator device"));
+                }
             }
             refreshUsers();
         }, Qt::QueuedConnection);
@@ -776,6 +780,45 @@ bool TwoHopInstallUiController::canManagePair(const QString &pair) const
                        && target->operation().step != TwoHopOperation::Step::Removed);
 }
 
+QStringList TwoHopInstallUiController::orphanPairIds() const
+{
+    QStringList result;
+    for (const auto &key : m_settings->allKeys()) {
+        if (!key.startsWith(QStringLiteral("Conf/twoHopDeployment/"))) continue;
+        const auto pair = key.section('/', -1);
+        if (pair.isEmpty() || !restorePairCredentialsProbe(pair)) continue;
+        const auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
+        if (!journal || journal->operation().step != TwoHopOperation::Step::Complete) continue;
+        if (m_importer->twoHopDeviceSnapshot(pair).isEmpty())
+            result.append(pair);
+    }
+    return result;
+}
+
+bool TwoHopInstallUiController::restorePairCredentialsProbe(const QString &pair) const
+{
+    const auto stored = QJsonDocument::fromJson(
+        m_settings->value("Conf/twoHopCredentials/" + pair).toByteArray()).object();
+    return stored.value("version").toInt() == 1;
+}
+
+bool TwoHopInstallUiController::restoreOrphan(const QString &pairId)
+{
+    if (!selectPair(pairId) || !restorePairCredentials(pairId))
+        return false;
+    emit changed();
+    if (m_importer->twoHopDeviceSnapshot(pairId).isEmpty()) {
+        if (sharedUsers()) {
+            m_exportSharedAfterList = true;
+        } else {
+            m_importIssuedProfile = true;
+            issueAndExport(tr("Administrator device"));
+        }
+    }
+    refreshUsers();
+    return true;
+}
+
 bool TwoHopInstallUiController::selectPair(const QString &pair)
 {
     if (m_busy || !TwoHopDeploymentJournal::load(pair, *m_settings)) return false;
@@ -1130,7 +1173,7 @@ void TwoHopInstallUiController::runUserOperation(const QString &kind, const QJso
                         return;
                     }
                 }
-                if (error != ErrorCode::NoError) { m_exportAfterIssue.clear(); m_issueAfterList.clear(); m_importIssuedProfile = false; }
+                if (error != ErrorCode::NoError) { m_exportAfterIssue.clear(); m_issueAfterList.clear(); m_importIssuedProfile = false; m_exportSharedAfterList = false; }
                 finish(error == ErrorCode::NoError ? QString()
                     : tr("Two-hop user operation failed. Retry the saved operation; no direct fallback is enabled."));
                 if (error == ErrorCode::NoError && !exported.isEmpty()) {
@@ -1146,6 +1189,17 @@ void TwoHopInstallUiController::runUserOperation(const QString &kind, const QJso
                     const auto exportId = m_exportAfterIssue;
                     m_exportAfterIssue.clear();
                     exportUser(exportId);
+                }
+                if (error == ErrorCode::NoError && kind == "list" && m_exportSharedAfterList) {
+                    m_exportSharedAfterList = false;
+                    for (const auto &entry : m_users.value("users").toArray()) {
+                        const auto user = entry.toObject();
+                        if (!user.value("revoked").toBool()) {
+                            m_importIssuedProfile = true;
+                            exportUser(user.value("id").toString());
+                            break;
+                        }
+                    }
                 }
                 if (error == ErrorCode::NoError && kind == "list" && !m_issueAfterList.isEmpty()) {
                     const auto issueName = m_issueAfterList;

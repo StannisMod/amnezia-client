@@ -57,7 +57,7 @@ docker run --rm --network host --cpus "$jobs" --memory 12g --memory-swap 12g \
     amnezia-local-full-build bash -ec '
         python3 /src/scripts/local-tests/sync-source.py \
             --source /src --dest /work/src --manifest /work/source-content-manifest.json
-        rm -f /work/src/.git
+        # .git in the build tree is a stub maintained by build-full.sh; leave it.
         conan profile detect --force >/dev/null
         grep -q "tools.build:jobs" /work/conan/profiles/default \
             || printf "\n[conf]\ntools.build:jobs=%s\n" "$AMNEZIA_FAST_JOBS" >> /work/conan/profiles/default
