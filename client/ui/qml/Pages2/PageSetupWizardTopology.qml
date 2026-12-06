@@ -16,7 +16,7 @@ PageType {
             Layout.margins: 16
             text: qsTr("Standard")
             subtitle: qsTr("Choose a protocol for one server")
-            onClicked: PageController.goToPage(PageEnum.PageSetupWizardProtocols)
+            onClicked: PageController.goToPage(PageEnum.PageSetupWizardEasy)
         }
         BasicCardType {
             Layout.fillWidth: true

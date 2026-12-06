@@ -191,7 +191,9 @@ PageType {
                     return
                 }
 
-                PageController.goToPage(PageEnum.PageSetupWizardEasy)
+                // Topology is chosen first: the entered server becomes the
+                // exit node of a chain or the single standard server.
+                PageController.goToPage(PageEnum.PageSetupWizardTopology)
             }
         }
 

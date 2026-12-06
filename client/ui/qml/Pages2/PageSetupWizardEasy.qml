@@ -152,7 +152,8 @@ PageType {
                                               root.containerDefaultTransportProto,
                                               ServersUiController.processedServerId)
                 } else {
-                    PageController.goToPage(PageEnum.PageSetupWizardTopology)
+                    // Topology was already chosen before the credentials screen.
+                    PageController.goToPage(PageEnum.PageSetupWizardProtocols)
                 }
             }
         }
