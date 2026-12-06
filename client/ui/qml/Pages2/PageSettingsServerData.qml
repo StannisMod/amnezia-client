@@ -105,7 +105,7 @@ PageType {
         readonly property bool isDestructive: false
         readonly property var clickedHandler: function() {
             if (TwoHopInstallController.selectPair(ServersUiController.processedServerId))
-                PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+                PageController.goToPage(PageEnum.PageChainManagement)
         }
     }
 

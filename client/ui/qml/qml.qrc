@@ -172,6 +172,7 @@
         <file>Pages2/PageSetupWizardProtocols.qml</file>
         <file>Pages2/PageSetupWizardTopology.qml</file>
         <file>Pages2/PageSetupWizardTwoHop.qml</file>
+        <file>Pages2/PageChainManagement.qml</file>
         <file>Components/TwoHopHostFields.qml</file>
         <file>Pages2/PageSetupWizardProtocolSettings.qml</file>
         <file>Pages2/PageSetupWizardQrReader.qml</file>

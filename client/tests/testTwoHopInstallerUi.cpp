@@ -196,7 +196,7 @@ private slots:
         if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_DIAGNOSTIC_FAULTS") == 1) {
             engine.addImportPath("qrc:/ui/qml/Modules");
             engine.rootContext()->setContextProperty("TwoHopInstallController", controller.get());
-            QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+            QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageChainManagement.qml"));
             QScopedPointer<QObject> page(component.create());
             QVERIFY2(page, qPrintable(component.errorString()));
             const auto mark = [](const QString &name) {
@@ -601,7 +601,7 @@ private slots:
                 QVERIFY(originalHealth);
                 engine.addImportPath("qrc:/ui/qml/Modules");
                 engine.rootContext()->setContextProperty("TwoHopInstallController", controller.get());
-                QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+                QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageChainManagement.qml"));
                 QVERIFY2(component.isReady(), qPrintable(component.errorString()));
                 QScopedPointer<QObject> page(component.create());
                 QVERIFY2(page, qPrintable(component.errorString()));
@@ -814,7 +814,7 @@ private slots:
         QScopedPointer<QObject> connection(connectionComponent.create());
         QVERIFY2(connection, qPrintable(connectionComponent.errorString()));
         engine.rootContext()->setContextProperty("ConnectionController", connection.data());
-        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageChainManagement.qml"));
         QScopedPointer<QObject> item(component.create());
         QVERIFY2(item, qPrintable(component.errorString()));
         QVERIFY(item->property("replacementAllowed").toBool());
@@ -908,7 +908,7 @@ private slots:
         engine.addImportPath("qrc:/ui/qml/Modules");
         auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
         TestCoreController core(vpn, &settings, &engine);
-        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageChainManagement.qml"));
         QScopedPointer<QObject> page(component.create());
         QVERIFY2(page, qPrintable(component.errorString()));
         bool shown = false;
@@ -965,7 +965,7 @@ private slots:
         engine.addImportPath("qrc:/ui/qml/Modules");
         auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
         TestCoreController core(vpn, &settings, &engine);
-        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageChainManagement.qml"));
         QScopedPointer<QObject> page(component.create());
         QVERIFY2(page, qPrintable(component.errorString()));
         class Translator : public QTranslator {

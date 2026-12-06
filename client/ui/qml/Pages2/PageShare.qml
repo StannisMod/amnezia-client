@@ -654,7 +654,7 @@ PageType {
                         // Credentials live only in the pair page; shared-password
                         // pairs have no per-user issuance at all.
                         if (!TwoHopInstallController.hasCredentials || TwoHopInstallController.sharedUsers) {
-                            PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+                            PageController.goToPage(PageEnum.PageChainManagement)
                             return
                         }
                         if (TwoHopInstallController.issueAndExport(clientNameTextField.textField.text)) {
@@ -803,7 +803,7 @@ PageType {
 
                 onClicked: {
                     if (TwoHopInstallController.selectPair(ServersUiController.processedServerId)) {
-                        PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+                        PageController.goToPage(PageEnum.PageChainManagement)
                     }
                 }
             }

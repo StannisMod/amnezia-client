@@ -31,7 +31,7 @@ PageType {
         function onTwoHopAdminShareReady(config) {
             PageController.showBusyIndicator(false)
             if (TwoHopInstallController.importAdminShare(config)) {
-                PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+                PageController.goToPage(PageEnum.PageChainManagement)
             } else {
                 PageController.showErrorMessage(qsTr("Cannot attach this pair. Finish or remove the current two-hop operation first."))
             }

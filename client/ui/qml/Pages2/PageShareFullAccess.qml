@@ -137,7 +137,7 @@ PageType {
                 }
                 if (!TwoHopInstallController.hasCredentials) {
                     PageController.showBusyIndicator(false)
-                    PageController.goToPage(PageEnum.PageSetupWizardTwoHop)
+                    PageController.goToPage(PageEnum.PageChainManagement)
                     return
                 }
                 ExportController.setTwoHopAdminConfig(TwoHopInstallController.adminShareConfig())

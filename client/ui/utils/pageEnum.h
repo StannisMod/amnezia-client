@@ -95,6 +95,7 @@ namespace PageLoader
         PageUpdate,
         PageSetupWizardTopology,
         PageSetupWizardTwoHop,
+        PageChainManagement,
     };
     Q_ENUM_NS(PageEnum)
 
