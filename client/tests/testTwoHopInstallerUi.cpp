@@ -15,6 +15,8 @@
 #include "amneziaApplication.h"
 #include <memory>
 #include "utils/testCoreController.h"
+#include "3rd/SortFilterProxyModel/qqmlsortfilterproxymodel.h"
+#include "ui/models/containerProps.h"
 #include "ui/utils/pageEnum.h"
 #include "ui/controllers/selfhosted/twoHopInstallUiController.h"
 #include "core/controllers/connectionController.h"
@@ -830,6 +832,34 @@ private slots:
         QVERIFY(controller);
         QVERIFY(controller->pairId().isEmpty());
         QVERIFY(!controller->replacementQueued());
+        settings.clearSettings();
+    }
+
+    // Pages reachable from the pair flows must load with the full context
+    // even in the empty state; structural QML errors here abort production.
+    void shareAndManagementPagesLoad()
+    {
+        SecureQSettings settings("TwoHopPages-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        // Declared before the engine so it outlives every QML reference.
+        auto containerProps = std::make_unique<ContainerProps>();
+        QQmlApplicationEngine engine;
+        engine.addImportPath("qrc:/ui/qml/Modules");
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        auto controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr);
+        engine.rootContext()->setContextProperty("TwoHopInstallController", controller.get());
+        // Production registers these via AmneziaApplication::registerTypes();
+        // tests must do the same or the pages refuse to load.
+        qmlRegisterType<qqsfpm::QQmlSortFilterProxyModel>("SortFilterProxyModel", 0, 2, "SortFilterProxyModel");
+        qmlRegisterSingletonInstance("ContainerProps", 1, 0, "ContainerProps", containerProps.get());
+        for (const char *path : {"qrc:/ui/qml/Pages2/PageShare.qml",
+                                 "qrc:/ui/qml/Pages2/PageShareFullAccess.qml",
+                                 "qrc:/ui/qml/Pages2/PageChainManagement.qml"}) {
+            QQmlComponent component(&engine, QUrl(path));
+            QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+            QScopedPointer<QObject> page(component.create());
+            QVERIFY2(page, qPrintable(component.errorString()));
+        }
         settings.clearSettings();
     }
 
