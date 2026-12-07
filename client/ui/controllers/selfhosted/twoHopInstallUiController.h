@@ -58,8 +58,17 @@ public:
     QJsonObject publicPair() const;
     bool replacementQueued() const;
     QString diagnostic() const;
+    bool dnsEnabled() const;
+    bool dnsBusy() const { return m_dnsBusy; }
+    QString dnsError() const { return m_dnsError; }
     Q_INVOKABLE void refreshDiagnostic();
     Q_INVOKABLE void expireDiagnostic();
+    // Pair-wide AmneziaDNS (server management -> Services tab).
+    Q_PROPERTY(bool dnsEnabled READ dnsEnabled NOTIFY changed)
+    Q_PROPERTY(bool dnsBusy READ dnsBusy NOTIFY changed)
+    Q_PROPERTY(QString dnsError READ dnsError NOTIFY changed)
+    Q_INVOKABLE bool enableDns();
+    Q_INVOKABLE bool disableDns();
     Q_INVOKABLE bool canManagePair(const QString &pairId) const;
     Q_INVOKABLE void discover(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE bool approve(const QJsonObject &topology, const QJsonObject &inputs);
@@ -131,6 +140,7 @@ private:
     bool queueReplacement(const QJsonObject &topology, const QJsonObject &inputs);
     bool startReplacementAfterRemoval();
     void runUserOperation(const QString &kind, const QJsonObject &action = {});
+    bool toggleDns(bool enable);
     SecureQSettings *m_settings;
     ImportController *m_importer;
     QPointer<ConnectionController> m_connections;
@@ -153,5 +163,8 @@ private:
     QString m_diagnostic = QStringLiteral("unknown");
     QString m_diagnosticPair;
     QElapsedTimer m_diagnosticAge;
+    // Pair-wide AmneziaDNS toggle state (Services tab).
+    bool m_dnsBusy = false;
+    QString m_dnsError;
 };
 #endif

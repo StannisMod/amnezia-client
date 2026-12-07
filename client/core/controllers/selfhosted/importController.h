@@ -8,6 +8,8 @@
 
 #include "core/repositories/secureServersRepository.h"
 #include "core/repositories/secureAppSettingsRepository.h"
+
+class SecureQSettings;
 #include "core/utils/errorCodes.h"
 #include "core/utils/routeModes.h"
 #include "core/utils/commonStructs.h"
@@ -72,10 +74,17 @@ public:
     // on the selected container. Does not import/persist or mark Connected.
     QJsonObject composeTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
         const TwoHopHealthEndpoint &exitHealth) const;
+    // Pair DNS state lives in SecureQSettings; wired by CoreController. When
+    // unset (tests), AmneziaDNS in the chain reads as disabled.
+    void setSecureQSettings(SecureQSettings *settings) { m_settings = settings; }
     ErrorCode saveTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
         const TwoHopHealthEndpoint &exitHealth);
     QJsonObject twoHopDeviceSnapshot(const QString &pairId) const;
     static bool canRebaseTwoHopLocalSettings(QJsonObject expected, QJsonObject current);
+    // After a pair DNS toggle, re-tag the saved local device profile so this
+    // device resolves through the chain (or drops the stale resolver when
+    // DNS was disabled). Mirrors the address choice of composeTwoHopDevice.
+    bool applyTwoHopDnsToSavedDevice(const QString &pairId, bool dnsEnabled);
     ErrorCode replaceTwoHopSharedDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
         const TwoHopHealthEndpoint &exitHealth, const QJsonObject &expected);
 
@@ -94,6 +103,7 @@ private:
     void processAmneziaConfig(QJsonObject &config) const;
 
     SecureServersRepository* m_serversRepository;
+    SecureQSettings *m_settings = nullptr;
     SecureAppSettingsRepository* m_appSettingsRepository;
 
     QMap<int, QByteArray> m_qrCodeChunks;

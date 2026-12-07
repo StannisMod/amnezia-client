@@ -7762,5 +7762,28 @@ Exit: %3
         <source>Administrator device</source>
         <translation>प्रशासक का डिवाइस</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>DNS टॉगल विफल (कोड %1)</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>चेन से AmneziaDNS हटाएँ</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>चेन पर AmneziaDNS इंस्टॉल करें</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>एग्ज़िट नोड पर रिज़ॉल्वर और ट्रांज़िट नोड पर कैशिंग फ़ॉरवर्डर। DNS क्वेरी चेन से बाहर नहीं जातीं।</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>चेन से AmneziaDNS हटाएँ?</translation>
+    </message>
 </context>
 </TS>

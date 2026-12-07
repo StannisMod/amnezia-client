@@ -7759,5 +7759,28 @@ Exit: %3
         <source>Administrator device</source>
         <translation>စီမံသူ၏ စက်ပစ္စည်း</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>DNS ကို ဖွင့်ပိတ်ခြင်း မအောင်မြင်ပါ (ကုဒ် %1)</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>တစ်ဆင့်ချင်းကွန်ရက်မှ AmneziaDNS ဖယ်ရှားရန်</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>တစ်ဆင့်ချင်းကွန်ရက်ပေါ်တွင် AmneziaDNS ထည့်သွင်းရန်</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>ထွက်ပေါ်တွင် ရှိသော resolver နှင့် အလျှంకေါ်တွင် ရှိသော caching forwarder ဖြစ်ပါသည်။ DNS queries များ ဤကွင်းလုံးမှ မထွက်ပါ။</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>တစ်ဆင့်ချင်းကွန်ရက်မှ AmneziaDNS ကို ဖယ်ရှားမည်လား?</translation>
+    </message>
 </context>
 </TS>

@@ -852,9 +852,13 @@ private slots:
         // tests must do the same or the pages refuse to load.
         qmlRegisterType<qqsfpm::QQmlSortFilterProxyModel>("SortFilterProxyModel", 0, 2, "SortFilterProxyModel");
         qmlRegisterSingletonInstance("ContainerProps", 1, 0, "ContainerProps", containerProps.get());
+        qmlRegisterSingletonType(QUrl("qrc:/ui/qml/Filters/ContainersModelFilters.qml"),
+                                 "ContainersModelFilters", 1, 0, "ContainersModelFilters");
         for (const char *path : {"qrc:/ui/qml/Pages2/PageShare.qml",
                                  "qrc:/ui/qml/Pages2/PageShareFullAccess.qml",
-                                 "qrc:/ui/qml/Pages2/PageChainManagement.qml"}) {
+                                 "qrc:/ui/qml/Pages2/PageChainManagement.qml",
+                                 "qrc:/ui/qml/Pages2/PageSettingsServerServices.qml"}) {
+            QVERIFY(!controller->dnsEnabled());
             QQmlComponent component(&engine, QUrl(path));
             QVERIFY2(component.isReady(), qPrintable(component.errorString()));
             QScopedPointer<QObject> page(component.create());

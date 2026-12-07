@@ -7762,5 +7762,28 @@ Exit: %3
         <source>Administrator device</source>
         <translation>منتظم کا ڈیوائس</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>DNS ٹوگل ناکام (کوڈ %1)</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>چین سے AmneziaDNS ہٹائیں</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>چین پر AmneziaDNS انسٹال کریں</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>ایگزٹ نوڈ پر ریزولور اور ٹرانزٹ نوڈ پر کیشنگ فارورڈر۔ DNS کوئریز چین سے باہر نہیں جاتیں۔</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>چین سے AmneziaDNS ہٹا دیں؟</translation>
+    </message>
 </context>
 </TS>

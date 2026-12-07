@@ -7762,5 +7762,28 @@ Salida: %3
         <source>Administrator device</source>
         <translation>Dispositivo del administrador</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>Error al cambiar DNS (código %1)</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>Eliminar AmneziaDNS de la cadena</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>Instalar AmneziaDNS en la cadena</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>Resolvedor en el nodo de salida y un reenviador con caché en el nodo de tránsito. Las consultas DNS no salen de la cadena.</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>¿Eliminar AmneziaDNS de la cadena?</translation>
+    </message>
 </context>
 </TS>

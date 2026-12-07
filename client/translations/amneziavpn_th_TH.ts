@@ -7759,5 +7759,28 @@ Exit: %3
         <source>Administrator device</source>
         <translation>อุปกรณ์ของผู้ดูแล</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>สลับ DNS ไม่สำเร็จ (รหัส %1)</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>ถอนการติดตั้ง AmneziaDNS ออกจากเครือข่ายโซ่</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>ติดตั้ง AmneziaDNS บนเครือข่ายโซ่</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>ตัวแก้ไข DNS บนโหนดขาออกและตัวส่งต่อแบบแคชบนโหนดผ่านทาง คำสั่ง DNS จะไม่ออกจากเครือข่ายโซ่</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>ถอนการติดตั้ง AmneziaDNS ออกจากเครือข่ายโซ่?</translation>
+    </message>
 </context>
 </TS>

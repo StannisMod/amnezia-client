@@ -129,7 +129,7 @@ table inet {TABLE} {{
   type filter hook input priority -10; policy drop;
   ct state established,related accept
   meta nfproto ipv6 drop
-  iifname "lo" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
+  iifname "lo" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ 53, {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
   iifname "{self.wan}" meta l4proto {{ {listener_networks} }} th dport {self.port} accept
  }}
  chain forward {{
@@ -139,7 +139,7 @@ table inet {TABLE} {{
   type filter hook output priority -10; policy drop;
   ct state established,related accept
   meta nfproto ipv6 drop
-  oifname "lo" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
+  oifname "lo" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ 53, {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
   oifname "{self.wan}" ip daddr {{ {resolvers} }} meta l4proto {{ tcp, udp }} th dport 53 accept
   ip daddr {{ 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }} drop
   oifname "{self.wan}" accept
@@ -157,7 +157,7 @@ table inet {TABLE} {{
   ct state established,related accept
   meta nfproto ipv6 drop
    {self.transport} dport {self.port} accept
-  iifname "{self.tunnel}" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
+  iifname "{self.tunnel}" ip daddr {self.health["address"]} meta l4proto {{ tcp, udp }} th dport {{ 53, {self.health["adminPort"]}, {self.health["clientPort"]} }} accept
  }}
  chain forward {{
   type filter hook forward priority -10; policy drop;
@@ -221,6 +221,7 @@ def _serve(spec, identity_path, directory):
         require(old.get("pairId") == spec.pair and old.get("binding") == spec.binding
                 and old.get("materialDigest") == spec.digest, "exit_runtime_status_conflict")
     children, policy, health_address, status_owned = [], False, False, False
+    dns = None
     owned_files = set()
     stop = False
     def halt(*_):
@@ -250,6 +251,8 @@ def _serve(spec, identity_path, directory):
             run(["ip", "link", "set", spec.tunnel, "mtu", str(spec.mtu), "up"])
         health_address = True
         run(["ip", "addr", "add", spec.health["address"] + "/32", "dev", "lo"])
+        from dns_runtime import DnsService
+        dns = DnsService(spec.pair, directory, spec.health["resolvers"], listen=spec.health["address"])
         health_path = directory / "health.json"
         owned_files.add("health.json")
         publish_record(health_path, expected_health)
@@ -258,6 +261,7 @@ def _serve(spec, identity_path, directory):
             require(all(child.poll() is None for child in children)
                     and (spec.proxy or run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode == 0),
                     "exit_runtime_child_failed")
+            dns.sync()
             # Public process observation only; never a readiness/admission lease.
             status_owned = True
             publish_record(directory / "status.json", {
@@ -265,11 +269,15 @@ def _serve(spec, identity_path, directory):
                 "materialDigest": spec.digest, "processesRunning": True,
                 "instanceId": instance,
                 "observedMonotonicMs": int(time.monotonic() * 1000),
+                "dnsEnabled": dns.applied, "dnsRunning": dns.running,
+                **({"dnsError": dns.last_error} if dns.last_error else {}),
             })
             time.sleep(0.5)
     finally:
         if status_owned:
             (directory / "status.json").unlink(missing_ok=True)
+        if dns is not None:
+            dns.stop()
         for child in reversed(children):
             if child.poll() is None:
                 child.terminate()

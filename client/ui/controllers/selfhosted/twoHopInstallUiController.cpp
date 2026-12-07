@@ -456,6 +456,64 @@ void TwoHopInstallUiController::refreshDiagnostic()
     }));
 }
 
+bool TwoHopInstallUiController::dnsEnabled() const
+{
+    return !m_pairId.isEmpty() && amnezia::TwoHopSshWorker::pairDnsEnabled(m_pairId, *m_settings);
+}
+
+bool TwoHopInstallUiController::enableDns()
+{
+    return toggleDns(true);
+}
+
+bool TwoHopInstallUiController::disableDns()
+{
+    return toggleDns(false);
+}
+
+bool TwoHopInstallUiController::toggleDns(bool enable)
+{
+    if (m_busy || m_dnsBusy || m_pairId.isEmpty() || !m_entry.isValid() || !m_exit.isValid())
+        return false;
+    const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    const auto entryPlan = amnezia::TwoHopSshWorker::pendingEntry(m_pairId, *m_settings);
+    const auto exitPlan = amnezia::TwoHopSshWorker::pendingExitService(m_pairId, *m_settings);
+    if (!journal || !entryPlan || !exitPlan)
+        return false;
+    m_dnsBusy = true;
+    m_dnsError.clear();
+    emit changed();
+    const auto entryPin = journal->reviewedIdentity(false, m_entry);
+    const auto exitPin = journal->reviewedIdentity(true, m_exit);
+    m_pool.start(QRunnable::create([this, pair = m_pairId, entry = m_entry, exit = m_exit, entryPin, exitPin,
+                                    preparedEntry = *entryPlan, preparedExit = *exitPlan, enable] {
+        PinnedSshSession entrySession, exitSession;
+        amnezia::ErrorCode error = amnezia::ErrorCode::SshInternalError;
+        if (exitSession.connect(exit, exitPin).isEmpty()
+            && entrySession.connect(entry, entryPin).isEmpty()
+            && !m_stopping->load()) {
+            TwoHopPinnedTransport entryTransport(entrySession), exitTransport(exitSession);
+            const auto result = amnezia::TwoHopSshWorker::setPairDnsPersisted(
+                enable, pair, preparedEntry, preparedExit, *m_settings, entryTransport, exitTransport);
+            error = result.error;
+            if (error == amnezia::ErrorCode::NoError)
+                m_importer->applyTwoHopDnsToSavedDevice(pair, enable);
+        }
+        const QString message = error == amnezia::ErrorCode::NoError
+            ? QString() : tr("DNS toggle failed (code %1)")
+                .arg(static_cast<int>(error));
+        if (!m_stopping->load())
+            QMetaObject::invokeMethod(this, [this, pair, enable, error, message] {
+                if (pair == m_pairId) {
+                    m_dnsBusy = false;
+                    m_dnsError = error == amnezia::ErrorCode::NoError ? QString() : message;
+                }
+                emit changed();
+            }, Qt::QueuedConnection);
+    }));
+    return true;
+}
+
 bool TwoHopInstallUiController::queueReplacement(const QJsonObject &topologyJson, const QJsonObject &inputsJson)
 {
     if (m_busy || !hasCredentials() || usersPending() || replacementQueued()) return false;

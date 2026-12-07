@@ -37,7 +37,7 @@ std::optional<TwoHopWorkerBundle> TwoHopWorkerBundle::packaged()
     const QStringList modules {"client_config.py", "network_policy.py", "health.py", "gateway_runtime.py",
         "host_runtime.py", "host_job.py", "import_staged.py", "exit_proxy_config.py", "image_job.py",
         "exit_identity_job.py", "exit_material_job.py", "exit_protocol_data.py", "openvpn_material.py", "xray_material.py", "exit_runtime.py", "host_service.py",
-        "entry_users.py", "entry_user_material.py",
+        "entry_users.py", "entry_user_material.py", "dns_runtime.py",
         "entry_material_job.py"};
     QJsonObject manifest;
     for (const auto &name : modules) {

@@ -7759,5 +7759,28 @@ Exit: %3
         <source>Administrator device</source>
         <translation>管理员设备</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>DNS 切换失败（代码 %1）</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>从链中移除 AmneziaDNS</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>在链上安装 AmneziaDNS</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>出口节点上的解析器和中转节点上的缓存转发器。DNS 查询不会离开链。</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>从链中移除 AmneziaDNS？</translation>
+    </message>
 </context>
 </TS>

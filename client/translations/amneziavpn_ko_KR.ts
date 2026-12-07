@@ -7759,5 +7759,28 @@ Exit: %3
         <source>Administrator device</source>
         <translation>관리자 기기</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>DNS 전환 실패(코드 %1)</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>체인에서 AmneziaDNS 제거</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>체인에 AmneziaDNS 설치</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>출력 노드의 리졸버와 중계 노드의 캐싱 포워더입니다. DNS 쿼리는 체인을 벗어나지 않습니다.</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>체인에서 AmneziaDNS를 제거하시겠습니까?</translation>
+    </message>
 </context>
 </TS>

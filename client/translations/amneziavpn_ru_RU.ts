@@ -8674,5 +8674,28 @@ Exit: %3
         <source>Administrator device</source>
         <translation>Устройство администратора</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>Не удалось переключить DNS (код %1)</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>Удалить AmneziaDNS из цепочки</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>Установить AmneziaDNS в цепочку</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>Резолвер на выходном узле и кэширующий форвардер на промежуточном. DNS-запросы не покидают цепочку.</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>Удалить AmneziaDNS из цепочки?</translation>
+    </message>
 </context>
 </TS>

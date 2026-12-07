@@ -44,7 +44,7 @@ def erase_stopped_private_material(directory, role):
     } if role == "entry" else {
         "exit-material": {"material.json"},
         "exit-identity": {"identity.json", "identity.pending"},
-        "exit-runtime-state": {"server.conf", "health.json"},
+        "exit-runtime-state": {"server.conf", "health.json", "dns.json", "dnsmasq.conf"},
     })
     # Validate all candidate leaves before deleting any of them. Unknown files
     # are preserved; only the explicit credential-bearing names belong here.
@@ -976,6 +976,29 @@ class PartialRoleRollback:
         return receipt
 
 
+def set_dns(directory, role, request):
+    """Durable pair DNS state; the in-container runtime reconciles dnsmasq."""
+    require(set(request) == {"version", "pairId", "operationId", "revision", "action"},
+            "invalid_dns_request_fields")
+    require(type(request["version"]) is int and request["version"] == 1, "invalid_dns_request_version")
+    require(canonical_id(request["pairId"]) and canonical_id(request["operationId"]),
+            "invalid_dns_request_identity")
+    require(revision(request["revision"]), "invalid_dns_request_revision")
+    require(request["action"] in ("dns-enable", "dns-disable"), "invalid_dns_request_action")
+    directory = Path(directory)
+    service = private_record(directory / (role + "-service.json"))
+    require(service["pairId"] == request["pairId"], "dns_request_pair_mismatch")
+    enabled = request["action"] == "dns-enable"
+    record = {"version": 1, "pairId": request["pairId"], "enabled": enabled,
+              "digest": hashlib.sha256(canonical({"version": 1, "pairId": request["pairId"],
+                                                  "enabled": enabled})).hexdigest()}
+    target = directory / ("gateway-runtime-state" if role == "entry" else "exit-runtime-state") / "dns.json"
+    require(target.parent.is_dir(), "dns_runtime_state_missing")
+    publish_record(target, record)
+    return {"version": 1, "pairId": request["pairId"], "action": request["action"],
+            "enabled": enabled, "requestDigest": hashlib.sha256(canonical(request)).hexdigest()}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--state-dir", type=Path, required=True)
@@ -988,7 +1011,8 @@ def main():
     parser.add_argument("--diagnostic-nonce")
     mode = parser.add_mutually_exclusive_group(required=True)
     for name in ("rollback", "install", "poll", "serve", "stop", "verify-closed", "activate", "export-device", "clean-device-export",
-                  "manage-user", "list-users", "export-user", "clean-user-export", "inspect-user-export", "diagnose"):
+                  "manage-user", "list-users", "export-user", "clean-user-export", "inspect-user-export", "diagnose",
+                  "set-dns"):
         mode.add_argument("--" + name, action="store_true")
     args = parser.parse_args()
     require(os.geteuid() == 0, "exit_service_requires_root")
@@ -1022,7 +1046,7 @@ def main():
     export = args.export_device or args.clean_device_export or args.export_user or args.clean_user_export or args.inspect_user_export
     require(not export or args.entry, "exit_service_cannot_export_entry_device")
     require(export or (args.uid is None and args.sha256 is None), "unexpected_device_export_arguments")
-    if args.serve or args.stop or args.activate or args.verify_closed or users or args.diagnose:
+    if args.serve or args.stop or args.activate or args.verify_closed or users or args.diagnose or args.set_dns:
         request = private_record(args.state_dir / (role + "-service.json"))
     else:
         require(isinstance(args.request_base64, str) and len(args.request_base64) <= 49152,
@@ -1078,6 +1102,14 @@ def main():
             receipt = job.list_users(request)
         elif args.diagnose:
             receipt = job.diagnose(request, args.diagnostic_nonce)
+        elif args.set_dns:
+            require(args.user_request is None and args.uid is None and args.sha256 is None,
+                    "unexpected_set_dns_arguments")
+            require(isinstance(args.request_base64, str) and len(args.request_base64) <= 8192,
+                    "invalid_set_dns_arguments")
+            dns_request = json.loads(base64.b64decode(args.request_base64, validate=True),
+                                     object_pairs_hook=object_pairs)
+            receipt = set_dns(args.state_dir, role, dns_request)
         elif args.stop or args.activate or args.verify_closed:
             require(isinstance(args.request_base64, str) and len(args.request_base64) <= 8192,
                     "invalid_exit_service_stop_arguments")

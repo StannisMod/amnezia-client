@@ -14,6 +14,7 @@
         <file>two_hop/xray_material.py</file>
         <file>two_hop/entry_users.py</file>
         <file>two_hop/entry_user_material.py</file>
+        <file>two_hop/dns_runtime.py</file>
         <file>two_hop/exit_runtime.py</file>
         <file>two_hop/host_service.py</file>
         <file>two_hop/entry_material_job.py</file>

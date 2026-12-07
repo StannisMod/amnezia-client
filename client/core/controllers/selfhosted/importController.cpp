@@ -1,4 +1,6 @@
 #include "importController.h"
+#include "core/controllers/selfhosted/twoHopSshWorker.h"
+#include "secureQSettings.h"
 #include "core/utils/connectionUpdates.h"
 
 #include <QDataStream>
@@ -575,14 +577,45 @@ QJsonObject ImportController::twoHopDeviceSnapshot(const QString &pairId) const
     return stored ? *stored : QJsonObject {};
 }
 
+bool ImportController::applyTwoHopDnsToSavedDevice(const QString &pairId, bool dnsEnabled)
+{
+    const auto stored = m_serversRepository->serverJsonById(pairId);
+    if (!stored) return true; // No device profile saved on this machine.
+    auto profile = *stored;
+    QString dnsAddress;
+    if (dnsEnabled) {
+        const auto containers = profile.value(configKey::containers).toArray();
+        if (containers.isEmpty()) return false;
+        const auto metadata = containers.first().toObject().value(TwoHopHealthEndpoint::metadataKey).toObject();
+        const auto health = TwoHopHealthEndpoint::fromJson(metadata);
+        if (!health) return false;
+        // Mirror of composeTwoHopDevice: proxy first legs resolve at the exit
+        // resolver; WG-family/OpenVPN reach the transit forwarder.
+        dnsAddress = profile.value(configKey::defaultContainer).toString().contains(QStringLiteral("xray"))
+            ? health->address : QStringLiteral("10.201.0.1");
+    }
+    if (dnsAddress.isEmpty()) {
+        profile.remove(configKey::dns1);
+        profile.remove(configKey::dns2);
+    } else {
+        profile.insert(configKey::dns1, dnsAddress);
+        profile.insert(configKey::dns2, dnsAddress);
+    }
+    m_serversRepository->editServer(pairId, profile, serverConfigUtils::ConfigType::SelfHostedAdmin);
+    return true;
+}
+
 ErrorCode ImportController::replaceTwoHopSharedDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
     const TwoHopHealthEndpoint &exitHealth, const QJsonObject &expected)
 {
     if (topology.entryProtocol != DockerContainer::SSXray) return ErrorCode::SshInternalError;
     auto profile = composeTwoHopDevice(snapshot, topology, exitHealth);
     if (profile.isEmpty()) return ErrorCode::SshInternalError;
-    for (const auto &key : {configKey::description, configKey::dns1, configKey::dns2})
-        if (expected.contains(key)) profile.insert(key, expected.value(key));
+    if (expected.contains(configKey::description)) profile.insert(configKey::description, expected.value(configKey::description));
+    // dns1/dns2 are local settings; a fresh compose (pair DNS enabled)
+    // already carries the chain resolver, otherwise keep what the user had.
+    for (const auto &key : {configKey::dns1, configKey::dns2})
+        if (!profile.contains(key) && expected.contains(key)) profile.insert(key, expected.value(key));
     return !profile.isEmpty() && m_serversRepository->replaceTwoHopSharedProfileDurably(topology.id, expected, profile)
         ? ErrorCode::NoError : ErrorCode::SshInternalError;
 }
@@ -618,10 +651,20 @@ QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, co
         || !digest.match(value.value("requestDigest").toString()).hasMatch()
         || !value.value("nativeProfile").isString())
         return {};
+    // AmneziaDNS in the chain: resolver lives at the exit health address;
+    // first legs with a pair address (WG-family, OpenVPN) reach a caching
+    // forwarder on the transit listener address instead. Proxy first legs
+    // have no pair address, so they resolve straight through the tunnel.
+    const bool dnsEnabled = m_settings && amnezia::TwoHopSshWorker::pairDnsEnabled(topology.id, *m_settings);
+    const bool proxyFirstLeg = topology.entryProtocol == DockerContainer::Xray
+        || topology.entryProtocol == DockerContainer::SSXray;
+    const QString dnsAddress = !dnsEnabled ? QString()
+        : proxyFirstLeg ? exitHealth.address : QStringLiteral("10.201.0.1");
     QJsonObject config;
     if (topology.entryProtocol == DockerContainer::OpenVpn) {
         const auto native = value.value("nativeProfile").toString()
-            + QStringLiteral("\nroute %1 255.255.255.255 vpn_gateway\n").arg(exitHealth.address);
+            + QStringLiteral("\nroute %1 255.255.255.255 vpn_gateway\n").arg(exitHealth.address)
+            + (dnsAddress.isEmpty() ? QString() : QStringLiteral("\ndhcp-option DNS %1\n").arg(dnsAddress));
         config = extractOpenVpnConfig(native);
         if (config.value(configKey::hostName).toString().isEmpty())
             return {};
@@ -712,6 +755,8 @@ QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, co
         if (topology.entryProtocol != DockerContainer::WireGuard && topology.entryProtocol != DockerContainer::Awg
             && topology.entryProtocol != DockerContainer::Awg2)
             return {}; // Never silently substitute a different native adapter.
+        // dns1/dns2 are stamped into the config below; every consumer
+        // (desktop interface DNS, daemon, xray, sing_box) reads those keys.
         auto type = ConfigTypes::Invalid;
         config = extractWireGuardConfig(value.value("nativeProfile").toString(), type);
         const auto expectedType = topology.entryProtocol == DockerContainer::WireGuard ? ConfigTypes::WireGuard : ConfigTypes::Awg;
@@ -730,6 +775,10 @@ QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, co
     // Issued profiles carry a stable name so importing them on another
     // device does not fall back to "Server N".
     config.insert(configKey::description, QStringLiteral("Two-hop ") + topology.id.left(8));
+    if (!dnsAddress.isEmpty()) {
+        config.insert(configKey::dns1, dnsAddress);
+        config.insert(configKey::dns2, dnsAddress);
+    }
     return config;
 }
 

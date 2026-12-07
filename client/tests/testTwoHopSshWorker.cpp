@@ -2477,7 +2477,7 @@ private slots:
             const auto result = TwoHopSshWorker::prepareImagePersisted(op, *plan, settings, transport);
             QCOMPARE(result.error, ErrorCode::NoError);
             QVERIFY(!result.complete);
-            QCOMPARE(transport.uploads.size(), 20);
+            QCOMPARE(transport.uploads.size(), 21);
             QVERIFY(transport.uploads.contains(transport.directory() + "/xray_material.py"));
             QVERIFY(transport.uploads.contains(transport.directory() + "/openvpn_material.py"));
             QVERIFY(transport.uploads.value(transport.directory() + "/runtime-context.pending")
@@ -2615,7 +2615,7 @@ private slots:
             if (file.key().endsWith(".py"))
                 retry.existing.append(file.key().section('/', -1));
         }
-        QCOMPARE(retry.existing.size(), 19);
+        QCOMPARE(retry.existing.size(), 20);
         QVERIFY(retry.existing.contains("xray_material.py"));
         QVERIFY(retry.existing.contains("openvpn_material.py"));
         QCOMPARE(TwoHopSshWorker::prepareEntry(*plan, retry).error, ErrorCode::NoError);
@@ -2658,7 +2658,7 @@ private slots:
         const auto result = TwoHopSshWorker::prepareEntry(*plan, transport);
         QCOMPARE(result.error, ErrorCode::NoError);
         QVERIFY(!result.complete);
-        QCOMPARE(transport.uploads.size(), 21);
+        QCOMPARE(transport.uploads.size(), 22);
         QVERIFY(transport.uploads.contains(transport.directory() + "/xray_material.py"));
         QVERIFY(transport.uploads.contains(transport.directory() + "/openvpn_material.py"));
         QVERIFY(transport.uploads.value(transport.directory() + "/gateway.pending").contains("SYNTHETIC-ADMIN-KEY"));

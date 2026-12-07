@@ -7759,5 +7759,28 @@ Exit: %3
         <source>Administrator device</source>
         <translation>دستگاه مدیر</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>تغییر DNS ناموفق بود (کد %1)</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>حذف AmneziaDNS از زنجیره</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>نصب AmneziaDNS روی زنجیره</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>رزولور روی گره خروجی و فورواردر کش‌دار روی گره میانی. پرس‌وجوهای DNS زنجیره را ترک نمی‌کنند.</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>AmneziaDNS از زنجیره حذف شود؟</translation>
+    </message>
 </context>
 </TS>

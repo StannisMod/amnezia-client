@@ -7775,5 +7775,28 @@ Exit: %3
         <source>Administrator device</source>
         <translation>جهاز المسؤول</translation>
     </message>
+    <message>
+        <source>DNS toggle failed (code %1)</source>
+        <translation>فشل تبديل DNS (الرمز %1)</translation>
+    </message>
+</context>
+<context>
+    <name>PageSettingsServerServices</name>
+    <message>
+        <source>Remove AmneziaDNS from the chain</source>
+        <translation>إزالة AmneziaDNS من السلسلة</translation>
+    </message>
+    <message>
+        <source>Install AmneziaDNS on the chain</source>
+        <translation>تثبيت AmneziaDNS على السلسلة</translation>
+    </message>
+    <message>
+        <source>Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.</source>
+        <translation>محلل على الخادم النهائي وموجه تخزين مؤقت على الخادم الوسيط. استعلامات DNS لا تغادر السلسلة.</translation>
+    </message>
+    <message>
+        <source>Remove AmneziaDNS from the chain?</source>
+        <translation>هل تريد إزالة AmneziaDNS من السلسلة؟</translation>
+    </message>
 </context>
 </TS>

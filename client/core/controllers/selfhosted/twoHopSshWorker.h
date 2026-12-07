@@ -218,6 +218,13 @@ public:
         TwoHopSshTransport &transport);
     static TwoHopWorkerResult manageEntryUserPersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,
         SecureQSettings &settings, TwoHopSshTransport &transport);
+    // Pair-wide AmneziaDNS toggle. Durable request first, idempotent per
+    // identity, applied on the exit host and then on the entry host; both
+    // receipts are validated field by field before local state is committed.
+    static TwoHopWorkerResult setPairDnsPersisted(bool enable, const QString &pairId,
+        const TwoHopEntryPlan &entry, const TwoHopExitServicePlan &exitService,
+        SecureQSettings &settings, TwoHopSshTransport &entryTransport, TwoHopSshTransport &exitTransport);
+    static bool pairDnsEnabled(const QString &pairId, const SecureQSettings &settings);
     // Private payload is committed to secure settings before cleanup is allowed.
     static ErrorCode fetchEntryUserProfilePersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,
         const QString &materialDigest, SecureQSettings &settings, TwoHopSshTransport &transport, QByteArray &payload,

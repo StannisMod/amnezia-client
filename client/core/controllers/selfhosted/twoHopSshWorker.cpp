@@ -184,6 +184,7 @@ const char *adminRecoveryKeys[] = {
     "twoHopPendingEntry", "twoHopPendingEntryActivation", "twoHopPendingEntryMaterial",
     "twoHopPendingExitIdentity", "twoHopPendingExitMaterial", "twoHopPendingExitService",
     "twoHopPendingImage/entry", "twoHopPendingImage/exit",
+    "twoHopDns", "twoHopPendingDns",
 };
 const qint64 adminRecoveryLimit = 256 * 1024;
 
@@ -1505,6 +1506,69 @@ TwoHopWorkerResult TwoHopSshWorker::manageEntryUserPersisted(const TwoHopEntryPl
     error = cleanStagedUserAction(path, bytes, transport, settings, plan.pairId());
     if (error != ErrorCode::NoError) return failure("private-staging-cleanup", error);
     return {ErrorCode::NoError, receipt.value("applied").toBool(), receipt};
+}
+
+TwoHopWorkerResult TwoHopSshWorker::setPairDnsPersisted(bool enable, const QString &pairId,
+    const TwoHopEntryPlan &entry, const TwoHopExitServicePlan &exitService,
+    SecureQSettings &settings, TwoHopSshTransport &entryTransport, TwoHopSshTransport &exitTransport)
+{
+    const auto failure = [](const char *stage, ErrorCode error = ErrorCode::SshInternalError) {
+        qWarning("Two-hop DNS toggle failed at %s (code %d)", stage, static_cast<int>(error));
+        return failed(error);
+    };
+    if (pairId.isEmpty() || entry.pairId() != pairId || exitService.pairId() != pairId)
+        return failure("validation");
+    // Reuse a durable pending request so a retried toggle keeps one identity.
+    // An opposite intent replaces the pending record with a fresh operation.
+    const auto key = "Conf/twoHopPendingDns/" + pairId;
+    QJsonObject request;
+    const auto old = settings.value(key);
+    if (old.isValid())
+        request = QJsonDocument::fromJson(old.toByteArray()).object();
+    if (request.isEmpty() || request.value("pairId").toString() != pairId
+        || request.value("action").toString() != (enable ? QStringLiteral("dns-enable") : QStringLiteral("dns-disable"))) {
+        request = {{"version", 1}, {"pairId", pairId},
+                   {"operationId", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                   {"revision", "1"}, {"action", enable ? "dns-enable" : "dns-disable"}};
+    }
+    const auto bytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    if (bytes.size() > 8192) return failure("request-size");
+    settings.setValue(key, bytes);
+    if (!settings.sync() || settings.value(key).toByteArray() != bytes) return failure("durable-request");
+    const auto digest = hash(bytes);
+    const auto base = "/opt/amnezia/two-hop/" + pairId;
+    const auto encoded = QString::fromLatin1(bytes.toBase64());
+    const QStringList commands {
+        "sudo -n python3 -B -E -s " + quote(base + "/workers/" + exitService.bundleDigest() + "/host_service.py")
+            + " --set-dns --state-dir " + quote(base + "/state") + " --request-base64 " + quote(encoded),
+        "sudo -n python3 -B -E -s " + quote(base + "/workers/" + entry.bundleDigest() + "/host_service.py")
+            + " --entry --set-dns --state-dir " + quote(base + "/state") + " --request-base64 " + quote(encoded),
+    };
+    for (int i = 0; i < commands.size(); ++i) {
+        QByteArray output;
+        const auto error = (i == 0 ? exitTransport : entryTransport).runPublicCommand(commands[i], output);
+        if (error != ErrorCode::NoError)
+            return failure(i == 0 ? "exit-host" : "entry-host", error);
+        const auto receipt = object(output);
+        if (receipt.size() != 5 || !versionOne(receipt) || receipt.value("pairId").toString() != pairId
+            || receipt.value("action").toString() != request.value("action").toString()
+            || receipt.value("enabled").toBool() != enable
+            || receipt.value("requestDigest").toString() != digest)
+            return failure("receipt");
+    }
+    settings.remove(key);
+    const auto state = QJsonObject {{"version", 1}, {"enabled", enable},
+                                    {"operationId", request.value("operationId")}};
+    settings.setValue("Conf/twoHopDns/" + pairId, QJsonDocument(state).toJson(QJsonDocument::Compact));
+    if (!settings.sync()) return failure("durable-state");
+    return {ErrorCode::NoError, true, state};
+}
+
+bool TwoHopSshWorker::pairDnsEnabled(const QString &pairId, const SecureQSettings &settings)
+{
+    const auto record = QJsonDocument::fromJson(
+        settings.value("Conf/twoHopDns/" + pairId).toByteArray()).object();
+    return record.value("version").toInt() == 1 && record.value("enabled").toBool();
 }
 
 ErrorCode TwoHopSshWorker::fetchEntryUserProfilePersisted(const TwoHopEntryPlan &plan, const QJsonObject &action,

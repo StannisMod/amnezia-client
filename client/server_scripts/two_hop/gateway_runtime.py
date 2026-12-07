@@ -119,6 +119,7 @@ class Spec:
                 "unsupported_gateway_protocol")
         self.wan = interface(config["wan"])
         self.entry = ENTRY_INTERFACES[config["entryProtocol"]]
+        self.entry_protocol = config["entryProtocol"]
         self.protocol = config["exitProtocol"]
         require(isinstance(config["endpoint"], str), "invalid_gateway_endpoint")
         self.client = render(self.protocol, config["nativeProfile"], address(config["endpoint"]), config["mtu"])
@@ -263,6 +264,15 @@ class Gateway:
         require(str(uuid.UUID(self.instance_id)) == self.instance_id and uuid.UUID(self.instance_id).int,
                 "invalid_gateway_instance")
         self.adapter_generation = 0
+        # Proxy first legs give clients no pair address, so there is nothing
+        # local to reach; those clients resolve through the exit resolver.
+        from dns_runtime import PROXY_PROTOCOLS
+        if spec.entry_protocol not in PROXY_PROTOCOLS:
+            from dns_runtime import DnsService, ENTRY_SERVER_ADDRESS
+            self.dns = DnsService(spec.pair_id, directory, spec.health_address,
+                                  listen=ENTRY_SERVER_ADDRESS)
+        else:
+            self.dns = None
 
     def check_health(self):
         from health import probe_result
@@ -281,6 +291,9 @@ class Gateway:
             "hopHealthy": healthy, "admitted": admitted,
             "hopDiagnostic": "ready" if healthy else (
                 self.hop_diagnostic if self.hop_diagnostic != "ready" else "unknown"),
+            **({"dnsEnabled": self.dns.applied, "dnsRunning": self.dns.running,
+                **({"dnsError": self.dns.last_error} if self.dns.last_error else {})}
+               if self.dns is not None else {}),
         })
 
     def admitted_by_operator(self):
@@ -293,6 +306,9 @@ class Gateway:
             return False
 
     def step(self):
+        if self.dns is not None:
+            # Non-fatal by design: DNS state must never gate the tunnel.
+            self.dns.sync()
         if not self.processes.viable():
             self.hop_diagnostic = "adapter-unavailable"
             self.admission.close()
@@ -326,6 +342,8 @@ class Gateway:
                 self.admission.close()
                 self.status(False, False)
             finally:
+                if self.dns is not None:
+                    self.dns.stop()
                 self.processes.stop()
 
 
