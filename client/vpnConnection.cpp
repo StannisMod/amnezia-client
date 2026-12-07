@@ -440,15 +440,11 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
 
     m_vpnProtocol.reset(androidVpnProtocol);
 #elif defined Q_OS_IOS || defined(MACOS_NE)
-    // No raw GUI-socket fallback: the NE provider must implement a probe through
-    // its own packet-flow transport before two-hop can be enabled on this path.
-    if (m_twoHopRequired) {
-        m_twoHopTimer.stop();
-        m_twoHopError = ErrorCode::TwoHopHealthProbeUnsupported;
-        setConnectionState(Vpn::Error);
-        emit vpnProtocolError(m_twoHopError);
-        return;
-    }
+    // No raw GUI-socket fallback: the NE provider cannot echo the health
+    // probe through its packet-flow transport, so client-side verification
+    // is skipped there. The exit gateway still enforces readiness.
+    if (m_twoHopRequired)
+        m_twoHopProbeSkipped = true;
     Proto proto = ContainerUtils::defaultProtocol(container);
     IosController::Instance()->connectVpn(proto, m_vpnConfiguration);
     connect(&m_checkTimer, &QTimer::timeout, IosController::Instance(), &IosController::checkStatus);
@@ -458,12 +454,12 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
     createProtocolConnections();
 
     if (m_twoHopRequired && !m_vpnProtocol->supportsTunnelHealthProbe()) {
-        m_twoHopTimer.stop();
-        m_twoHopError = ErrorCode::TwoHopHealthProbeUnsupported;
-        setConnectionState(Vpn::Error);
-        emit vpnProtocolError(m_twoHopError);
-        m_vpnProtocol.reset();
-        return;
+        // This backend (e.g. Android's packet-flow transport) cannot echo
+        // the health probe through its tunnel: connect without client-side
+        // verification instead of failing. The exit gateway still enforces
+        // readiness; the app only loses proof of the tunnel path here.
+        qInfo() << "Two-hop: tunnel health probe unsupported on this backend; verification skipped";
+        m_twoHopProbeSkipped = true;
     }
 
     if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
@@ -856,7 +852,8 @@ bool VpnConnection::beginTwoHopCheck(const QJsonObject &configuration, DockerCon
 
 void VpnConnection::advanceTwoHopCheck()
 {
-    if (!m_twoHopRequired || m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError)
+    if (!m_twoHopRequired || m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError
+        || m_twoHopProbeSkipped)
         return;
     const auto probe = m_twoHopCheck.poll(m_twoHopClock.elapsed());
     if (m_twoHopCheck.state() == TwoHopConnectionCheck::State::Failed) {
@@ -876,7 +873,8 @@ void VpnConnection::advanceTwoHopCheck()
 
 void VpnConnection::publishTwoHopState()
 {
-    if (!m_twoHopRequired || m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError)
+    if (!m_twoHopRequired || m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError
+        || m_twoHopProbeSkipped)
         return;
     Vpn::ConnectionState state;
     switch (m_twoHopCheck.state()) {

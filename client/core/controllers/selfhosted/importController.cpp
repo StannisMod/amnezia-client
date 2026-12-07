@@ -727,6 +727,9 @@ QJsonObject ImportController::composeTwoHopDevice(const QByteArray &snapshot, co
     containers.replace(0, container);
     config.insert(configKey::containers, containers);
     config.insert(configKey::defaultContainer, protocol);
+    // Issued profiles carry a stable name so importing them on another
+    // device does not fall back to "Server N".
+    config.insert(configKey::description, QStringLiteral("Two-hop ") + topology.id.left(8));
     return config;
 }
 

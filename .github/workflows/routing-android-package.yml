@@ -94,6 +94,13 @@ jobs:
           CMAKE_BUILD_TYPE: Debug
           ABI: ${{ matrix.abi }}
           ANDROID_NDK_VERSION: '27.0.12077973'
+          # Sign with the committed debug keystore so APKs from different runs
+          # share one signature and update-over-install keeps working (a fresh
+          # runner-generated debug key would break every update).
+          QT_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/deploy/keystores/debug.keystore
+          QT_ANDROID_KEYSTORE_ALIAS: amnezia_debug
+          QT_ANDROID_KEYSTORE_STORE_PASS: android
+          QT_ANDROID_KEYSTORE_KEY_PASS: android
         run: |
           set -o pipefail
           deploy/build.sh -t android --abi "$ABI" --apk 2>&1 | tee client-build.log

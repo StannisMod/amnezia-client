@@ -100,6 +100,9 @@ private:
    bool m_twoHopRequired = false;
    bool m_twoHopStopRequested = false;
    ErrorCode m_twoHopError = ErrorCode::NoError;
+   // Backends without an in-tunnel probe (Android/iOS packet flow): the
+   // connection stays up, the client-side health check is simply skipped.
+   bool m_twoHopProbeSkipped = false;
    void advanceTwoHopCheck();
    void publishTwoHopState();
    void failTwoHopCheck(ErrorCode error);
