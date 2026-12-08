@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net"
+	"net/netip"
 	"sync"
 
 	"github.com/StannisMod/amnezia-client/native/routing/tunnel"
@@ -147,6 +149,25 @@ func (o *leasedVPN) Stats() (tunnel.Stats, error) {
 		return statistics.Stats()
 	}
 	return tunnel.Stats{}, net.ErrClosed
+}
+
+// The lease wraps the "vpn" outbound, so engine-level recovery that type-
+// asserts the outbound (tunnel.UnderlayRefresher / tunnel.UnderlayProber)
+// must reach the transport behind the wrapper. Without these delegates the
+// assertions fail and underlay refresh degrades to a bare socket reopen
+// that does not carry the established flows across the path change.
+func (o *leasedVPN) RefreshUnderlay(remote netip.AddrPort) error {
+	if refresher, ok := o.Outbound.(tunnel.UnderlayRefresher); ok {
+		return refresher.RefreshUnderlay(remote)
+	}
+	return errors.New("VPN underlay recovery unsupported")
+}
+
+func (o *leasedVPN) ProbeUnderlay() error {
+	if prober, ok := o.Outbound.(tunnel.UnderlayProber); ok {
+		return prober.ProbeUnderlay()
+	}
+	return errors.New("VPN underlay probe unsupported")
 }
 
 type leasedConn struct {
