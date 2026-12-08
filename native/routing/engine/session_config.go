@@ -91,6 +91,7 @@ type SessionConfig struct {
 	Resolver              netip.AddrPort             `json:"resolver"`
 	ResolverAction        rules.Action               `json:"resolver_action"`
 	Applications          *ApplicationScope          `json:"applications,omitempty"`
+	AndroidApplications   *AndroidApplications       `json:"android_applications,omitempty"`
 	DNS                   *dnspolicy.Config          `json:"dns,omitempty"`
 }
 
@@ -139,5 +140,5 @@ func (c SessionConfig) Compile() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return (RoutingConfig{Rules: c.Rules, Resolver: c.Resolver, ResolverAction: c.ResolverAction, Applications: c.Applications, DNS: c.DNS}).compile(vpn)
+	return (RoutingConfig{Rules: c.Rules, Resolver: c.Resolver, ResolverAction: c.ResolverAction, Applications: c.Applications, AndroidApplications: c.AndroidApplications, DNS: c.DNS}).compile(vpn)
 }

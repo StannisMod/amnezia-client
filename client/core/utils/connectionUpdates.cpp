@@ -2,6 +2,7 @@
 
 #include <QCryptographicHash>
 #include <QJsonArray>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSslCertificate>
@@ -46,6 +47,32 @@ bool validSettings(const QJsonObject &s, bool awg)
         && s.value("port").isDouble() && s.value("port").toInt() >= 1 && s.value("port").toInt() <= 65535
         && s.value("port").toDouble() == s.value("port").toInt() && !decode(s.value("server_pub_key"), 32).isEmpty();
 }
+bool validPathProbe(const QJsonValue &value)
+{
+    if (!value.isString() || value.toString().isEmpty() || value.toString().size() > 64) return false;
+    const auto text = value.toString(); const QHostAddress address(text);
+    bool mapped = false; address.toIPv4Address(&mapped);
+    if (address.isNull() || address == QHostAddress::AnyIPv4 || address == QHostAddress::AnyIPv6
+        || address == QHostAddress::Broadcast || address.isLoopback() || address.isMulticast()
+        || address.isLinkLocal() || !address.scopeId().isEmpty() || address.toString() != text
+        || (address.protocol() == QAbstractSocket::IPv6Protocol && mapped)) return false;
+    return true;
+}
+bool usablePathProbe(const QJsonValue &value, const QJsonObject &client)
+{
+    if (!validPathProbe(value)) return false;
+    const QHostAddress address(value.toString());
+    bool family = false, allowed = false;
+    for (const auto &entry : client.value(configKey::clientIp).toString().split(',')) {
+        const QHostAddress local(entry.trimmed().section('/', 0, 0));
+        if (!local.isNull() && local.protocol() == address.protocol()) family = true;
+    }
+    for (const auto &entry : client.value(configKey::allowedIps).toArray()) {
+        const auto subnet = QHostAddress::parseSubnet(entry.toString());
+        if (subnet.second >= 0 && subnet.first.protocol() == address.protocol() && address.isInSubnet(subnet)) allowed = true;
+    }
+    return family && allowed;
+}
 bool identityMatches(const QJsonObject &client)
 {
     const auto priv = decode(client.value(configKey::clientPrivKey), 32);
@@ -57,6 +84,28 @@ bool identityMatches(const QJsonObject &client)
     return key && EVP_PKEY_get_raw_public_key(key.get(), derived, &size) == 1 && size == 32
         && pub == QByteArray(reinterpret_cast<char *>(derived), 32);
 }
+}
+bool parsePathProbeAddress(const QString &output, const QString &interfaceName, QString &address)
+{
+    const QString marker = "\namnezia_interface_addresses=ok\n";
+    if ((interfaceName != "wg0" && interfaceName != "awg0") || output.size() > 65536 || !output.endsWith(marker)) return false;
+    const QRegularExpression linePattern(QStringLiteral("^\\d+:\\s+(\\S+)\\s+(inet6?)\\s+(\\S+)(?:\\s|$)"));
+    QString ipv4, ipv6;
+    for (const auto &line : output.left(output.size() - marker.size()).split('\n', Qt::SkipEmptyParts)) {
+        const auto match = linePattern.match(line.trimmed());
+        if (!match.hasMatch() || match.captured(1) != interfaceName) return false;
+        const auto cidr = match.captured(3); const auto subnet = QHostAddress::parseSubnet(cidr);
+        if (!cidr.contains('/') || subnet.second < 0) return false;
+        const QHostAddress candidate(cidr.section('/', 0, 0));
+        const bool v4 = match.captured(2) == "inet";
+        if (candidate.protocol() != (v4 ? QAbstractSocket::IPv4Protocol : QAbstractSocket::IPv6Protocol)
+            || !validPathProbe(candidate.toString())) return false;
+        auto &target = v4 ? ipv4 : ipv6;
+        if (target.isEmpty()) target = candidate.toString();
+    }
+    const auto target = ipv4.isEmpty() ? ipv6 : ipv4;
+    if (target.isEmpty()) return false;
+    address = target; return true;
 }
 bool parsePeerList(const QString &output, QStringList &peers)
 {
@@ -218,6 +267,28 @@ bool mergeServerSettings(const QJsonObject &profile, const QString &name, const 
     if (!preserveManagementHost) result[configKey::hostName] = settings.value("hostName");
     updated = result; return true;
 }
+bool mergePathProbe(const QJsonObject &profile, const QString &name, const QJsonValue &target, QJsonObject &updated)
+{
+    if (!supported(name) || !validPathProbe(target)) return false;
+    auto containers = profile.value(configKey::containers).toArray(); int found = -1;
+    for (int i = 0; i < containers.size(); ++i) {
+        if (containers[i].toObject().value(configKey::container).toString() == name) {
+            if (found >= 0) return false;
+            found = i;
+        }
+    }
+    if (found < 0) return false;
+    auto container = containers[found].toObject(); const auto protoName = protocol(name);
+    auto proto = container.value(protoName).toObject();
+    auto client = QJsonDocument::fromJson(proto.value(configKey::lastConfig).toString().toUtf8()).object();
+    if (!identityMatches(client)) return false;
+    // Optional control metadata never widens application routes.
+    if (usablePathProbe(target, client)) client["path_mtu_probe"] = target;
+    else client.remove("path_mtu_probe");
+    proto[configKey::lastConfig] = QString::fromUtf8(QJsonDocument(client).toJson(QJsonDocument::Compact));
+    container[protoName] = proto; containers[found] = container;
+    auto result = profile; result[configKey::containers] = containers; updated = result; return true;
+}
 bool apply(const QJsonObject &profile, const QByteArray &envelope, qint64 now, QJsonObject &updated)
 {
     if (envelope.size() > 65536 || !validateProfile(profile)) return false;
@@ -247,6 +318,14 @@ bool apply(const QJsonObject &profile, const QByteArray &envelope, qint64 now, Q
     QJsonObject result;
     if (!mergeServerSettings(profile, m.value("container").toString(), settings, false, result)) return false;
     auto metadata = m;
+    if (p.contains("pathMtuProbe")) {
+        const auto target = p.value("pathMtuProbe");
+        if (revisionText == m.value("revision").toString() && m.contains("pathMtuProbe") && target != m.value("pathMtuProbe")) return false;
+        QJsonObject withProbe;
+        if (!mergePathProbe(result, m.value("container").toString(), target, withProbe)) return false;
+        result = withProbe;
+        metadata["pathMtuProbe"] = target;
+    }
     metadata["revision"] = revisionText; metadata["issuedAt"] = issued; metadata["settingsHash"] = hash;
     result[metadataKey] = metadata;
     updated = result; return true;

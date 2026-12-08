@@ -6,6 +6,9 @@
 #include <QTcpServer>
 #include <QTimer>
 #include <QUuid>
+#include <QSemaphore>
+#include <QScopeGuard>
+#include <atomic>
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
 
@@ -27,6 +30,7 @@ public:
     QSslCertificate certificate;
     QSslKey key;
     QByteArray body, location, authorization;
+    QString pathMtuProbe;
     int status = 200, requests = 0, delay = 0;
     bool advertiseAck = false;
     int ackStatus = 204, acknowledgements = 0, ackDelay = 0;
@@ -84,15 +88,101 @@ public:
     {
         auto data = payload(p); const auto now = QDateTime::currentSecsSinceEpoch(); data["issuedAt"] = now; data["expiresAt"] = now + 600;
         if (advertiseAck) data["ackChallenge"] = QString::fromLatin1(publicKey(QByteArray(32, 'R'), EVP_PKEY_X25519).toBase64());
+        if (!pathMtuProbe.isEmpty()) data["pathMtuProbe"] = pathMtuProbe;
         body = sign(data);
     }
 };
 class TestConnectionUpdatesController : public QObject {
     Q_OBJECT
 private slots:
+    void oldAdministratorProfileNeedsProbeRefreshOnce()
+    {
+        SecureQSettings settings("Amnezia-Probe-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        SecureServersRepository servers(&settings); SecureAppSettingsRepository app(&settings); VpnConnection vpn(&servers, &app); ConnectionController connection(&servers, &app, &vpn);
+        auto administrator = profile(); administrator.remove("connectionUpdates"); administrator["userName"] = "root"; administrator["password"] = "test-password"; administrator["port"] = 22;
+        const auto id = servers.addServer({}, administrator, serverConfigUtils::SelfHostedAdmin);
+        ConnectionUpdatesController updates(&servers, &connection);
+        QVERIFY(!updates.available(id)); QVERIFY(updates.needsRefreshBeforeConnect(id));
+        QJsonObject migrated; QVERIFY(connectionUpdates::mergePathProbe(*servers.serverJsonById(id), "amnezia-wireguard", "10.8.0.1", migrated));
+        servers.editServer(id, migrated, serverConfigUtils::SelfHostedAdmin);
+        QVERIFY(!updates.needsRefreshBeforeConnect(id));
+        settings.clearSettings();
+    }
+    void asynchronousAdminProbeRefresh_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        for (const auto *name : { "success", "failure", "edited", "deadline", "canceled" }) QTest::newRow(name) << QString(name);
+    }
+    void asynchronousAdminProbeRefresh()
+    {
+        QFETCH(QString, scenario);
+        SecureQSettings settings("Amnezia-Probe-Async-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        SecureServersRepository servers(&settings); SecureAppSettingsRepository app(&settings); VpnConnection vpn(&servers, &app); ConnectionController connection(&servers, &app, &vpn);
+        disconnect(&connection, &ConnectionController::openConnectionRequested, &vpn, &VpnConnection::connectToVpn);
+        auto administrator = profile(); administrator.remove("connectionUpdates"); administrator["userName"] = "root"; administrator["password"] = "test-password"; administrator["port"] = 22;
+        const auto id = servers.addServer({}, administrator, serverConfigUtils::SelfHostedAdmin); servers.setDefaultServer(id);
+        const auto original = *servers.serverJsonById(id);
+        QSemaphore gate; std::atomic<int> calls { 0 }; std::atomic<bool> correctReaderArguments { false };
+        ConnectionUpdatesController updates(&servers, &connection, nullptr, [&](const ServerCredentials &credentials, DockerContainer container, QString &target) {
+            correctReaderArguments.store(credentials.userName == "root" && container == DockerContainer::WireGuard);
+            calls.fetch_add(1); gate.acquire(); target = "10.8.0.1";
+            return scenario == "failure" ? ErrorCode::InternalError : ErrorCode::NoError;
+        });
+        const auto unblock = qScopeGuard([&] { gate.release(); });
+        ServersController serverController(&servers, &app); ConnectionUiController ui(&connection, &serverController); ui.setConnectionUpdatesController(&updates);
+        QSignalSpy attempts(&connection, &ConnectionController::openConnectionRequested);
+        int continuations = 0;
+        if (scenario == "canceled") ui.openConnection();
+        else updates.refreshBeforeConnect(id, [&] { ++continuations; });
+        QVERIFY(updates.busy()); QTRY_COMPARE(calls.load(), 1); QVERIFY(correctReaderArguments.load());
+        if (scenario == "edited") { auto edited = original; edited["description"] = "user edit"; servers.editServer(id, edited, serverConfigUtils::SelfHostedAdmin); }
+        if (scenario == "canceled") ui.closeConnection();
+        if (scenario == "deadline") {
+            QTRY_COMPARE_WITH_TIMEOUT(continuations, 1, 2500); QVERIFY(updates.busy()); QCOMPARE(*servers.serverJsonById(id), original);
+        }
+        gate.release(); QTRY_VERIFY(!updates.busy());
+        if (scenario == "canceled") QCOMPARE(attempts.count(), 0);
+        else QCOMPARE(continuations, 1);
+        const auto result = *servers.serverJsonById(id);
+        if (scenario == "success") {
+            QCOMPARE(client(result, false).value("path_mtu_probe").toString(), "10.8.0.1");
+            QCOMPARE(client(result, false).value("client_priv_key"), client(original, false).value("client_priv_key"));
+        } else if (scenario == "failure" || scenario == "deadline") QCOMPARE(result, original);
+        else if (scenario == "edited") { QCOMPARE(result.value("description").toString(), "user edit"); QVERIFY(!client(result, false).contains("path_mtu_probe")); }
+        settings.clearSettings();
+    }
+    void realAdminProbeAddressRead()
+    {
+        const auto host = qEnvironmentVariable("AMNEZIA_SSH_PROBE_HOST");
+        if (host.isEmpty()) QSKIP("Run scripts/local-tests/path-probe-ssh.sh with this test executable");
+        ServerCredentials credentials; credentials.hostName = host; credentials.port = qEnvironmentVariableIntValue("AMNEZIA_SSH_PROBE_PORT");
+        credentials.userName = "root"; credentials.secretData = "synthetic-probe-fixture";
+        QString target = "keep";
+        if (qEnvironmentVariable("AMNEZIA_SSH_PROBE_PHASE") == "missing") {
+            QVERIFY(ConnectionUpdatesController::fetchPathMtuProbeAddress(credentials, DockerContainer::WireGuard, target) != ErrorCode::NoError);
+            QCOMPARE(target, "keep"); return;
+        }
+        QCOMPARE(ConnectionUpdatesController::fetchPathMtuProbeAddress(credentials, DockerContainer::WireGuard, target), ErrorCode::NoError);
+        QCOMPARE(target, "10.77.0.9");
+        QCOMPARE(ConnectionUpdatesController::fetchPathMtuProbeAddress(credentials, DockerContainer::Awg2, target), ErrorCode::NoError);
+        QCOMPARE(target, "fd88::9");
+        SecureQSettings settings("Amnezia-Probe-SSH-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        SecureServersRepository servers(&settings); SecureAppSettingsRepository app(&settings); VpnConnection vpn(&servers, &app); ConnectionController connection(&servers, &app, &vpn);
+        auto administrator = profile(); administrator.remove("connectionUpdates"); administrator["hostName"] = host;
+        administrator["userName"] = credentials.userName; administrator["password"] = credentials.secretData; administrator["port"] = credentials.port;
+        const auto id = servers.addServer({}, administrator, serverConfigUtils::SelfHostedAdmin);
+        const auto original = *servers.serverJsonById(id);
+        ConnectionUpdatesController updates(&servers, &connection); int continuations = 0;
+        updates.refreshBeforeConnect(id, [&] { ++continuations; }); QTRY_VERIFY_WITH_TIMEOUT(!updates.busy(), 5000);
+        QCOMPARE(continuations, 1); const auto migrated = *servers.serverJsonById(id);
+        QCOMPARE(client(migrated, false).value("path_mtu_probe").toString(), "10.77.0.9");
+        for (const auto *key : { "client_priv_key", "client_pub_key", "psk_key", "client_ip", "allowed_ips", "config" }) QCOMPARE(client(migrated, false).value(key), client(original, false).value(key));
+        QCOMPARE(migrated.value("password"), original.value("password"));
+        settings.clearSettings();
+    }
     void verifiedFetchAndPreservedStorage()
     {
-        FeedServer feed; QVERIFY(feed.listen(QHostAddress::LocalHost)); auto p = feed.bootstrap(); feed.setUpdate(p);
+        FeedServer feed; QVERIFY(feed.listen(QHostAddress::LocalHost)); auto p = feed.bootstrap(); feed.pathMtuProbe = "10.8.0.1"; feed.setUpdate(p);
         SecureQSettings settings("Amnezia-Updates-" + QUuid::createUuid().toString(), "test", nullptr, false);
         SecureServersRepository servers(&settings); SecureAppSettingsRepository app(&settings); VpnConnection vpn(&servers, &app); ConnectionController connection(&servers, &app, &vpn);
         app.setDomainRoutingConfig({ { "local-marker", "keep" } }); app.setPrimaryDns("192.0.2.53");
@@ -102,6 +192,7 @@ private slots:
         QVERIFY(updates.available(id)); updates.refresh(id); QTRY_COMPARE(finished.count(), 1); QVERIFY(finished[0][0].toBool());
         QCOMPARE(feed.requests, 1); QVERIFY(feed.authorization.startsWith("Authorization: Bearer "));
         auto result = *servers.serverJsonById(id); QCOMPARE(result["hostName"].toString(), "vpn2.example.test");
+        QCOMPARE(client(result, false).value("path_mtu_probe").toString(), "10.8.0.1");
         QCOMPARE(client(result, false)["client_priv_key"], client(before, false)["client_priv_key"]);
         QCOMPARE(app.primaryDns(), "192.0.2.53"); QCOMPARE(app.domainRoutingConfig().value("local-marker").toString(), "keep");
         // Typed profile edits and application restart retain trust and replay state.

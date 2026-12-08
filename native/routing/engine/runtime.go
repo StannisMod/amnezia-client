@@ -16,16 +16,18 @@ import (
 // Runtime owns engine workers for every transport. Native hosts separately own
 // their capture descriptor and OS rollback, including on a failed StartRuntime.
 type Runtime struct {
-	box         *box.Box
-	cancel      context.CancelFunc
-	once        sync.Once
-	closeErr    error
-	diagnostics *Diagnostics
-	lifecycle   sync.Mutex
-	closed      bool
-	dns         *networkDNSProxy
-	ctx         context.Context
-	vpnLease    *vpnLease
+	box                 *box.Box
+	cancel              context.CancelFunc
+	once                sync.Once
+	closeErr            error
+	diagnostics         *Diagnostics
+	lifecycle           sync.Mutex
+	closed              bool
+	applications        *liveAndroidPolicy
+	applicationBaseline string
+	dns                 *networkDNSProxy
+	ctx                 context.Context
+	vpnLease            *vpnLease
 }
 
 func StartRuntime(ctx context.Context, compiled []byte, cachePath string) (*Runtime, error) {
@@ -61,6 +63,15 @@ func startRuntime(ctx context.Context, compiled []byte, cachePath string, networ
 		return nil, errors.New("routing engine startup failed")
 	}
 	runtime := &Runtime{box: instance, cancel: cancel, diagnostics: diagnostics, dns: proxy, ctx: ctx, vpnLease: lease}
+	runtime.applications = findLiveAndroidPolicy(instance.Router().Rules())
+	if runtime.applications != nil {
+		baseline, _, err := liveAndroidInvariant(compiled)
+		if err != nil {
+			runtime.Close()
+			return nil, err
+		}
+		runtime.applicationBaseline = baseline
+	}
 	if proxy != nil {
 		version := proxy.freeze()
 		generation, err := runtime.dnsGeneration(compiled)
@@ -92,6 +103,10 @@ func (s *Runtime) SuspendNetworkDNS() {
 		s.dns.freeze()
 	}
 }
+
+// RevokeVPN closes VPN sockets without removing the classifier or DNS identity.
+func (s *Runtime) RevokeVPN() { s.vpnLease.revoke() }
+
 func (s *Runtime) ReloadNetworkDNS(compiled []byte) error {
 	return s.UpdateNetworkDNS(func() ([]byte, error) { return compiled, nil })
 }
@@ -109,6 +124,25 @@ func (s *Runtime) UpdateNetworkDNS(prepare func() ([]byte, error)) error {
 	if err != nil {
 		return err
 	}
+	if s.applications != nil {
+		baseline, options, err := liveAndroidInvariant(compiled)
+		if err != nil || baseline != s.applicationBaseline {
+			return errors.New("network DNS changed application settings")
+		}
+		next, err := newAndroidUIDSnapshot(options.Applications)
+		if err != nil {
+			return err
+		}
+		current := s.applications.current.Load()
+		if len(next.site) != len(current.site) {
+			return errors.New("network DNS reverted application policy")
+		}
+		for uid := range next.site {
+			if _, ok := current.site[uid]; !ok {
+				return errors.New("network DNS reverted application policy")
+			}
+		}
+	}
 	g, err := s.dnsGeneration(compiled)
 	if err != nil {
 		return err
@@ -118,8 +152,34 @@ func (s *Runtime) UpdateNetworkDNS(prepare func() ([]byte, error)) error {
 	}
 	return nil
 }
-// RevokeVPN closes VPN sockets without removing the classifier or DNS identity.
-func (s *Runtime) RevokeVPN() { s.vpnLease.revoke() }
+
+// UpdateAndroidApplications commits routing membership together with a fresh
+// real-DNS cache. Existing connections retain their selected outbound.
+func (s *Runtime) UpdateAndroidApplications(compiled []byte) error {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	if s.closed || s.dns == nil || s.applications == nil {
+		return errors.New("live application update unavailable")
+	}
+	baseline, options, err := liveAndroidInvariant(compiled)
+	if err != nil || baseline != s.applicationBaseline {
+		return errors.New("live update changed non-application settings")
+	}
+	snapshot, err := newAndroidUIDSnapshot(options.Applications)
+	if err != nil {
+		return err
+	}
+	version := s.dns.freeze()
+	generation, err := s.dnsGeneration(compiled)
+	if err != nil {
+		return err
+	}
+	if !s.dns.replaceWith(generation, version, func() { s.applications.current.Store(snapshot) }) {
+		return errors.New("live application update superseded")
+	}
+	return nil
+}
+
 func (s *Runtime) Stats() (tunnel.Stats, error) {
 	if s.ctx.Err() != nil {
 		return tunnel.Stats{}, errors.New("VPN runtime closed")
