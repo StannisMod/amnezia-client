@@ -161,11 +161,14 @@ private slots:
         // (AppPlatform, autoStart, killSwitch...), and restoreAppConfigFromData()
         // normalizes split tunneling / startMinimized / ExceptApps to the current
         // platform, so these keys legitimately differ from a backup made on
-        // another platform/machine.
+        // another platform/machine. restoreAppConfig() also normalizes the
+        // Android routing policy: a backup predating it is restored with an
+        // empty policy, so a re-export legitimately carries the key.
         const QStringList volatileKeys = { "AppPlatform", "Conf/autoStart", "Conf/killSwitchEnabled",
                                            "Conf/strictKillSwitchEnabled", "Conf/useAmneziaDns",
                                            "Conf/appsSplitTunnelingEnabled", "Conf/sitesSplitTunnelingEnabled",
-                                           "Conf/startMinimized", "Conf/ExceptApps" };
+                                           "Conf/startMinimized", "Conf/ExceptApps",
+                                           "Conf/androidAppRoutingV1" };
         for (const QString &key : volatileKeys) {
             importedObj.remove(key);
             exportedObj.remove(key);
