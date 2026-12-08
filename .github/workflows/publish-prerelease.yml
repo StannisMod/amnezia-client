@@ -1,17 +1,24 @@
 name: Publish prerelease
 
-# Manual release publishing without the local machine in the loop: artifacts
-# are fetched inside CI (datacenter network), verified against the GitHub
-# artifact digests, and uploaded to a prerelease. Trigger manually with a tag.
+# Release publishing without the local machine in the loop: artifacts are
+# fetched inside CI (datacenter network), verified against the GitHub
+# artifact digests, and uploaded to a prerelease.
+#
+# Primary trigger: pushing a tag matching v*-two-hop-recovery-debug.*.
+# The tag's commit must contain deploy/release-notes/<tag>.md (first line
+# becomes the release title). Push-event runs are required because
+# workflow_dispatch runs in this repository get 403 "Resource not accessible
+# by integration" on release creation even with contents:write granted.
 #
 # Source resolution: the newest deploy run on the branch whose Linux and
-# Windows installer builds both succeeded provides the installers and the
-# release target SHA; the Android APKs come from the newest successful APK
-# lane run pinned to the same SHA. macOS/iOS installers are included when
-# their build also finished on the chosen deploy run, and are not required:
-# those lanes can be cancelled by deploy concurrency without invalidating
-# the release.
+# Windows installer builds both succeeded provides the installers; the
+# Android APKs come from the newest successful APK lane run pinned to the
+# same SHA (runtime-image pin commits between the source push and the APK
+# dispatch are tolerated). macOS/iOS installers are included when their
+# build also finished on the chosen deploy run, and are not required.
 on:
+  push:
+    tags: ['v*-two-hop-recovery-debug.*']
   workflow_dispatch:
     inputs:
       tag:
@@ -32,15 +39,43 @@ permissions:
   contents: write
   actions: read
 
+env:
+  SOURCE_BRANCH: integration/two-hop-plus-recovery
+
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG='${{ inputs.tag }}'
+            TITLE='${{ inputs.title }}'
+            BRANCH='${{ inputs.branch }}'
+            printf '%s\n' '${{ inputs.notes }}' > NOTES.md
+          else
+            TAG="$GITHUB_REF_NAME"
+            TITLE="Two-hop + recovery ${TAG#v*-two-hop-recovery-}"
+            BRANCH="$SOURCE_BRANCH"
+            notes="deploy/release-notes/$TAG.md"
+            [ -s "$notes" ] || { echo "missing $notes in the tagged commit"; exit 1; }
+            cp "$notes" NOTES.md
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "TITLE=$TITLE" >> "$GITHUB_ENV"
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          echo "Publishing $TAG ($TITLE) from $BRANCH"
+
       - name: Resolve source runs
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BRANCH: ${{ inputs.branch }}
         run: |
           set -euo pipefail
           deploy=""
@@ -97,7 +132,7 @@ jobs:
           | while read -r id digest name; do
               fetch "$id" "${digest#sha256:}" "dist/$name"
             done
-          # APK lane artifacts are v4 zips; each holds one signed APK.
+          # APK lane artifacts are v4 zips; each holds one signed release APK.
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APK_RUN/artifacts?per_page=100" \
             -q '.artifacts[] | select(.name | test("^routing-client-android-(arm64-v8a|x86_64)-baseline$")) | "\(.id) \(.digest) \(.name)"' \
           | while read -r id digest name; do
@@ -129,8 +164,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release create "${{ inputs.tag }}" --prerelease \
-            --target "$TARGET_SHA" \
-            --title "${{ inputs.title }}" \
-            --notes "${{ inputs.notes }}" \
-            dist/AmneziaVPN_* dist/SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists; uploading any missing assets"
+            gh release upload "$TAG" --clobber dist/AmneziaVPN_* dist/SHA256SUMS.txt
+          else
+            gh release create "$TAG" --prerelease \
+              --title "$TITLE" \
+              --notes-file NOTES.md \
+              dist/AmneziaVPN_* dist/SHA256SUMS.txt
+          fi
