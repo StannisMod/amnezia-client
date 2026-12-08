@@ -39,6 +39,7 @@ jobs:
       - name: Resolve source runs
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           BRANCH: ${{ inputs.branch }}
         run: |
           set -euo pipefail
@@ -57,6 +58,15 @@ jobs:
           gh run list --branch "$BRANCH" --workflow "Routed Android emulator client package" --status success --limit 15 --json databaseId,headSha -q '.[] | "\(.databaseId) \(.headSha)"' \
           | while read -r id sha; do
               if [ "$sha" = "${deploy##* }" ]; then echo "$id" > /tmp/apk-run-id; break; fi
+              # The runtime-image bot pushes [skip ci] pin commits between the
+              # source push and the APK dispatch; those builds are content-
+              # identical to the source. Accept an APK run that is strictly
+              # ahead of the deploy SHA with only the pin file changed.
+              status=$(gh api "repos/$GITHUB_REPOSITORY/compare/${deploy##* }...$sha" --jq .status 2>/dev/null || echo diverged)
+              if [ "$status" = "ahead" ]; then
+                other=$(gh api "repos/$GITHUB_REPOSITORY/compare/${deploy##* }...$sha" --jq '[.files[].filename] | map(select(. != "client/server_scripts/two_hop/prebuilt-images.json")) | length' 2>/dev/null || echo 1)
+                if [ "$other" = "0" ]; then echo "$id" > /tmp/apk-run-id; break; fi
+              fi
             done
           apk=$(cat /tmp/apk-run-id 2>/dev/null || true)
           [ -n "$apk" ] || { echo "no successful APK run on commit ${deploy##* }"; exit 1; }
@@ -68,6 +78,7 @@ jobs:
       - name: Download and verify artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -93,12 +104,11 @@ jobs:
               fetch "$id" "${digest#sha256:}" "dist/apk-$id.zip"
               arch=${name#routing-client-android-}; arch=${arch%-baseline}
               rm -rf dist/apk-extract && mkdir dist/apk-extract
-              unzip -o -j "dist/apk-$id.zip" 'deploy/build/client/android-build/*.apk' -d dist/apk-extract
-              count=$(find dist/apk-extract -name '*.apk' | wc -l)
-              if [ "$count" != 1 ]; then
-                echo "expected exactly one APK in $name, found $count:"; find dist/apk-extract -name '*.apk'; exit 1
+              unzip -o -j "dist/apk-$id.zip" 'deploy/build/client/android-build/AmneziaVPN.apk' -d dist/apk-extract
+              if [ ! -s dist/apk-extract/AmneziaVPN.apk ]; then
+                echo "AmneziaVPN.apk missing in $name; artifact contents:"; unzip -l "dist/apk-$id.zip" | grep '\.apk' || true; exit 1
               fi
-              mv dist/apk-extract/*.apk "dist/AmneziaVPN_5.2.0.0_android_${arch}.apk"
+              mv dist/apk-extract/AmneziaVPN.apk "dist/AmneziaVPN_5.2.0.0_android_${arch}.apk"
               rm -rf "dist/apk-$id.zip" dist/apk-extract
             done
           # The release must cover the primary test platforms; other installers
@@ -116,6 +126,7 @@ jobs:
       - name: Create prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           gh release create "${{ inputs.tag }}" --prerelease \
