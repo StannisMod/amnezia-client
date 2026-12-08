@@ -19,6 +19,7 @@ FILES = {
     "entry_users.py", "entry_user_material.py",
     "host_service.py",
     "entry_material_job.py",
+    "dns_runtime.py",
 }
 LIMIT = 2 * 1024 * 1024
 
