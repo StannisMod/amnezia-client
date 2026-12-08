@@ -3,11 +3,19 @@ name: Publish prerelease
 # Manual release publishing without the local machine in the loop: artifacts
 # are fetched inside CI (datacenter network), verified against the GitHub
 # artifact digests, and uploaded to a prerelease. Trigger manually with a tag.
+#
+# Source resolution: the newest deploy run on the branch whose Linux and
+# Windows installer builds both succeeded provides the installers and the
+# release target SHA; the Android APKs come from the newest successful APK
+# lane run pinned to the same SHA. macOS/iOS installers are included when
+# their build also finished on the chosen deploy run, and are not required:
+# those lanes can be cancelled by deploy concurrency without invalidating
+# the release.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag, e.g. v5.2.0.0-two-hop-recovery-debug.7'
+        description: 'Release tag, e.g. v5.2.0.0-two-hop-recovery-debug.8'
         required: true
       title:
         description: 'Release title'
@@ -30,24 +38,28 @@ jobs:
     steps:
       - name: Resolve source runs
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ inputs.branch }}
         run: |
           set -euo pipefail
-          deploy=$(gh run list --branch "$BRANCH" --workflow "Deploy workflow" --status success --limit 1 --json databaseId,headSha -q '.[0] | "\(.databaseId) \(.headSha)"')
+          deploy=""
+          for id in $(gh run list --branch "$BRANCH" --workflow "Deploy workflow" --limit 15 --json databaseId -q '.[].databaseId'); do
+            ok=$(gh run view "$id" --json jobs -q '[.jobs[] | select(.name == "Build-Linux-Ubuntu" or .name == "Build-Windows")] | if length == 2 and all(.conclusion == "success") then "yes" else "no" end')
+            if [ "$ok" = yes ]; then
+              sha=$(gh run view "$id" --json headSha -q .headSha)
+              deploy="$id $sha"; break
+            fi
+          done
           # The deploy run stays "queued" forever on the offline Android lane;
-          # fall back to the newest run whose Build-* jobs all succeeded.
-          if [ -z "${deploy%% *}" ] || [ "$deploy" = " null" ]; then
-            for id in $(gh run list --branch "$BRANCH" --workflow "Deploy workflow" --limit 10 --json databaseId -q '.[].databaseId'); do
-              ok=$(gh run view "$id" --json jobs -q '[.jobs[] | select(.name | startswith("Build-"))] | if length > 0 and all(.conclusion == "success") then "yes" else "no" end')
-              if [ "$ok" = yes ]; then
-                sha=$(gh run view "$id" --json headSha -q .headSha)
-                deploy="$id $sha"; break
-              fi
+          # job conclusions are still final, so the check above is enough.
+          [ -n "${deploy:-}" ] && [ "${deploy%% *}" != "null" ] || { echo "no deploy run with completed Linux+Windows builds"; exit 1; }
+          apk=""
+          gh run list --branch "$BRANCH" --workflow "Routed Android emulator client package" --status success --limit 15 --json databaseId,headSha -q '.[] | "\(.databaseId) \(.headSha)"' \
+          | while read -r id sha; do
+              if [ "$sha" = "${deploy##* }" ]; then echo "$id" > /tmp/apk-run-id; break; fi
             done
-          fi
-          apk=$(gh run list --branch "$BRANCH" --workflow "Routed Android emulator client package" --status success --limit 1 --json databaseId -q '.[0].databaseId')
-          [ -n "${deploy%% *}" ] && [ -n "$apk" ] || { echo "source runs not found"; exit 1; }
+          apk=$(cat /tmp/apk-run-id 2>/dev/null || true)
+          [ -n "$apk" ] || { echo "no successful APK run on commit ${deploy##* }"; exit 1; }
           echo "DEPLOY_RUN=${deploy%% *}" >> "$GITHUB_ENV"
           echo "TARGET_SHA=${deploy##* }" >> "$GITHUB_ENV"
           echo "APK_RUN=$apk" >> "$GITHUB_ENV"
@@ -55,7 +67,7 @@ jobs:
 
       - name: Download and verify artifacts
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -67,30 +79,43 @@ jobs:
             done
             echo "artifact $1 failed verification"; return 1
           }
+          # Installer artifacts are raw files (upload-artifact v7 archive:false);
+          # only real installers match, excluding translations and unpacked trees.
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOY_RUN/artifacts?per_page=100" \
-            -q '.artifacts[] | select(.name | startswith("AmneziaVPN_")) | "\(.id) \(.digest)"' \
-          | while read -r id digest; do
-              fetch "$id" "${digest#sha256:}" "dist/raw-$id"
+            -q '.artifacts[] | select(.name | test("^AmneziaVPN_.*\\.(run|exe|msi|pkg)$")) | "\(.id) \(.digest) \(.name)"' \
+          | while read -r id digest name; do
+              fetch "$id" "${digest#sha256:}" "dist/$name"
             done
+          # APK lane artifacts are v4 zips; each holds one signed APK.
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APK_RUN/artifacts?per_page=100" \
-            -q '.artifacts[] | "\(.id) \(.digest) \(.name)"' \
+            -q '.artifacts[] | select(.name | test("^routing-client-android-(arm64-v8a|x86_64)-baseline$")) | "\(.id) \(.digest) \(.name)"' \
           | while read -r id digest name; do
               fetch "$id" "${digest#sha256:}" "dist/apk-$id.zip"
               arch=${name#routing-client-android-}; arch=${arch%-baseline}
-              unzip -o -j "dist/apk-$id.zip" 'deploy/build/client/android-build/AmneziaVPN.apk' -d dist
-              mv dist/AmneziaVPN.apk "dist/AmneziaVPN_5.2.0.0_android_${arch}.apk"
+              rm -rf dist/apk-extract && mkdir dist/apk-extract
+              unzip -o -j "dist/apk-$id.zip" 'deploy/build/client/android-build/*.apk' -d dist/apk-extract
+              count=$(find dist/apk-extract -name '*.apk' | wc -l)
+              if [ "$count" != 1 ]; then
+                echo "expected exactly one APK in $name, found $count:"; find dist/apk-extract -name '*.apk'; exit 1
+              fi
+              mv dist/apk-extract/*.apk "dist/AmneziaVPN_5.2.0.0_android_${arch}.apk"
+              rm -rf "dist/apk-$id.zip" dist/apk-extract
             done
-          # Installer artifacts are raw files; restore their names from the API.
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOY_RUN/artifacts?per_page=100" \
-            -q '.artifacts[] | select(.name | startswith("AmneziaVPN_")) | "\(.id) \(.name)"' \
-          | while read -r id name; do mv "dist/raw-$id" "dist/$name"; done
-          rm -f dist/apk-*.zip
+          # The release must cover the primary test platforms; other installers
+          # (macOS pkg and any future lanes) are optional additions.
+          for f in AmneziaVPN_5.2.0.0_linux_x64.run \
+                   AmneziaVPN_5.2.0.0_windows_x64.exe \
+                   AmneziaVPN_5.2.0.0_windows_x64.msi \
+                   AmneziaVPN_5.2.0.0_android_arm64-v8a.apk \
+                   AmneziaVPN_5.2.0.0_android_x86_64.apk; do
+            [ -s "dist/$f" ] || { echo "missing required asset $f"; ls -la dist; exit 1; }
+          done
           (cd dist && sha256sum AmneziaVPN_* > SHA256SUMS.txt)
           ls -la dist
 
       - name: Create prerelease
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh release create "${{ inputs.tag }}" --prerelease \
