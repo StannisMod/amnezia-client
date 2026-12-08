@@ -62,9 +62,9 @@ jobs:
               # source push and the APK dispatch; those builds are content-
               # identical to the source. Accept an APK run that is strictly
               # ahead of the deploy SHA with only the pin file changed.
-              status=$(gh api "repos/$GH_REPOSITORY/compare/${deploy##* }...$sha" --jq .status 2>/dev/null || echo diverged)
+              status=$(gh api "repos/$GITHUB_REPOSITORY/compare/${deploy##* }...$sha" --jq .status 2>/dev/null || echo diverged)
               if [ "$status" = "ahead" ]; then
-                other=$(gh api "repos/$GH_REPOSITORY/compare/${deploy##* }...$sha" --jq '[.files[].filename] | map(select(. != "client/server_scripts/two_hop/prebuilt-images.json")) | length' 2>/dev/null || echo 1)
+                other=$(gh api "repos/$GITHUB_REPOSITORY/compare/${deploy##* }...$sha" --jq '[.files[].filename] | map(select(. != "client/server_scripts/two_hop/prebuilt-images.json")) | length' 2>/dev/null || echo 1)
                 if [ "$other" = "0" ]; then echo "$id" > /tmp/apk-run-id; break; fi
               fi
             done
