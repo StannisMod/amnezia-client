@@ -104,12 +104,11 @@ jobs:
               fetch "$id" "${digest#sha256:}" "dist/apk-$id.zip"
               arch=${name#routing-client-android-}; arch=${arch%-baseline}
               rm -rf dist/apk-extract && mkdir dist/apk-extract
-              unzip -o -j "dist/apk-$id.zip" 'deploy/build/client/android-build/*.apk' -d dist/apk-extract
-              count=$(find dist/apk-extract -name '*.apk' | wc -l)
-              if [ "$count" != 1 ]; then
-                echo "expected exactly one APK in $name, found $count:"; find dist/apk-extract -name '*.apk'; exit 1
+              unzip -o -j "dist/apk-$id.zip" 'deploy/build/client/android-build/AmneziaVPN.apk' -d dist/apk-extract
+              if [ ! -s dist/apk-extract/AmneziaVPN.apk ]; then
+                echo "AmneziaVPN.apk missing in $name; artifact contents:"; unzip -l "dist/apk-$id.zip" | grep '\.apk' || true; exit 1
               fi
-              mv dist/apk-extract/*.apk "dist/AmneziaVPN_5.2.0.0_android_${arch}.apk"
+              mv dist/apk-extract/AmneziaVPN.apk "dist/AmneziaVPN_5.2.0.0_android_${arch}.apk"
               rm -rf "dist/apk-$id.zip" dist/apk-extract
             done
           # The release must cover the primary test platforms; other installers
