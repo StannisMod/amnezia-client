@@ -136,16 +136,22 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
     if (staging.size() != 4 || !versionOne(staging) || !uidValue.isDouble()
         || uidValue.toDouble() < 0 || uidValue.toDouble() > std::numeric_limits<quint32>::max()
         || uidValue.toDouble() != static_cast<quint32>(uidValue.toDouble())
-        || !staging.value("complete").isArray())
+        || !staging.value("complete").isArray()) {
+        result.diagnostic = twoHopPublicDiagnostic(diagnostics);
         return result;
+    }
     result.uid = QString::number(static_cast<quint32>(uidValue.toDouble()));
     result.directory = "/tmp/amnezia-two-hop-" + result.uid + "-" + requestDigest;
-    if (staging.value("directory").toString() != result.directory)
+    if (staging.value("directory").toString() != result.directory) {
+        result.diagnostic = twoHopPublicDiagnostic(diagnostics);
         return result;
+    }
     QStringList complete;
     for (const auto &value : staging.value("complete").toArray()) {
-        if (!value.isString() || !manifest.contains(value.toString()) || complete.contains(value.toString()))
+        if (!value.isString() || !manifest.contains(value.toString()) || complete.contains(value.toString())) {
+            result.diagnostic = twoHopPublicDiagnostic(diagnostics);
             return result;
+        }
         complete.append(value.toString());
     }
     for (auto file = m_modules.cbegin(); file != m_modules.cend(); ++file) {
@@ -175,8 +181,10 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
     if (installed.size() != 5 || !versionOne(installed) || installed.value("pairId").toString() != pairId
         || installed.value("bundleDigest").toString() != m_digest
         || installed.value("workersDirectory").toString() != result.workers
-        || installed.value("stateDirectory").toString() != result.state)
+        || installed.value("stateDirectory").toString() != result.state) {
+        result.diagnostic = twoHopPublicDiagnostic(diagnostics);
         return result;
+    }
     result.cleanupCommand = command + " --clean-transfer";
     if (settings) {
         result.settings = settings;
@@ -207,18 +215,25 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
     return result;
 }
 
-ErrorCode TwoHopStagedTransfer::cleanup(TwoHopSshTransport &transport) const
+ErrorCode TwoHopStagedTransfer::cleanup(TwoHopSshTransport &transport, QString *diagnosticOut) const
 {
     if (error != ErrorCode::NoError || cleanupCommand.isEmpty())
         return ErrorCode::SshRequestDeniedError;
-    QByteArray output;
-    const auto error = transport.runPublicCommand(cleanupCommand, output);
-    if (error != ErrorCode::NoError)
+    QByteArray output, diagnostics;
+    const auto error = transport.runPublicCommand(cleanupCommand, output, diagnostics);
+    if (error != ErrorCode::NoError) {
+        if (diagnosticOut)
+            *diagnosticOut = twoHopPublicDiagnostic(diagnostics);
         return error;
+    }
     const auto receipt = object(output);
     const bool cleaned = receipt.size() == 3 && versionOne(receipt) && receipt.value("directory").toString() == directory
             && receipt.value("cleaned").isBool() && receipt.value("cleaned").toBool();
-    if (!cleaned) return ErrorCode::SshRequestDeniedError;
+    if (!cleaned) {
+        if (diagnosticOut)
+            *diagnosticOut = twoHopPublicDiagnostic(diagnostics);
+        return ErrorCode::SshRequestDeniedError;
+    }
     if (settings) {
         const auto document = QJsonDocument::fromJson(settings->value(journalKey).toByteArray());
         if (!document.isObject()) return ErrorCode::SshInternalError;

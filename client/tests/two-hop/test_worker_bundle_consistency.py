@@ -14,6 +14,7 @@ the packaged runtime context passes image_job.validate_context, the
 generated resource list covers the whole roster, and stage_transfer accepts
 the real bundle manifest.
 """
+import ast
 import base64
 import hashlib
 import json
@@ -32,6 +33,19 @@ PACKAGER = REPO_ROOT / "scripts" / "package-two-hop-runtime.py"
 PREBUILT = SCRIPTS / "prebuilt-images.json"
 
 MODULE_NAME = re.compile(r"^[a-z0-9_]+\.py$")
+DYNAMIC_IMPORT = re.compile(r"__import__|importlib")
+
+
+def local_imports(path):
+    """Every imported top-level module name, including lazy imports."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            names.add(node.module.split(".")[0])
+    return names
 
 
 def roster():
@@ -51,6 +65,28 @@ class WorkerBundleConsistencyTest(unittest.TestCase):
                 self.assertTrue((SCRIPTS / name).is_file(), f"missing roster module {name}")
         self.assertFalse(set(data["bundle"]) & set(data["delivery"]))
         self.assertFalse(set(data["context"]) & set(data["delivery"]))
+
+    def test_roster_import_closure(self):
+        # The staged workers directory contains exactly the "bundle" roster
+        # and the runtime image carries exactly the "context" roster. A
+        # roster member importing an unrostered local module crashes with
+        # ModuleNotFoundError in production while this whole suite stays
+        # green - exactly the entry_runtime incident, where host_runtime's
+        # killed-listener recovery imported a context-only module from the
+        # workers dir. Pin both closures statically, including lazy
+        # (function-level) imports, and forbid dynamic imports that this
+        # scan cannot see.
+        data = roster()
+        for field in ("bundle", "context"):
+            members = set(data[field])
+            for name in sorted(members):
+                source = (SCRIPTS / name).read_text(encoding="utf-8")
+                self.assertIsNone(DYNAMIC_IMPORT.search(source),
+                                  f"{name} uses dynamic imports; extend this scan consciously")
+                for imported in local_imports(SCRIPTS / name):
+                    if (SCRIPTS / (imported + ".py")).is_file():
+                        self.assertIn(imported + ".py", members,
+                                      f"{name} imports unrostered module {imported}")
 
     def test_generated_resources_cover_the_roster(self):
         with tempfile.TemporaryDirectory() as temporary:

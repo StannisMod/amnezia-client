@@ -208,6 +208,14 @@ if status_rpc is not None:
             output['gateway-runtime-state/status']={k:value[k] for k in fields if k in value}
     except Exception:
         output['gateway-runtime-state/status']='unavailable'
+    try:
+        # Container logs are disabled (--log-driver none); the exit runtime's
+        # fatal category survives only in its one-time crash record.
+        crash=json.loads((root/'exit-runtime-state'/'crash.json').read_bytes())
+        if isinstance(crash,dict) and re.fullmatch(r'two_hop_exit_runtime_failed(?::[a-z_]+)?',str(crash.get('category',''))):
+            output['exit-runtime-crash']=crash['category']
+    except Exception:
+        pass
     if protocol is not None:
         try:
             record=json.loads((root/'entry-material'/'material.json').read_bytes())
@@ -225,10 +233,8 @@ for name in names:
         value=json.loads(subprocess.run(['docker','inspect',name],stdout=subprocess.PIPE).stdout)[0]
         output[name]={k:value['State'].get(k) for k in ('Running','Status','ExitCode')}
         output[name]['NetworkMode']=value['HostConfig']['NetworkMode']
-        logs=subprocess.run(['docker','logs','--tail','12',name],stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE)
-        output[name]['errors']=re.findall(r'two_hop_[a-z_]+(?::[a-z_]+)?',
-            (logs.stdout+logs.stderr).decode(errors='replace'))
+        # No docker logs: service containers run --log-driver none. The exit
+        # runtime's crash record above is the surviving in-container category.
         pid=value['State'].get('Pid',0)
         if pid:
             probe=subprocess.run(['systemd-run','--wait','--pipe','--quiet',

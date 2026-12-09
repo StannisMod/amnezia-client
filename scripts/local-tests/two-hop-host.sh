@@ -3,7 +3,7 @@ set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 temporary=$(mktemp -d /tmp/opencode/two-hop-host.XXXXXXXX)
 trap 'rm -f "$temporary/image.tar"; rmdir "$temporary"' EXIT
-docker image save --output "$temporary/image.tar" amnezia-two-hop-runtime-tests
+docker image save --output "$temporary/image.tar" amnezia-two-hop-runtime-tests amnezia-two-hop-server-runtime
 docker run --rm --privileged --network none --cpus 2 --memory 4g --memory-swap 4g \
     --entrypoint python3 -e AMNEZIA_DISPOSABLE_NETWORK_TEST=1 \
     -e PYTHONDONTWRITEBYTECODE=1 \

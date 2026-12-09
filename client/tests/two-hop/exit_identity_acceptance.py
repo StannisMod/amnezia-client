@@ -345,9 +345,15 @@ try:
     else:
         previous=owner.owned()
         if previous and not previous['State']['Running'] and previous['State'].get('ExitCode') not in (0,137):
-            logs=subprocess.run(['docker','logs','--tail','1',owner.name],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-            text=(logs.stdout+logs.stderr).decode().strip()
-            category=text if re.fullmatch('two_hop_exit_runtime_failed(?::[a-z_]+)?',text) else 'exit_runtime_boot_failed'
+            # The container logs are disabled (--log-driver none); the fatal
+            # category survives only in the runtime's one-time crash record.
+            category='exit_runtime_boot_failed'
+            try:
+                crash=json.loads(pathlib.Path(sys.argv[2],'crash.json').read_bytes())
+                if isinstance(crash,dict) and re.fullmatch('two_hop_exit_runtime_failed(?::[a-z_]+)?',str(crash.get('category',''))):
+                    category=crash['category']
+            except (OSError,ValueError):
+                pass
             print(json.dumps({'error':category}))
             raise SystemExit(0)
         running=owner.reconcile_processes()

@@ -58,6 +58,11 @@ def main():
             Path("/opt/amnezia").mkdir(mode=0o755, parents=True, exist_ok=True)
             installed = install(staging, 0, pair, json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
         sys.path.insert(0, installed["workersDirectory"])
+        # The repo copy must leave the import path: production resolves
+        # modules ONLY from the staged workers dir, and keeping the repo
+        # mounted silently masks unrostered imports (the entry_runtime
+        # incident). bootstrap_workers/modules_roster were imported above.
+        sys.path.remove(str(SCRIPTS))
         # Import ONLY after immutable installation, in this fresh interpreter.
         from exit_protocol_data import canonical, private_record, publish_record
         from exit_identity_job import ExitIdentityJob
@@ -119,6 +124,10 @@ def main():
         return
     request = value["request"]
     sys.path.insert(0, str(root / "workers" / request["workerBundle"]))
+    # Fail-closed import surface: exactly the staged workers dir, like
+    # production. The repo copy stays off the path.
+    if str(SCRIPTS) in sys.path:
+        sys.path.remove(str(SCRIPTS))
     from exit_protocol_data import canonical, private_record
     from host_service import EntryServiceJob, ExitServiceJob
     directory = root / "state"

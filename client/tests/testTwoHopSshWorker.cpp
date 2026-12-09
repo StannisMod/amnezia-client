@@ -98,6 +98,9 @@ public:
     QStringList commands;
     QMap<QString, QByteArray> uploads;
     QString corrupt;
+    // Failure injection for the bounded-stderr diagnostic channel.
+    ErrorCode commandError = ErrorCode::NoError;
+    QByteArray stderrTail;
     bool complete = false;
     bool buildFailed = false;
     std::function<void()> onCommand;
@@ -133,6 +136,10 @@ public:
         if (command == "id -u") {
             output = "1000\n";
             return ErrorCode::NoError;
+        }
+        if (commandError != ErrorCode::NoError) {
+            output.clear();
+            return commandError;
         }
         QJsonObject receipt;
         if (command.contains("--clean-export-sha256")) {
@@ -242,6 +249,15 @@ public:
         lastReceipt = receipt;
         return ErrorCode::NoError;
     }
+
+    ErrorCode runPublicCommand(const QString &command, QByteArray &output, QByteArray &diagnostic) override
+    {
+        // Bounded-stderr diagnostic channel: the real transport surfaces the
+        // fixed failure token from the job's stderr tail; the fake replays
+        // the injected tail and otherwise behaves identically.
+        diagnostic = stderrTail;
+        return runPublicCommand(command, output);
+    }
 };
 }
 
@@ -265,6 +281,61 @@ private slots:
             {ErrorCode::NoError, true, {}}, error));
         QCOMPARE(error, ErrorCode::NoError);
     }
+    void publicDiagnosticAcceptsOnlyFixedVocabulary()
+    {
+        using amnezia::twoHopPublicDiagnostic;
+        // Whole-string anchors: the token must be the entire trimmed line.
+        QCOMPARE(twoHopPublicDiagnostic("two_hop_host_job_failed"),
+                 QStringLiteral("two_hop_host_job_failed"));
+        QCOMPARE(twoHopPublicDiagnostic("two_hop_exit_runtime_failed:child_failed"),
+                 QStringLiteral("two_hop_exit_runtime_failed:child_failed"));
+        QCOMPARE(twoHopPublicDiagnostic("two_hop_entry_material_failed:image_source_changed"),
+                 QStringLiteral("two_hop_entry_material_failed:image_source_changed"));
+        for (const auto &raw : {
+                 QByteArray("prefix two_hop_host_job_failed"),                 // anchored start
+                 QByteArray("two_hop_host_job_failed suffix"),                 // anchored end
+                 QByteArray("two_hop_unknown_job_failed"),                     // not in vocabulary
+                 QByteArray("two_hop_host_job_failed:UPPER"),                  // category charset
+                 QByteArray("two_hop_host_job_failed:a-b"),                    // category charset
+                 QByteArray("two_hop_host_job_failed:" + QString(65, 'a').toUtf8()), // category cap
+                 QByteArray("xx two_hop_host_job_failed\nok two_hop_host_job_failed"), // per-line anchors
+                 QByteArray("two_hop_host_job_failed\0hidden", 31),            // NUL is not trimmed
+             }) {
+            QVERIFY(twoHopPublicDiagnostic(raw).isEmpty());
+        }
+        // Multi-line stderr: the LAST valid token wins (job scripts emit the
+        // fatal token last, after any earlier benign matches).
+        QCOMPARE(twoHopPublicDiagnostic("two_hop_docker_command_failed\r\nnoise\n"
+                                        "two_hop_systemd_command_failed:unit_missing\n"),
+                 QStringLiteral("two_hop_systemd_command_failed:unit_missing"));
+        QCOMPARE(twoHopPublicDiagnostic("noise\r\r\n\n  two_hop_worker_bootstrap_failed  \n"),
+                 QStringLiteral("two_hop_worker_bootstrap_failed"));
+        QVERIFY(twoHopPublicDiagnostic("").isEmpty());
+        QVERIFY(twoHopPublicDiagnostic(QByteArray(1, '\0')).isEmpty());
+        // Invalid UTF-8 never becomes a token.
+        QVERIFY(twoHopPublicDiagnostic(QByteArray("two_hop_host_job_fail\xffd")).isEmpty());
+    }
+
+    void transportStderrTailSurfacesAsBoundedDiagnostic()
+    {
+        // The 3-argument transport override carries the job's stderr tail;
+        // worker failures surface it only when it is a fixed token.
+        const auto image = TwoHopImagePlan::create(operation());
+        QVERIFY(image);
+        Transport transport(*image);
+        transport.commandError = ErrorCode::SshRequestDeniedError;
+        transport.stderrTail = "Traceback (most recent call last)\n"
+                               "two_hop_image_job_failed:source_missing\n";
+        auto built = TwoHopSshWorker::pollImage(*image, transport);
+        QCOMPARE(built.error, ErrorCode::SshRequestDeniedError);
+        QCOMPARE(built.diagnostic, QStringLiteral("two_hop_image_job_failed:source_missing"));
+        // A hostile or noisy tail never reaches the UI channel.
+        transport.stderrTail = "curl: (6) Could not resolve host evil.example\nSECRET MATERIAL";
+        built = TwoHopSshWorker::pollImage(*image, transport);
+        QCOMPARE(built.error, ErrorCode::SshRequestDeniedError);
+        QVERIFY(built.diagnostic.isEmpty());
+    }
+
     void xrayRealityPublicSpecAndRuntimeAreExact()
     {
         QJsonObject spec {{"protocol", "amnezia-xray"}, {"endpoint", "192.0.2.2"},

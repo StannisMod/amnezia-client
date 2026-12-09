@@ -230,6 +230,16 @@ def _serve(spec, identity_path, directory):
         require(old.get("pairId") == spec.pair and old.get("binding") == spec.binding
                 and old.get("materialDigest") == spec.digest, "exit_runtime_status_conflict")
         legacy_status.unlink()
+    crash = directory / "crash.json"
+    if os.path.lexists(crash):
+        # Fatal category from a previous instance (its stderr died with
+        # --log-driver none). The host reconciler and diagnostics readers
+        # consume it before this restart; a fresh start clears the rest.
+        record = private_record(crash)
+        require(record.get("version") == 1 and isinstance(record.get("category"), str)
+                and re.fullmatch(r"two_hop_exit_runtime_failed(?::[a-z_]+)?", record["category"]),
+                "foreign_exit_runtime_crash_record")
+        crash.unlink()
     # In-memory status API: no disk writes while running (HDD hosts).
     status_server = status_rpc.StatusServer(directory / status_rpc.SOCKET_NAME,
                                             status_rpc.decode_key(identity["adminKey"]))
@@ -321,21 +331,46 @@ def serve(spec, identity_path, directory):
         os.close(fd)
 
 
+def _crash_record(directory, token):
+    """One-time fatal-category record.
+
+    The exit container runs with --log-driver none, so its stderr token is
+    discarded by the daemon. This bounded single write (allowed even on
+    write-free hosts) is the only surviving failure category for host-side
+    reconciliation and acceptance diagnostics. Best effort: it must never
+    mask the original failure.
+    """
+    try:
+        record = json.dumps({"version": 1, "category": token},
+                            sort_keys=True, separators=(",", ":")).encode()
+        path = Path(directory) / "crash.json"
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, record)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser()
     for name in ("config", "material", "identity", "state-dir"):
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
     spec = Spec(private_record(args.config), private_record(args.material))
-    serve(spec, args.identity, args.state_dir)
+    try:
+        serve(spec, args.identity, args.state_dir)
+    except ValueError as error:
+        category = str(error)
+        token = "two_hop_exit_runtime_failed" \
+            + (":" + category if re.fullmatch(r"[a-z_]+", category) else "")
+        _crash_record(args.state_dir, token)
+        raise SystemExit(token)
+    except (OSError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
+        _crash_record(args.state_dir, "two_hop_exit_runtime_failed")
+        raise SystemExit("two_hop_exit_runtime_failed")
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except ValueError as error:
-        category = str(error)
-        raise SystemExit("two_hop_exit_runtime_failed"
-                         + (":" + category if re.fullmatch(r"[a-z_]+", category) else ""))
-    except (OSError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
-        raise SystemExit("two_hop_exit_runtime_failed")
+    main()

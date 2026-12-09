@@ -12,6 +12,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import stat
 import subprocess
@@ -329,7 +330,14 @@ class Gateway:
         return admitted
 
     def run(self):
-        self.status_server.start()
+        try:
+            # A leftover non-socket file at the socket path fails here with a
+            # fixed category instead of an unclassified container crash-loop.
+            self.status_server.start()
+        except (OSError, ValueError) as error:
+            raise SystemExit("two_hop_gateway_runtime_failed:"
+                             + str(error) if re.fullmatch(r"[a-z0-9_]+", str(error)) else
+                             "two_hop_gateway_runtime_failed")
         try:
             while not self.stop_event.is_set():
                 try:

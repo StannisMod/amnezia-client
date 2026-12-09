@@ -25,7 +25,7 @@ struct TwoHopStagedTransfer {
     SecureQSettings *settings = nullptr;
     QString journalKey, requestDigest;
 
-    ErrorCode cleanup(TwoHopSshTransport &transport) const;
+    ErrorCode cleanup(TwoHopSshTransport &transport, QString *diagnosticOut = nullptr) const;
 };
 
 class TwoHopWorkerBundle

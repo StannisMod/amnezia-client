@@ -111,17 +111,21 @@ def serve(spec, directory, users_directory=None):
     def halt(*_):
         nonlocal stop
         stop = True
-    # In-memory status API: no periodic disk writes (HDD hosts). The key is
-    # derived from the shared listener material, never from public digests.
-    status_server = status_rpc.StatusServer(
-        directory / status_rpc.SOCKET_NAME,
-        status_rpc.derive_key(canonical({"spec": spec.protocol_spec, "material": spec.data})))
+    # Constructed only AFTER the flock is held and the directory is verified
+    # empty: a conflicting invocation must never own (or later stop/unlink)
+    # a server for a path owned by the live listener.
+    status_server = None
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         require(spec.proxy or run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode != 0,
                 "entry_listener_interface_exists")
         # Private tmpfs files must belong solely to this listener instance.
         require(not any(directory.iterdir()), "entry_listener_state_not_empty")
+        # In-memory status API: no periodic disk writes (HDD hosts). The key
+        # is derived from the shared listener material, never from digests.
+        status_server = status_rpc.StatusServer(
+            directory / status_rpc.SOCKET_NAME,
+            status_rpc.derive_key(canonical({"spec": spec.protocol_spec, "material": spec.data})))
         status_server.start()
         signal.signal(signal.SIGTERM, halt)
         signal.signal(signal.SIGINT, halt)
@@ -206,7 +210,8 @@ def serve(spec, directory, users_directory=None):
             status_server.publish(status)
             time.sleep(0.5)
     finally:
-        status_server.stop()
+        if status_server is not None:
+            status_server.stop()
         if child is not None:
             if child.poll() is None:
                 child.terminate()

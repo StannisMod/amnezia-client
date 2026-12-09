@@ -992,6 +992,16 @@ class ExitRuntime:
                 require(stale.get("pairId") == self.pair_id and stale.get("binding") == self.spec.binding,
                         "foreign_exit_host_status")
                 legacy_status.unlink()
+            crash = self.work / "crash.json"
+            if os.path.lexists(crash):
+                # Fatal category recorded by the previous runtime instance:
+                # its stderr is discarded by --log-driver none, so this
+                # bounded one-time record is the only surviving evidence.
+                record = private_record(crash)
+                require(record.get("version") == 1 and isinstance(record.get("category"), str)
+                        and re.fullmatch(r"two_hop_exit_runtime_failed(?::[a-z_]+)?", record["category"]),
+                        "foreign_exit_runtime_crash_record")
+                crash.unlink()
             instance = str(uuid.uuid4())
             arguments = [
                 "container", "create", "--name", self.name, "--restart", "no",

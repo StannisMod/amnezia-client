@@ -28,6 +28,27 @@ class StatusRpcTest(unittest.TestCase):
         self.server.publish(record)
         self.assertEqual(status_rpc.query(self.server.path, self.key), record)
 
+    def test_unstarted_second_instance_cannot_delete_live_socket(self):
+        # The entry runtime constructs its server before acquiring the flock;
+        # a conflicting invocation stops its never-started server in finally.
+        # That must never unlink the live owner's socket (review finding).
+        self.server.publish(self.record(processesRunning=True))
+        rival = status_rpc.StatusServer(self.server.path, self.key)
+        rival.stop()
+        self.assertTrue(self.server.path.exists())
+        self.assertIsNotNone(status_rpc.query(self.server.path, self.key))
+        # An owner whose socket was already replaced by a newer instance must
+        # not delete the replacement either.
+        replaced = status_rpc.StatusServer(self.server.path, self.key)
+        replaced.start()
+        try:
+            replaced.publish(self.record(processesRunning=False))
+            self.server.stop()  # stale owner: different inode at the path now
+            self.assertTrue(self.server.path.exists())
+            self.assertEqual(status_rpc.query(self.server.path, self.key)["processesRunning"], False)
+        finally:
+            replaced.stop()
+
     def test_wrong_key_is_rejected(self):
         self.server.publish(self.record())
         self.assertIsNone(status_rpc.query(self.server.path, b"x" * 32))
@@ -75,6 +96,36 @@ class StatusRpcTest(unittest.TestCase):
     def test_oversized_record_is_not_served(self):
         self.server.publish({"blob": "x" * 8192})
         self.assertIsNone(status_rpc.query(self.server.path, self.key))
+
+    def test_sigkilled_owner_leaves_dangling_socket_that_fails_closed(self):
+        # A SIGKILLed runtime cannot run finally: its socket file stays on
+        # disk while no process accepts connections. Readers must get None,
+        # never a stale record, and the file must still be replaceable.
+        import signal
+        import subprocess
+        program = (
+            "import sys; sys.path.insert(0, %r); import status_rpc, time\n"
+            "server = status_rpc.StatusServer(%r, %r)\n"
+            "server.start(); server.publish({'version': 1, 'alive': True})\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(60)\n") % (str(status_rpc.__path__[0]) if hasattr(status_rpc, "__path__")
+                                    else str(Path(status_rpc.__file__).parent),
+                                   str(self.directory / "killed.sock"), self.key)
+        child = subprocess.Popen([sys.executable, "-c", program],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            self.assertEqual(child.stdout.readline().strip(), b"ready")
+            self.assertIsNotNone(status_rpc.query(self.directory / "killed.sock", self.key))
+            child.send_signal(signal.SIGKILL)
+            child.wait(timeout=10)
+            # The socket file survives the kill...
+            self.assertTrue((self.directory / "killed.sock").exists())
+            # ...but answers nothing, exactly like a dead runtime.
+            self.assertIsNone(status_rpc.query(self.directory / "killed.sock", self.key))
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=10)
 
 
 if __name__ == "__main__":

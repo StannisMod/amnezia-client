@@ -66,6 +66,7 @@ class StatusServer:
         self._observed = 0.0
         self._listener = None
         self._thread = None
+        self._bound_inode = None
         self._stopping = False
 
     def publish(self, record):
@@ -83,6 +84,10 @@ class StatusServer:
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         listener.bind(str(self.path))
         os.chmod(self.path, 0o600)
+        # Remember the inode this instance created: stop() must never remove
+        # a path it does not currently own (a second runtime that failed its
+        # flock must not delete the live owner's socket).
+        self._bound_inode = os.lstat(self.path).st_ino
         listener.listen(4)
         listener.settimeout(1.0)
         self._listener = listener
@@ -145,8 +150,18 @@ class StatusServer:
             except OSError:
                 pass
             self._listener = None
+        # Unlink only the socket this instance created and still owns: a
+        # never-started server, or one whose path was already replaced by a
+        # newer owner, must not delete the current file. A foreign regular
+        # file planted at the path stays as evidence for the S_ISSOCK checks.
+        inode = self._bound_inode
+        self._bound_inode = None
+        if inode is None:
+            return
         try:
-            os.unlink(self.path)
+            info = os.lstat(self.path)
+            if stat.S_ISSOCK(info.st_mode) and info.st_ino == inode:
+                os.unlink(self.path)
         except OSError:
             pass
 

@@ -59,6 +59,7 @@ class FakeDocker:
         self.namespaces[name + "-id"] = namespace
 
 
+@unittest.skipUnless(os.geteuid() == 0, "host runtime fixtures require root")
 class HostRuntimeTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
