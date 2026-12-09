@@ -4,7 +4,11 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from stage_transfer import FILES, reconcile
+from stage_transfer import reconcile
+
+from modules_roster import MODULES
+
+PAYLOADS = ("gateway.pending", "request.pending", "runtime-context.pending")
 
 
 class StageTransferTest(unittest.TestCase):
@@ -13,7 +17,8 @@ class StageTransferTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.digest = "a" * 64
-        self.manifest = {name: hashlib.sha256(name.encode()).hexdigest() for name in FILES}
+        self.manifest = {name: hashlib.sha256(name.encode()).hexdigest()
+                         for name in list(MODULES) + list(PAYLOADS)}
 
     def stage(self, clean=False):
         return reconcile(self.digest, self.manifest, clean, self.root)
@@ -47,14 +52,26 @@ class StageTransferTest(unittest.TestCase):
         self.assertTrue(partial.exists())
         self.assertTrue(foreign.exists())
 
-    def test_old_transfer_cleanup_survives_added_modules_without_allowing_old_install(self):
+    def test_old_transfer_cleanup_survives_added_modules(self):
         directory = self.stage()["directory"]
         self.write(directory, "gateway.pending", b"interrupted old transfer")
-        del self.manifest["entry_user_material.py"]
-        with self.assertRaises(ValueError):
-            self.stage()  # Old/incomplete manifests still cannot install/resume.
+        del self.manifest["entry_user_material.py"]  # module added by a newer client
+        # The roster is not duplicated server-side: shape-valid manifests of
+        # any vintage stage; only cleanup still requires the core modules.
+        self.stage()
         self.assertTrue(self.stage(clean=True)["cleaned"])
         self.assertFalse(Path(directory).exists())
+
+    def test_cleanup_still_requires_the_core_modules(self):
+        del self.manifest["host_job.py"]
+        with self.assertRaises(ValueError):
+            self.stage(clean=True)
+
+    def test_unsafe_manifest_names_are_rejected_before_directory_creation(self):
+        for name in ("../escape.py", "gateway.pendingx", "sub/dir.py", "CONSOLE.py"):
+            with self.assertRaises(ValueError):
+                reconcile(self.digest, {**self.manifest, name: "d" * 64}, root=self.root)
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_symlink_hardlink_and_public_file_are_rejected(self):
         directory = self.stage()["directory"]

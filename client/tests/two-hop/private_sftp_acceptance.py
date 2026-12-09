@@ -13,7 +13,7 @@ import time
 
 sys.path.insert(0, "/src/client/server_scripts/two_hop")
 from test_gateway_runtime import config, PAIR
-from bootstrap_workers import MODULES
+from modules_roster import MODULES
 
 
 def call(*args):

@@ -38,25 +38,6 @@ REQUEST_FIELDS = frozenset({
     "version", "pairId", "operationId", "revision", "sourceDigest", "workerBundle", "role", "topologyDigest",
 })
 PREBUILT_IMAGE = re.compile(r"ghcr\.io/[a-z0-9._/-]{1,200}@sha256:[0-9a-f]{64}")
-# Generated from client/server_scripts/two_hop/modules.json by scripts/sync-two-hop-modules.py; do not edit here.
-CONTEXT_WORKERS = (
-    "client_config.py",
-    "dns_runtime.py",
-    "entry_runtime.py",
-    "entry_user_material.py",
-    "entry_users.py",
-    "exit_protocol_data.py",
-    "exit_proxy_config.py",
-    "exit_runtime.py",
-    "gateway_runtime.py",
-    "health.py",
-    "host_job.py",
-    "host_runtime.py",
-    "import_staged.py",
-    "network_policy.py",
-    "openvpn_material.py",
-    "xray_material.py",
-)
 
 
 def validate(request):
@@ -86,7 +67,7 @@ def validate_context(raw):
             allowed = name in ("Dockerfile", "xray-udp.patch", "routing/go.mod", "routing/go.sum") \
                 or re.fullmatch(r"routing/(?:cmd/amnezia-two-hop-(?:health|bridge)|twohophealth|serverbridge)"
                                 r"/[a-zA-Z0-9_]+\.go", name) \
-                or name in {"two_hop/" + file for file in CONTEXT_WORKERS}
+                or re.fullmatch(r"two_hop/[a-z0-9_]+\.py", name)
             require(allowed and item.isfile() and name not in names and 0 <= item.size <= LIMIT,
                     "unsafe_image_context_member")
             require(not name.endswith("_test.go"), "unexpected_image_test_source")

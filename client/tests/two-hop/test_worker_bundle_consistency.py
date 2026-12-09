@@ -1,19 +1,18 @@
-"""Worker-bundle whitelist consistency.
+"""Worker-roster consistency (single constant, no duplication).
 
-The worker-module roster is defined once in
-client/server_scripts/two_hop/modules.json and generated into every derived
-site by scripts/sync-two-hop-modules.py: FILES in stage_transfer.py, MODULES
-in bootstrap_workers.py, CONTEXT_WORKERS in image_job.py, WORKERS in
-package-two-hop-runtime.py, the module list in twoHopWorkerBundle.cpp and
-the two_hop block of serverScripts.qrc. A module added to one list and
-missing from another is rejected on every server and blocks all fresh
-two-hop installs; this exact mistake (dns_runtime.py) happened three times
-before the roster was consolidated.
+The worker roster lives exactly once, in
+client/server_scripts/two_hop/modules.json. The application embeds it and
+reads it at runtime (twoHopWorkerBundle::packaged), the packaging step
+selects the runtime-context members from it and emits the embedded resource
+list, and the server-side scripts enforce only name shape plus digest
+verification — the exact roster travels inside the client manifest over the
+authenticated SSH channel. Before this consolidation the roster was
+hand-copied into six places and dns_runtime.py was missed three times.
 
-Beyond the static comparison, two acceptance paths are executed end to end
-with real repository data: the fixed stage_transfer.py reconcile() runs with
-the real bundle manifest, and image_job.validate_context() runs over the
-actually packaged runtime context (the tarball the client embeds).
+This test proves the acceptance paths end to end with real repository data:
+the packaged runtime context passes image_job.validate_context, the
+generated resource list covers the whole roster, and stage_transfer accepts
+the real bundle manifest.
 """
 import base64
 import hashlib
@@ -28,84 +27,54 @@ from pathlib import Path
 TEST_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TEST_DIR.parents[2]
 SCRIPTS = REPO_ROOT / "client" / "server_scripts" / "two_hop"
-BUNDLE_CPP = REPO_ROOT / "client" / "core" / "controllers" / "selfhosted" / "twoHopWorkerBundle.cpp"
 MODULES_JSON = SCRIPTS / "modules.json"
-SYNC = REPO_ROOT / "scripts" / "sync-two-hop-modules.py"
 PACKAGER = REPO_ROOT / "scripts" / "package-two-hop-runtime.py"
+PREBUILT = SCRIPTS / "prebuilt-images.json"
 
-PAYLOAD_NAMES = {"gateway.pending", "request.pending", "runtime-context.pending"}
-
-
-def bundle_modules():
-    text = BUNDLE_CPP.read_text(encoding="utf-8")
-    match = re.search(r"QStringList modules \{(.*?)\}", text, re.S)
-    assert match, "twoHopWorkerBundle.cpp module list not found"
-    names = {part.strip().strip('"') for part in match.group(1).replace("\n", "").split(",")}
-    return {name for name in names if name}
+MODULE_NAME = re.compile(r"^[a-z0-9_]+\.py$")
 
 
-def modules_json():
+def roster():
     return json.loads(MODULES_JSON.read_text(encoding="utf-8"))
 
 
-def script_names(script, pattern):
-    text = (SCRIPTS / script).read_text(encoding="utf-8")
-    match = re.search(pattern, text, re.S)
-    assert match, f"{script} name list not found"
-    names = {part.strip().strip('"') for part in match.group(1).replace("\n", "").split(",")}
-    return {name for name in names if name}
-
-
 class WorkerBundleConsistencyTest(unittest.TestCase):
-    def test_module_rosters_are_synced(self):
-        result = subprocess.run([sys.executable, str(SYNC), "--check"],
-                                capture_output=True, text=True, timeout=60)
-        self.assertEqual(result.returncode, 0,
-                         f"derived module lists drifted from modules.json:\n{result.stdout}{result.stderr}")
+    def test_roster_modules_exist_and_are_shape_safe(self):
+        data = roster()
+        self.assertEqual(data["version"], 1)
+        for field in ("bundle", "delivery", "context"):
+            names = data[field]
+            self.assertTrue(names, f"empty roster field {field}")
+            self.assertEqual(len(names), len(set(names)), f"duplicates in {field}")
+            for name in names:
+                self.assertRegex(name, MODULE_NAME)
+                self.assertTrue((SCRIPTS / name).is_file(), f"missing roster module {name}")
+        self.assertFalse(set(data["bundle"]) & set(data["delivery"]))
+        self.assertFalse(set(data["context"]) & set(data["delivery"]))
 
-    def test_bundle_equals_bootstrap_modules(self):
-        self.assertEqual(bundle_modules(),
-                         script_names("bootstrap_workers.py", r"MODULES = \((.*?)\)"))
-
-    def test_bundle_equals_modules_json(self):
-        self.assertEqual(bundle_modules(), set(modules_json()["bundle"]))
-
-    def test_bundle_is_accepted_by_transfer_files(self):
-        files = script_names("stage_transfer.py", r"FILES = \{(.*?)\}")
-        self.assertLessEqual(bundle_modules(), files)
-        # Anything extra in FILES must be a declared transfer payload.
-        self.assertLessEqual(files - bundle_modules(), PAYLOAD_NAMES)
-
-    def test_bundle_files_exist(self):
-        for name in sorted(bundle_modules()):
-            self.assertTrue((SCRIPTS / name).is_file(), f"missing worker module {name}")
-
-    def test_context_whitelist_equals_modules_json(self):
-        self.assertEqual(script_names("image_job.py", r"CONTEXT_WORKERS = \((.*?)\)"),
-                         set(modules_json()["context"]))
-
-    def test_transfer_accepts_real_bundle_manifest(self):
-        modules = bundle_modules()
-        manifest = {name: hashlib.sha256((SCRIPTS / name).read_bytes()).hexdigest()
-                    for name in modules}
-        encoded = base64.b64encode(json.dumps(manifest, separators=(",", ":")).encode()).decode()
-        script = base64.b64encode((SCRIPTS / "stage_transfer.py").read_bytes()).decode()
+    def test_generated_resources_cover_the_roster(self):
         with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "context.tar.gz"
+            qrc = Path(temporary) / "two-hop.qrc"
             result = subprocess.run(
-                [sys.executable, "-I", "-c",
-                 f"exec(__import__('base64').b64decode('{script}'))",
-                 "--request-digest", "c" * 64, "--manifest-base64", encoded],
-                capture_output=True, text=True, timeout=60)
+                [sys.executable, str(PACKAGER), "--repository", str(REPO_ROOT),
+                 "--output", str(output), "--qrc", str(qrc),
+                 "--prebuilt-images", str(PREBUILT)],
+                capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0,
-                             f"staging rejected the real bundle manifest: {result.stderr.strip()}")
-            receipt = json.loads(result.stdout)
-            self.assertEqual(receipt["version"], 1)
-            self.assertIn("directory", receipt)
+                             f"context packaging failed: {result.stderr.strip()}")
+            text = qrc.read_text(encoding="utf-8")
+            data = roster()
+            expected = set(data["bundle"]) | set(data["delivery"]) \
+                | {"modules.json", "runtime-context.tar.gz", "prebuilt-images.json"}
+            for name in sorted(expected):
+                self.assertIn(f'alias="{name}"', text, f"resource missing for {name}")
+            self.assertEqual(text.count("<file "), len(expected))
 
     def test_packaged_context_passes_image_job_validation(self):
         # The runtime context embedded in the client must be accepted by the
-        # server-side image_job validator; a missing member in CONTEXT_WORKERS
-        # fails every fresh install at prepare-exit (two_hop_image_job_failed).
+        # server-side image_job validator; a malformed member fails every
+        # fresh install at prepare-exit (two_hop_image_job_failed).
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "context.tar.gz"
             result = subprocess.run(
@@ -121,7 +90,24 @@ class WorkerBundleConsistencyTest(unittest.TestCase):
                 sys.path.remove(str(SCRIPTS))
                 sys.modules.pop("image_job", None)
 
+    def test_transfer_accepts_real_bundle_manifest(self):
+        data = roster()
+        manifest = {name: hashlib.sha256((SCRIPTS / name).read_bytes()).hexdigest()
+                    for name in data["bundle"]}
+        encoded = base64.b64encode(json.dumps(manifest, separators=(",", ":")).encode()).decode()
+        script = base64.b64encode((SCRIPTS / "stage_transfer.py").read_bytes()).decode()
+        with tempfile.TemporaryDirectory() as temporary:
+            result = subprocess.run(
+                [sys.executable, "-I", "-c",
+                 f"exec(__import__('base64').b64decode('{script}'))",
+                 "--request-digest", "c" * 64, "--manifest-base64", encoded],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0,
+                             f"staging rejected the real bundle manifest: {result.stderr.strip()}")
+            receipt = json.loads(result.stdout)
+            self.assertEqual(receipt["version"], 1)
+            self.assertIn("directory", receipt)
+
 
 if __name__ == "__main__":
     unittest.main()
-

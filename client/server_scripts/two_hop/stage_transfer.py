@@ -10,32 +10,12 @@ from pathlib import Path
 import re
 import stat
 
-# Generated from client/server_scripts/two_hop/modules.json by scripts/sync-two-hop-modules.py; do not edit here.
-FILES = {
-    "client_config.py",
-    "dns_runtime.py",
-    "entry_material_job.py",
-    "entry_user_material.py",
-    "entry_users.py",
-    "exit_identity_job.py",
-    "exit_material_job.py",
-    "exit_protocol_data.py",
-    "exit_proxy_config.py",
-    "exit_runtime.py",
-    "gateway.pending",
-    "gateway_runtime.py",
-    "health.py",
-    "host_job.py",
-    "host_runtime.py",
-    "host_service.py",
-    "image_job.py",
-    "import_staged.py",
-    "network_policy.py",
-    "openvpn_material.py",
-    "request.pending",
-    "runtime-context.pending",
-    "xray_material.py",
-}
+MODULE_NAME = re.compile(r"[a-z0-9_]+\.py")
+PAYLOADS = frozenset({"gateway.pending", "request.pending", "runtime-context.pending"})
+# Cleanup may retire an older bound transfer after an app upgrade added
+# public modules; those modules were never part of the old transfer.
+CLEAN_MINIMUM = frozenset({"gateway_runtime.py", "host_runtime.py", "host_job.py",
+                            "import_staged.py"})
 LIMIT = 2 * 1024 * 1024
 
 
@@ -54,14 +34,19 @@ def pairs(items):
 
 def reconcile(digest, manifest, clean=False, root=Path("/tmp")):
     require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest))
-    payloads = {"gateway.pending", "request.pending", "runtime-context.pending"}
-    # Installation/resume still requires the whole current worker manifest.
-    # Cleanup may retire an older bound transfer after an app upgrade added
-    # public modules; those modules were never part of the old transfer.
-    minimum = {"gateway_runtime.py", "host_runtime.py", "host_job.py", "import_staged.py"} if clean else FILES - payloads
-    require(isinstance(manifest, dict) and minimum <= set(manifest) <= FILES
-            and (set(manifest) & payloads) in (
-                 set(), {"gateway.pending", "request.pending"}, {"runtime-context.pending"}, payloads))
+    require(isinstance(manifest, dict) and bool(manifest))
+    # The exact worker roster is not duplicated here: it travels inside the
+    # manifest itself, built by the client from the single modules.json
+    # embedded in the application. Only the shape is enforced — safe module
+    # names, known transfer payloads, digest values, no path traversal.
+    names = set(manifest)
+    require(all(MODULE_NAME.fullmatch(name) is not None or name in PAYLOADS
+                for name in names))
+    require(all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+                for value in manifest.values()))
+    require((names & PAYLOADS) in (
+        set(), {"gateway.pending", "request.pending"}, {"runtime-context.pending"}, PAYLOADS))
+    require(not clean or CLEAN_MINIMUM <= names)
     require(all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
                 for value in manifest.values()))
     require(root.is_absolute() and root == root.resolve())

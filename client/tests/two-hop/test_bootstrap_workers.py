@@ -9,8 +9,9 @@ import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "server_scripts/two_hop"
 sys.path.insert(0, str(SCRIPTS))
-from bootstrap_workers import MODULES, install
+from bootstrap_workers import install
 from gateway_runtime import save_private
+from modules_roster import MODULES
 
 PAIR = "11223344-5566-7788-9900-aabbccddeeff"
 

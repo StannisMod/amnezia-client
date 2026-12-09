@@ -17,29 +17,7 @@ import stat
 import tempfile
 import uuid
 
-# Generated from client/server_scripts/two_hop/modules.json by scripts/sync-two-hop-modules.py; do not edit here.
-MODULES = (
-    "client_config.py",
-    "dns_runtime.py",
-    "entry_material_job.py",
-    "entry_user_material.py",
-    "entry_users.py",
-    "exit_identity_job.py",
-    "exit_material_job.py",
-    "exit_protocol_data.py",
-    "exit_proxy_config.py",
-    "exit_runtime.py",
-    "gateway_runtime.py",
-    "health.py",
-    "host_job.py",
-    "host_runtime.py",
-    "host_service.py",
-    "image_job.py",
-    "import_staged.py",
-    "network_policy.py",
-    "openvpn_material.py",
-    "xray_material.py",
-)
+MODULE_NAME = re.compile(r"[a-z0-9_]+\.py")
 MAXIMUM = 2 * 1024 * 1024
 
 
@@ -129,13 +107,18 @@ def install(staging, source_uid, pair_id, manifest_raw, state_root=Path("/opt/am
     require(isinstance(pair_id, str) and str(uuid.UUID(pair_id)) == pair_id and uuid.UUID(pair_id).int != 0)
     require(isinstance(manifest_raw, bytes) and len(manifest_raw) <= 8192)
     manifest = json.loads(manifest_raw, object_pairs_hook=pairs)
-    require(isinstance(manifest, dict) and set(manifest) == set(MODULES)
-            and all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
-                    for value in manifest.values()))
+    # The worker roster is not duplicated here: it arrives inside the
+    # manifest over the authenticated SSH channel, built by the client from
+    # the single modules.json embedded in the application. Root publishes
+    # only manifest-named, digest-verified, shape-checked files.
+    require(isinstance(manifest, dict) and bool(manifest)
+            and all(MODULE_NAME.fullmatch(name) is not None
+                    and isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+                    for name, value in manifest.items()))
     staging, state_root = Path(staging), Path(state_root)
     directory(staging, source_uid)
     # Verify the whole bundle BEFORE creating any privileged destination.
-    payloads = {name: read(staging / name, source_uid, manifest[name]) for name in MODULES}
+    payloads = {name: read(staging / name, source_uid, manifest[name]) for name in manifest}
     bundle_digest = hashlib.sha256(manifest_raw).hexdigest()
     make_private(state_root)
     pair = state_root / pair_id

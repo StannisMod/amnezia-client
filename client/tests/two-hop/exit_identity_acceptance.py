@@ -14,7 +14,8 @@ import uuid
 
 SCRIPTS = Path("/src/client/server_scripts/two_hop")
 sys.path.insert(0, str(SCRIPTS))
-from bootstrap_workers import MODULES, install
+from bootstrap_workers import install
+from modules_roster import MODULES
 from gateway_runtime import private_json, save_private
 
 

@@ -33,32 +33,37 @@ bool versionOne(const QJsonObject &value)
 
 std::optional<TwoHopWorkerBundle> TwoHopWorkerBundle::packaged()
 {
-    TwoHopWorkerBundle bundle;
-    // Generated from client/server_scripts/two_hop/modules.json by scripts/sync-two-hop-modules.py; do not edit here.
-    const QStringList modules {
-        "client_config.py",
-        "dns_runtime.py",
-        "entry_material_job.py",
-        "entry_user_material.py",
-        "entry_users.py",
-        "exit_identity_job.py",
-        "exit_material_job.py",
-        "exit_protocol_data.py",
-        "exit_proxy_config.py",
-        "exit_runtime.py",
-        "gateway_runtime.py",
-        "health.py",
-        "host_job.py",
-        "host_runtime.py",
-        "host_service.py",
-        "image_job.py",
-        "import_staged.py",
-        "network_policy.py",
-        "openvpn_material.py",
-        "xray_material.py",
+    // The worker roster lives once in the embedded modules.json; the client
+    // never duplicates it and the server-side scripts enforce only its shape.
+    QFile rosterResource(":/server_scripts/two_hop/modules.json");
+    if (!rosterResource.open(QIODevice::ReadOnly) || rosterResource.size() > 65536)
+        return std::nullopt;
+    const auto roster = QJsonDocument::fromJson(rosterResource.readAll()).object();
+    static const QRegularExpression module(QStringLiteral("\\A[a-z0-9_]+\\.py\\z"));
+    const auto names = [&roster](const char *field) -> std::optional<QStringList> {
+        QStringList result;
+        const auto array = roster.value(QLatin1String(field)).toArray();
+        if (array.isEmpty())
+            return std::nullopt;
+        for (const auto &entry : array) {
+            const auto name = entry.toString();
+            if (!module.match(name).hasMatch() || result.contains(name))
+                return std::nullopt;
+            result.append(name);
+        }
+        return result;
     };
+    const auto modules = names("bundle");
+    const auto delivery = names("delivery");
+    if (!modules || !delivery || modules->isEmpty() || delivery->isEmpty()
+        || roster.value(QStringLiteral("version")).toDouble() != 1)
+        return std::nullopt;
+    for (const auto &name : *delivery)
+        if (modules->contains(name))
+            return std::nullopt;
+    TwoHopWorkerBundle bundle;
     QJsonObject manifest;
-    for (const auto &name : modules) {
+    for (const auto &name : *modules) {
         QFile resource(":/server_scripts/two_hop/" + name);
         if (!resource.open(QIODevice::ReadOnly))
             return std::nullopt;
@@ -68,15 +73,22 @@ std::optional<TwoHopWorkerBundle> TwoHopWorkerBundle::packaged()
         bundle.m_modules.insert(name, bytes);
         manifest.insert(name, hash(bytes));
     }
-    for (const auto &name : {QStringLiteral("bootstrap_workers.py"), QStringLiteral("stage_transfer.py")}) {
+    for (const auto &name : *delivery) {
         QFile resource(":/server_scripts/two_hop/" + name);
         if (!resource.open(QIODevice::ReadOnly))
             return std::nullopt;
         const auto bytes = resource.readAll();
         if (bytes.isEmpty() || bytes.size() > 65536)
             return std::nullopt;
-        (name == "bootstrap_workers.py" ? bundle.m_bootstrap : bundle.m_transfer) = bytes;
+        if (name == QStringLiteral("bootstrap_workers.py"))
+            bundle.m_bootstrap = bytes;
+        else if (name == QStringLiteral("stage_transfer.py"))
+            bundle.m_transfer = bytes;
+        else
+            return std::nullopt;
     }
+    if (bundle.m_bootstrap.isEmpty() || bundle.m_transfer.isEmpty())
+        return std::nullopt;
     bundle.m_manifest = QJsonDocument(manifest).toJson(QJsonDocument::Compact);
     bundle.m_digest = hash(bundle.m_manifest);
     return bundle;

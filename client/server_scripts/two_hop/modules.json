@@ -43,10 +43,5 @@
     "network_policy.py",
     "openvpn_material.py",
     "xray_material.py"
-  ],
-  "transferPayloads": [
-    "gateway.pending",
-    "request.pending",
-    "runtime-context.pending"
   ]
 }
