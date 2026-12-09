@@ -313,7 +313,7 @@ private slots:
         QVERIFY(twoHopPublicDiagnostic("").isEmpty());
         QVERIFY(twoHopPublicDiagnostic(QByteArray(1, '\0')).isEmpty());
         // Invalid UTF-8 never becomes a token.
-        QVERIFY(twoHopPublicDiagnostic(QByteArray("two_hop_host_job_fail\xffd")).isEmpty());
+        QVERIFY(twoHopPublicDiagnostic(QByteArray("two_hop_host_job_fail\xff" "d")).isEmpty());
     }
 
     void transportStderrTailSurfacesAsBoundedDiagnostic()
