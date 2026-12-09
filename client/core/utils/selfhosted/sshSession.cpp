@@ -202,6 +202,13 @@ ErrorCode SshSession::uploadPrivateFileToHost(const ServerCredentials &credentia
 ErrorCode SshSession::runBoundedPublicCommand(const ServerCredentials &credentials, const QString &command,
     const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdOut)
 {
+    return runBoundedPublicCommand(credentials, command, cbReadStdOut, nullptr);
+}
+
+ErrorCode SshSession::runBoundedPublicCommand(const ServerCredentials &credentials, const QString &command,
+    const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdOut,
+    const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdErr)
+{
     if (command.contains('\n') || command.contains('\r') || command.contains(QChar('\0')))
         return ErrorCode::SshRequestDeniedError;
     const auto error = m_sshClient.connectToHost(credentials, 15);
@@ -210,7 +217,7 @@ ErrorCode SshSession::runBoundedPublicCommand(const ServerCredentials &credentia
     // This API is only for public bootstrap/receipt commands. Payloads belong
     // in uploadPrivateFileToHost, never interpolated into this command.
     qDebug().noquote() << "SshSession::twoHopPublicCommand" << command;
-    return m_sshClient.executeBoundedCommand(command, cbReadStdOut);
+    return m_sshClient.executeBoundedCommand(command, cbReadStdOut, cbReadStdErr);
 }
 
 ErrorCode SshSession::uploadFileToHost(const ServerCredentials &credentials, const QByteArray &data, const QString &remotePath,

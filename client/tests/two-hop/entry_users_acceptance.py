@@ -14,6 +14,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two_hop"))
 from entry_users import EntryUsers
 from exit_protocol_data import canonical, create_wireguard, private_record, publish_record, publish_bytes
+from status_rpc import SOCKET_NAME, derive_key, query
 
 
 def run(args, data=None, check=True):
@@ -191,12 +192,10 @@ sys.exit(0 if reply==message else 3)
                 "--config", str(root / "listener.json"), "--material", str(root / "material.json"),
                 "--state-dir", str(listener_dir), "--users-dir", str(users_dir)], env)
             def applied(revision):
-                try:
-                    status = private_record(listener_dir / "status.json")
-                    return status.get("usersRevision") == revision and status.get(
-                        "usersConfigDigest") == owner.desired()["configDigest"]
-                except FileNotFoundError:
-                    return False
+                status = query(listener_dir / SOCKET_NAME,
+                               derive_key(canonical({"spec": spec, "material": material})))
+                return status is not None and status.get("usersRevision") == revision and status.get(
+                    "usersConfigDigest") == owner.desired()["configDigest"]
             wait(lambda: applied("0"), "entry_user_initial_listener", listener)
             if openvpn:
                 wait(lambda: b"inet 10.201.0.1" in run(

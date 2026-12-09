@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two_hop"))
 from gateway_runtime import Gateway, Processes, Spec, private_json, save_private, take_lock
+from status_rpc import query as query_status
 from test_client_config import WG, OVPN
 
 PAIR = "11223344-5566-7788-9900-aabbccddeeff"
@@ -71,11 +72,13 @@ class GatewayRuntimeTest(unittest.TestCase):
             directory = Path(temporary)
             events = []
             gateway = Gateway(Spec(config()), directory, FakeProcesses(events), FakeAdmission(events))
+            gateway.status_server.start()
+            self.addCleanup(gateway.status_server.stop)
             for reason in ("ready", "exit-readiness-failed", "transit-unconfirmed"):
                 with self.subTest(reason=reason), patch("health.probe_result", return_value=reason):
                     healthy = gateway.check_health()
                     gateway.status(healthy, False)
-                    status = private_json(directory / "status.json")
+                    status = query_status(directory / "status.sock", gateway.spec.health_key)
                     self.assertEqual(status["hopDiagnostic"], reason)
                     self.assertEqual(path_diagnostic(True, status, gateway.spec.pair_id,
                                                      gateway.instance_id, status["observedMonotonicMs"]), reason)
@@ -83,7 +86,8 @@ class GatewayRuntimeTest(unittest.TestCase):
                     self.assertNotIn("client", status)
             gateway.hop_diagnostic = "ready"
             gateway.status(False, False)  # A stopped gateway must not retain a ready diagnosis.
-            self.assertEqual(private_json(directory / "status.json")["hopDiagnostic"], "unknown")
+            self.assertEqual(query_status(directory / "status.sock", gateway.spec.health_key)["hopDiagnostic"],
+                             "unknown")
 
     def test_startup_grace_does_not_hide_disappearance_of_live_interface(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -165,10 +169,12 @@ class GatewayRuntimeTest(unittest.TestCase):
             directory = Path(temporary)
             events = []
             gateway = Gateway(Spec(config()), directory, FakeProcesses(events), FakeAdmission(events), lambda: True)
+            gateway.status_server.start()
+            self.addCleanup(gateway.status_server.stop)
             self.assertFalse(gateway.step())
             self.assertEqual(events[:3], ["closed", "stop-client", "start-client"])
             self.assertEqual(events[-1], "closed")
-            status = private_json(directory / "status.json")
+            status = query_status(directory / "status.sock", gateway.spec.health_key)
             self.assertTrue(status["hopHealthy"])
             self.assertFalse(status["admitted"])
             save_private(directory / "control.json", {"version": 1, "pairId": PAIR, "admit": True})

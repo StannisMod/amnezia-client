@@ -7692,6 +7692,10 @@ Exit: %3
         <translation>နှစ်ဆင့်စနစ် ဖြန့်ချိတပ်ဆင်မှုအဆင့် မအောင်မြင်ပါ။ သိမ်းထားသော လုပ်ဆောင်မှုကို ထပ်ကြိုးစားနိုင်သည်။</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation type="unfinished">%1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>မပြီးသေးသော သီးသန့်ပရိုဖိုင် ထုတ်ယူမှုကို မသိမ်းနိုင်ပါ။</translation>
     </message>

@@ -126,7 +126,8 @@ class ExitRuntimeTest(unittest.TestCase):
             return SimpleNamespace(returncode=0)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
-            identity = {"pairId": spec.pair, "adminKey": "fixture", "signingKey": "fixture"}
+            identity = {"pairId": spec.pair, "adminKey": base64.b64encode(b"a" * 32).decode(),
+                        "signingKey": base64.b64encode(b"s" * 32).decode()}
             publish_bytes(path / "server.conf", spec.server_config().encode())
             with patch.dict(os.environ, {"AMNEZIA_TWO_HOP_EXIT_NAMESPACE": spec.pair}), \
                     patch("exit_runtime.private_record", return_value=identity), \

@@ -8607,6 +8607,10 @@ Exit: %3
         <translation>Ошибка этапа двухузловой установки. Сохранённую операцию можно повторить.</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation>Этап: %1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>Не удалось сохранить незавершённый экспорт приватного профиля.</translation>
     </message>

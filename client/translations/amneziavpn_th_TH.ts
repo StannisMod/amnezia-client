@@ -7692,6 +7692,10 @@ Exit: %3
         <translation>ขั้นตอนการติดตั้งแบบสองฮอปล้มเหลว สามารถลองการดำเนินการที่บันทึกไว้อีกครั้งได้</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation type="unfinished">%1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>ไม่สามารถบันทึกการส่งออกโปรไฟล์ส่วนตัวที่ค้างอยู่ได้</translation>
     </message>

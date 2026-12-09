@@ -7692,6 +7692,10 @@ Exit: %3
         <translation>مرحله‌ای از استقرار دوپرشی ناموفق بود. می‌توان عملیات ذخیره‌شده را دوباره امتحان کرد.</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation type="unfinished">%1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>ذخیره عملیات ناتمام صدور پروفایل خصوصی ممکن نیست.</translation>
     </message>

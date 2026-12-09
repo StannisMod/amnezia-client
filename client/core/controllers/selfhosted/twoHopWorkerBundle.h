@@ -20,6 +20,8 @@ struct TwoHopStagedTransfer {
     QString workers;
     QString state;
     QString cleanupCommand;
+    // Token-validated stderr category from a failed staging/bootstrap command.
+    QString diagnostic;
     SecureQSettings *settings = nullptr;
     QString journalKey, requestDigest;
 

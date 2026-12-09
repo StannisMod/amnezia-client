@@ -7708,6 +7708,10 @@ Exit: %3
         <translation>فشلت خطوة في نشر الاتصال ذي القفزتين. يمكن إعادة محاولة العملية المحفوظة.</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation type="unfinished">%1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>يتعذر حفظ عملية تصدير ملف الإعداد الخاص المعلّقة.</translation>
     </message>

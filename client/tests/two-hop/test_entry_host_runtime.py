@@ -1,5 +1,7 @@
+import base64
 import copy
 import hashlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -9,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two
 from exit_protocol_data import canonical, publish_record
 from gateway_runtime import save_private
 from host_runtime import MaterialEntryRuntime, PAIR_LABEL, ROLE_LABEL
+from status_fixture import ServedStatus
 import test_entry_material_job as material_fixture
 from test_gateway_runtime import config
 
@@ -44,6 +47,27 @@ class EntryHostRuntimeTest(unittest.TestCase):
                      "entryProtocol": self.entry_protocol, "entryPort": material["protocolSpec"]["port"],
                      "entryTransport": self.transport})
         self.owner = MaterialEntryRuntime(self.request, self.directory, self.material.docker, clock=lambda: 100)
+
+    def publish_gateway_status(self, status):
+        """Serve a gateway status record over the authenticated in-memory API."""
+        if getattr(self, "gateway_api", None) is None:
+            self.owner.gateway_state.mkdir(mode=0o700, exist_ok=True)
+            gateway = json.loads((self.directory / "gateway.json").read_text())
+            self.gateway_api = ServedStatus(self, self.owner.gateway_state,
+                                            base64.b64decode(gateway["health"]["key"]))
+        self.gateway_api.publish(status)
+        return status
+
+    def publish_listener_status(self, status):
+        """Serve a listener status record; the key derives from the material."""
+        if getattr(self, "listener_api", None) is None:
+            from exit_protocol_data import private_record
+            from status_rpc import derive_key
+            record = private_record(self.directory / "entry-material" / "material.json")
+            self.listener_api = ServedStatus(self, self.owner.listener_work,
+                derive_key(canonical({"spec": record["spec"], "material": record["material"]})))
+        self.listener_api.publish(status)
+        return status
 
     def test_constructor_has_no_publication_and_no_prestaged_volume(self):
         self.assertFalse(self.owner.listener_path.exists())
@@ -137,20 +161,18 @@ class EntryHostRuntimeTest(unittest.TestCase):
         self.owner.close_control()
         status = {"version": 1, "pairId": self.owner.pair_id, "instanceId": self.request["operationId"],
                   "observedMonotonicMs": 100000, "adapterGeneration": 1, "hopHealthy": True, "admitted": False}
-        publish_record(self.owner.gateway_state / "status.json", status)
+        self.publish_gateway_status(status)
         self.assertEqual(self.owner.status(), status)
         for code in ("ready", "exit-readiness-failed", "transit-unconfirmed"):
             diagnostic_status = {**status, "hopHealthy": code == "ready", "hopDiagnostic": code}
-            publish_record(self.owner.gateway_state / "status.json", diagnostic_status)
+            self.publish_gateway_status(diagnostic_status)
             self.assertEqual(self.owner.status(), diagnostic_status)
             self.assertEqual(self.owner.diagnostic(), (code, self.request["operationId"]))
-        publish_record(self.owner.gateway_state / "status.json",
-                       {**diagnostic_status, "observedMonotonicMs": 95000})
+        self.publish_gateway_status({**diagnostic_status, "observedMonotonicMs": 95000})
         self.assertEqual(self.owner.diagnostic(), ("stale", self.request["operationId"]))
-        publish_record(self.owner.gateway_state / "status.json",
-                       {**diagnostic_status, "hopDiagnostic": "SECRET remote tool output"})
+        self.publish_gateway_status({**diagnostic_status, "hopDiagnostic": "SECRET remote tool output"})
         self.assertEqual(self.owner.diagnostic(), ("unknown", self.request["operationId"]))
-        publish_record(self.owner.gateway_state / "status.json", {**status, "instanceId": self.owner.pair_id})
+        self.publish_gateway_status({**status, "instanceId": self.owner.pair_id})
         self.assertIsNone(self.owner.status())
         for changes in ({"Privileged": True}, {"CapAdd": ["NET_ADMIN", "NET_BIND_SERVICE", "SYS_ADMIN"]},
                         {"ReadonlyRootfs": False}, {"NetworkMode": "host"}, {"Sysctls": {}}):
@@ -203,15 +225,15 @@ class EntryHostRuntimeTest(unittest.TestCase):
             self.owner.users_directory.mkdir(mode=0o700)
             desired = self.owner.users_owner().desired()
             status.update(usersRevision=desired["revision"], usersConfigDigest=desired["configDigest"])
-        publish_record(self.owner.listener_work / "status.json", status)
+        self.publish_listener_status(status)
         self.assertTrue(self.owner.listener_running(container))
         for changes in ({"observedMonotonicMs": 0}, {"instanceId": self.request["pairId"]},
                         {"binding": "f" * 64}, {"ready": True}):
-            publish_record(self.owner.listener_work / "status.json", {**status, **changes})
+            self.publish_listener_status({**status, **changes})
             self.assertFalse(self.owner.listener_running(container))
         if self.owner.users_supported:
             for changes in ({"usersRevision": "1"}, {"usersConfigDigest": "f" * 64}):
-                publish_record(self.owner.listener_work / "status.json", {**status, **changes})
+                self.publish_listener_status({**status, **changes})
                 self.assertFalse(self.owner.listener_running(container))
 
 
@@ -241,8 +263,7 @@ class ShadowsocksEntryHostRuntimeTest(OpenVpnUdpEntryHostRuntimeTest):
         status = {**self.owner.listener_config, "processesRunning": True,
                   "instanceId": instance, "observedMonotonicMs": 100000,
                   "usersRevision": old["revision"], "usersConfigDigest": old["configDigest"]}
-        path = self.owner.listener_work / "status.json"
-        publish_record(path, status)
+        self.publish_listener_status(status)
         self.assertTrue(self.owner.listener_running(container))
         action = {"version": 1, "baseDigest": owner.binding, "operationId": str(uuid.uuid4()),
                   "expectedRevision": "0", "action": "rotate-shared",
@@ -263,9 +284,9 @@ class ShadowsocksEntryHostRuntimeTest(OpenVpnUdpEntryHostRuntimeTest):
                         {"observedMonotonicMs": 95000},
                         {"instanceId": str(uuid.uuid4())}):
             with self.subTest(changes=changes):
-                publish_record(path, {**current, **changes})
+                self.publish_listener_status({**current, **changes})
                 self.assertFalse(self.owner.listener_running(container))
-        publish_record(path, current)
+        self.publish_listener_status(current)
         self.assertTrue(self.owner.listener_running(container))
 
     def test_bound_targets_rendered_on_restart_and_template_refused(self):

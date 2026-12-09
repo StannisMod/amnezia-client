@@ -19,6 +19,7 @@ from exit_protocol_data import canonical, private_record, publish_bytes, publish
 from gateway_runtime import private_bytes, private_v4, require, spawn_bound
 from import_staged import check_directory
 from network_policy import interface
+import status_rpc
 
 TABLE = "amnezia_two_hop_exit"
 
@@ -216,11 +217,23 @@ def _serve(spec, identity_path, directory):
                     and info.st_mode & 0o7777 == 0o600
                     and private_bytes(path, maximum=131072) == expected,
                     "exit_runtime_private_file_conflict")
-    if os.path.lexists(directory / "status.json"):
-        old = private_record(directory / "status.json")
+    if os.path.lexists(directory / status_rpc.SOCKET_NAME):
+        # A SIGKILLed previous instance leaves a socket that only refuses
+        # connections; only a genuine socket file may be replaced here.
+        require(stat.S_ISSOCK(os.lstat(directory / status_rpc.SOCKET_NAME).st_mode),
+                "exit_runtime_status_socket_conflict")
+        (directory / status_rpc.SOCKET_NAME).unlink()
+    legacy_status = directory / "status.json"
+    if os.path.lexists(legacy_status):
+        # Superseded constant-fsync status publication from older bundles.
+        old = private_record(legacy_status)
         require(old.get("pairId") == spec.pair and old.get("binding") == spec.binding
                 and old.get("materialDigest") == spec.digest, "exit_runtime_status_conflict")
-    children, policy, health_address, status_owned = [], False, False, False
+        legacy_status.unlink()
+    # In-memory status API: no disk writes while running (HDD hosts).
+    status_server = status_rpc.StatusServer(directory / status_rpc.SOCKET_NAME,
+                                            status_rpc.decode_key(identity["adminKey"]))
+    children, policy, health_address = [], False, False
     dns = None
     owned_files = set()
     stop = False
@@ -230,6 +243,7 @@ def _serve(spec, identity_path, directory):
     signal.signal(signal.SIGTERM, halt)
     signal.signal(signal.SIGINT, halt)
     try:
+        status_server.start()
         policy = True
         run(["nft", "-f", "-"], spec.policy().encode())
         server_path = directory / "server.conf"
@@ -263,8 +277,8 @@ def _serve(spec, identity_path, directory):
                     "exit_runtime_child_failed")
             dns.sync()
             # Public process observation only; never a readiness/admission lease.
-            status_owned = True
-            publish_record(directory / "status.json", {
+            # Published to memory and served over the authenticated status API.
+            status_server.publish({
                 "version": 1, "pairId": spec.pair, "binding": spec.binding,
                 "materialDigest": spec.digest, "processesRunning": True,
                 "instanceId": instance,
@@ -274,8 +288,7 @@ def _serve(spec, identity_path, directory):
             })
             time.sleep(0.5)
     finally:
-        if status_owned:
-            (directory / "status.json").unlink(missing_ok=True)
+        status_server.stop()
         if dns is not None:
             dns.stop()
         for child in reversed(children):

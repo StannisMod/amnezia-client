@@ -123,7 +123,12 @@ SshCommandResult PinnedSshSession::execute(const QString &command, int timeoutMs
                 if (result.output.size() + size > outputLimit) { result.error = "output_limit"; return result; }
                 result.output.append(buffer, size);
             } else {
-                // Drain stderr concurrently without retaining/logging server secrets.
+                // Retain only a bounded stderr tail for fixed-category failure
+                // diagnostics; it is never logged and must be token-validated
+                // by the caller before display.
+                result.diagnostic.append(buffer, size);
+                if (result.diagnostic.size() > 1024)
+                    result.diagnostic.remove(0, result.diagnostic.size() - 1024);
                 diagnosticBytes += size; if (diagnosticBytes > 4 * 1024 * 1024) { result.error = "diagnostic_limit"; return result; }
             }
         }

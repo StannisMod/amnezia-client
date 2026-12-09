@@ -24,6 +24,7 @@ SCRIPTS = Path(os.environ.get("AMNEZIA_TWO_HOP_WORKER_DIR",
 HELPERS = Path(os.environ.get("AMNEZIA_TWO_HOP_HELPER_DIR", "/artifacts"))
 sys.path.insert(0, str(SCRIPTS))
 from gateway_runtime import private_json, save_private
+import status_rpc
 from exit_proxy_config import render as render_exit_proxy
 from exit_protocol_data import canonical, initialize_wireguard, private_record
 
@@ -347,7 +348,10 @@ def scenario(protocol):
                         **os.environ, "AMNEZIA_TWO_HOP_ENTRY_NAMESPACE": PAIR,
                         "AMNEZIA_TWO_HOP_ENTRY_INSTANCE": str(uuid.uuid4()),
                     })
-                wait_for(lambda: entry_owner.poll() is None and (entry_state / "status.json").exists(),
+                entry_key = status_rpc.derive_key(canonical({"spec": entry_record["spec"],
+                                                             "material": entry_record["material"]}))
+                wait_for(lambda: entry_owner.poll() is None
+                         and status_rpc.query(entry_state / status_rpc.SOCKET_NAME, entry_key) is not None,
                          "production entry listener unavailable")
                 conf = directory / "client-first-leg.conf"
                 if entry_protocol == "amnezia-openvpn":
@@ -402,7 +406,9 @@ def scenario(protocol):
                     "--config", str(exit_config), "--material", str(directory / "material.json"),
                     "--identity", str(identity_path), "--state-dir", str(exit_directory)],
                     {**os.environ, "AMNEZIA_TWO_HOP_EXIT_NAMESPACE": PAIR})
-                wait_for(lambda: exit_owner.poll() is None and (exit_directory / "status.json").exists(),
+                wait_for(lambda: exit_owner.poll() is None
+                         and status_rpc.query(exit_directory / status_rpc.SOCKET_NAME,
+                                              base64.b64decode(private_identity["adminKey"])) is not None,
                          "production exit runtime failed to start")
                 spawn("exit", ["python3", "-c",
                     SERVER.replace("(udp,tcp,echo,private_echo)", "(private_echo,)")])
@@ -432,10 +438,8 @@ def scenario(protocol):
             def status():
                 if gateway.poll() is not None:
                     raise AssertionError("gateway runtime exited")
-                try:
-                    return private_json(state / "status.json")
-                except FileNotFoundError:
-                    return {}
+                return status_rpc.query(state / status_rpc.SOCKET_NAME,
+                                        base64.b64decode(spec["health"]["key"])) or {}
             def wait_device_ready():
                 if real_entry and entry_protocol == "amnezia-openvpn":
                     wait_for(lambda: ns("client", "python3", "-c", CLIENT_HEALTH,
@@ -585,13 +589,13 @@ add rule ip amnezia_runtime_fixture egress oifname "eth0" tcp dport TRANSPORT_PO
                       "adapter restart did not restore readiness")
             wait_device_ready()
             ns("client", "python3", "-c", PROBE)
-            # SIGKILL cannot run finally or rewrite status.json. Its independent
-            # kernel readiness lease must still close forwarding.
+            # SIGKILL cannot run finally or refresh the in-memory status. Its
+            # independent kernel readiness lease must still close forwarding.
+            previous_instance = status()["instanceId"]
             gateway.kill()
             gateway.wait(timeout=5)
             time.sleep(11)
             assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
-            previous_instance = private_json(state / "status.json")["instanceId"]
             gateway = spawn("entry", ["python3", str(SCRIPTS / "gateway_runtime.py"),
                 "--config", str(source), "--state-dir", str(state)], environment)
             wait_for(lambda: status().get("admitted") is True
@@ -601,13 +605,16 @@ add rule ip amnezia_runtime_fixture egress oifname "eth0" tcp dport TRANSPORT_PO
             ns("client", "python3", "-c", PROBE)
             gateway.terminate()
             gateway.wait(timeout=15)
-            assert private_json(state / "status.json")["admitted"] is False
+            # A clean shutdown publishes the closed status and removes its
+            # status socket; the closed kernel state is proven by the probe.
+            assert gateway.returncode == 0
+            assert not (state / status_rpc.SOCKET_NAME).exists()
             assert ns("client", "python3", "-c", PROBE, check=False).returncode != 0
             if real_exit:
                 exit_owner.terminate()
                 exit_owner.wait(timeout=15)
                 assert exit_owner.returncode == 0
-                assert not (exit_directory / "status.json").exists()
+                assert not (exit_directory / status_rpc.SOCKET_NAME).exists()
                 assert not (exit_directory / "health.json").exists()
                 assert ns("exit", "ip", "link", "show", "dev",
                           "exitwg" if protocol == "amnezia-wireguard" else "exitawg",

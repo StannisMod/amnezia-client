@@ -8,6 +8,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_ipv6_network_prepare.py")
     add_test(NAME TwoHopWorkerBundleConsistencyTest
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/two-hop/test_worker_bundle_consistency.py")
+    add_test(NAME TwoHopStatusRpcTest
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/two-hop/test_status_rpc.py")
 endif()
 
 function(amnezia_copy_runtime_dlls)

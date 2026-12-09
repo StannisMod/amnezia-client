@@ -7692,6 +7692,10 @@ Exit: %3
         <translation>2홉 배포 단계가 실패했습니다. 저장된 작업을 다시 시도할 수 있습니다.</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation type="unfinished">%1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>대기 중인 비공개 프로필 내보내기 작업을 저장할 수 없습니다.</translation>
     </message>

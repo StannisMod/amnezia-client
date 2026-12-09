@@ -22,6 +22,7 @@ import uuid
 from client_config import PROTOCOLS, address, render
 from health import Admission
 from network_policy import interface, plan
+import status_rpc
 
 ENTRY_INTERFACES = {
     "amnezia-awg": "awg0", "amnezia-awg2": "awg0", "amnezia-wireguard": "wg0",
@@ -264,6 +265,9 @@ class Gateway:
         require(str(uuid.UUID(self.instance_id)) == self.instance_id and uuid.UUID(self.instance_id).int,
                 "invalid_gateway_instance")
         self.adapter_generation = 0
+        # In-memory status API: no periodic disk writes (HDD hosts).
+        self.status_server = status_rpc.StatusServer(directory / status_rpc.SOCKET_NAME,
+                                                     spec.health_key)
         # Proxy first legs give clients no pair address, so there is nothing
         # local to reach; those clients resolve through the exit resolver.
         from dns_runtime import PROXY_PROTOCOLS
@@ -281,10 +285,11 @@ class Gateway:
         return self.hop_diagnostic == "ready"
 
     def status(self, healthy, admitted):
-        # A file is diagnostic evidence, not a permanent readiness receipt. The
-        # host owner must also check this instance's liveness/freshness; SIGKILL
-        # cannot update the file, while the independent kernel lease still ends.
-        save_private(self.directory / "status.json", {
+        # In-memory diagnostic evidence, not a permanent readiness receipt. The
+        # host owner must also check this instance's liveness/freshness; a
+        # SIGKILLed supervisor cannot refresh the record, so the status API
+        # stops answering while the independent kernel lease still ends.
+        self.status_server.publish({
             "version": 1, "pairId": self.spec.pair_id, "instanceId": self.instance_id,
             "observedMonotonicMs": int(time.monotonic() * 1000),
             "adapterGeneration": self.adapter_generation,
@@ -324,6 +329,7 @@ class Gateway:
         return admitted
 
     def run(self):
+        self.status_server.start()
         try:
             while not self.stop_event.is_set():
                 try:
@@ -342,6 +348,7 @@ class Gateway:
                 self.admission.close()
                 self.status(False, False)
             finally:
+                self.status_server.stop()
                 if self.dns is not None:
                     self.dns.stop()
                 self.processes.stop()

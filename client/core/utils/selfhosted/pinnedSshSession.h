@@ -22,6 +22,9 @@ struct SshCommandResult {
     QByteArray output;
     int exitCode = -1;
     QString error;
+    // Bounded stderr tail. Never logged; callers must validate it against the
+    // fixed two-hop failure-token pattern before displaying anything.
+    QByteArray diagnostic;
     bool succeeded() const { return error.isEmpty() && exitCode == 0; }
 };
 class PinnedSshSession {

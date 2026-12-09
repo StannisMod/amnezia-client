@@ -41,6 +41,9 @@ namespace libssh {
         ErrorCode uploadPrivateFile(const QString &remotePath, const QByteArray &data);
         ErrorCode executeBoundedCommand(const QString &data,
                                        const std::function<ErrorCode (const QString &, Client &)> &cbReadStdOut);
+        ErrorCode executeBoundedCommand(const QString &data,
+                                       const std::function<ErrorCode (const QString &, Client &)> &cbReadStdOut,
+                                       const std::function<ErrorCode (const QString &, Client &)> &cbReadStdErr);
         ErrorCode getDecryptedPrivateKey(const ServerCredentials &credentials, QString &decryptedPrivateKey, const std::function<QString()> &passphraseCallback);
     private:
         ErrorCode closeChannel();

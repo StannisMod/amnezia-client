@@ -7698,6 +7698,10 @@ Exit: %3
         <translation>Помилка етапу двовузлового встановлення. Збережену операцію можна повторити.</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation>Етап: %1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>Не вдалося зберегти незавершений експорт приватного профілю.</translation>
     </message>

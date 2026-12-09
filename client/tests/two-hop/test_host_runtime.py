@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import base64
 import copy
 import fcntl
 import json
@@ -11,6 +12,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server_scripts/two_hop"))
 from gateway_runtime import save_private
 from host_runtime import EntryRuntime, PAIR_LABEL, ROLE_LABEL
+from status_fixture import ServedStatus
 
 PAIR = "11223344-5566-7788-9900-aabbccddeeff"
 IMAGE = "registry.test/amnezia@sha256:" + "a" * 64
@@ -64,12 +66,17 @@ class HostRuntimeTest(unittest.TestCase):
         self.docker = FakeDocker()
         self.runtime = EntryRuntime(PAIR, self.directory, IMAGE, IMAGE, "amnezia-wireguard",
                                     51820, docker=self.docker, clock=lambda: 100)
+        # The in-memory status API is authenticated with the gateway health key.
+        status_key = base64.b64encode(b"h" * 32).decode()
+        save_private(self.directory / "gateway.json", {"version": 1, "pairId": PAIR,
+                                                       "health": {"key": status_key}})
+        self.status_api = ServedStatus(self, self.directory, base64.b64decode(status_key))
 
     def tearDown(self):
         self.temporary.cleanup()
 
     def status(self, **changes):
-        save_private(self.directory / "status.json", {
+        self.status_api.publish({
             "version": 1, "pairId": PAIR, "instanceId": "fixture-instance",
             "observedMonotonicMs": 100000, "hopHealthy": True, "admitted": False, **changes,
         })

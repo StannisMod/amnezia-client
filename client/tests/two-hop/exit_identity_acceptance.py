@@ -17,12 +17,22 @@ sys.path.insert(0, str(SCRIPTS))
 from bootstrap_workers import install
 from modules_roster import MODULES
 from gateway_runtime import private_json, save_private
+import status_rpc
 
 
 def call(*args):
     result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
     if result.returncode:
-        raise RuntimeError("exit_identity_fixture_command_failed: " + args[0])
+        # Surface only fixed failure categories from the failing command's
+        # stderr; arbitrary text, tool output and secrets stay discarded.
+        import re
+        if b"Traceback" in result.stderr:
+            # Local synthetic fixture: a payload-free traceback (file/line
+            # only) keeps failures diagnosable without exposing material.
+            print(result.stderr.decode(errors="replace"), flush=True)
+        tokens = re.findall(rb"two_hop_[a-z0-9_]+(?::[a-z0-9_]+)?", result.stderr)
+        category = ":" + tokens[-1].decode() if tokens else ":" + args[0]
+        raise RuntimeError("exit_identity_fixture_command_failed" + category)
     return result.stdout
 
 
@@ -156,12 +166,15 @@ print(json.dumps({'running':container is not None and container['State']['Runnin
                 assert started_entry_service["desiredRunning"] and not started_entry_service["complete"]
                 entry_unit = "amnezia-two-hop-" + entry_pair + "-entry.service"
                 gateway_name = "amnezia-two-hop-" + entry_pair + "-gateway"
+                gateway_key = base64.b64decode(json.loads(
+                    (entry_state / "gateway.json").read_bytes())["health"]["key"])
                 deadline = time.monotonic() + 40
                 while True:
-                    if (entry_state / "gateway-runtime-state/status.json").exists():
-                        observed_entry = private_json(entry_state / "gateway-runtime-state/status.json")
-                        if observed_entry.get("hopHealthy") is False and observed_entry.get("admitted") is False:
-                            break
+                    observed_entry = status_rpc.query(
+                        entry_state / "gateway-runtime-state" / status_rpc.SOCKET_NAME, gateway_key)
+                    if observed_entry is not None and observed_entry.get("hopHealthy") is False \
+                            and observed_entry.get("admitted") is False:
+                        break
                     assert time.monotonic() < deadline, "entry supervisor did not reach closed unhealthy state"
                     time.sleep(0.2)
                 assert not private_json(entry_state / "gateway-runtime-state/control.json")["admit"]

@@ -686,6 +686,38 @@ bool TwoHopInstallUiController::recover(const QString &pairId, const QJsonObject
     return true;
 }
 
+namespace {
+QString twoHopStepName(TwoHopOperation::Step step)
+{
+    switch (step) {
+    case TwoHopOperation::Step::Preflight: return QStringLiteral("preflight");
+    case TwoHopOperation::Step::PrepareExit: return QStringLiteral("prepare-exit");
+    case TwoHopOperation::Step::PrepareEntry: return QStringLiteral("prepare-entry");
+    case TwoHopOperation::Step::Verify: return QStringLiteral("verify");
+    case TwoHopOperation::Step::Activate: return QStringLiteral("activate");
+    case TwoHopOperation::Step::Complete: return QStringLiteral("complete");
+    case TwoHopOperation::Step::RemoveEntry: return QStringLiteral("remove-entry");
+    case TwoHopOperation::Step::RemoveExit: return QStringLiteral("remove-exit");
+    case TwoHopOperation::Step::Removed: return QStringLiteral("removed");
+    }
+    return QString();
+}
+
+// The saved journal keeps the failing step; the result carries the fixed
+// failure token collected from worker stderr (already regex-validated).
+QString twoHopStepError(const std::optional<TwoHopDeploymentJournal> &journal,
+    const TwoHopWorkerResult &result)
+{
+    QString error = QObject::tr("Two-hop step failed. The saved operation can be retried.");
+    const auto step = journal ? twoHopStepName(journal->operation().step) : QString();
+    if (!step.isEmpty())
+        error += "\n" + QObject::tr("Step: %1").arg(step);
+    if (!result.diagnostic.isEmpty())
+        error += "\n" + result.diagnostic;
+    return error;
+}
+}
+
 void TwoHopInstallUiController::advance()
 {
     if (m_busy || m_pairId.isEmpty())
@@ -763,7 +795,7 @@ void TwoHopInstallUiController::advance()
                     && (current->operation().step == TwoHopOperation::Step::RemoveEntry
                         || current->operation().step == TwoHopOperation::Step::RemoveExit);
                 finish(result.error == ErrorCode::NoError || removing ? QString()
-                    : tr("Two-hop step failed. The saved operation can be retried."));
+                    : twoHopStepError(current, result));
                 // The pair just became (or already is) complete: make sure the
                 // public admin-recovery record exists on the entry host.
                 publishAdminRecoveryIfNeeded();

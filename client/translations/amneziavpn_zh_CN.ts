@@ -7692,6 +7692,10 @@ Exit: %3
         <translation>双跳部署步骤失败。可以重试已保存的操作。</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation type="unfinished">%1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>无法保存待处理的私密配置文件导出操作。</translation>
     </message>

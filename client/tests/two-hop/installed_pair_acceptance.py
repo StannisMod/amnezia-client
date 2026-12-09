@@ -106,6 +106,10 @@ def main():
                     time.sleep(0.15)
                     continue
                 category = re.search(rb"installed_pair_host_failed:([a-zA-Z0-9_]{1,100})", result.stderr)
+                if category is None:
+                    # The fixture hid the failure class; its stderr traceback
+                    # is the only local evidence (payload-free by design).
+                    print(result.stderr.decode(errors="replace"), flush=True)
                 raise RuntimeError("installed_pair_host_request_failed"
                                    + (":" + category[1].decode() if category else ""))
 
@@ -179,17 +183,41 @@ def main():
         if sys.exc_info()[0] is not None:
             for role, container in hosts.items():
                 diagnostics = call(["exec", container, "python3", "-c", """
-import json,re,subprocess
+import importlib.util,json,re,subprocess
 from pathlib import Path
 pair='11223344-5566-7788-9900-aabbccddeeff'
-root=Path('/opt/amnezia/two-hop')/pair/'state'
+base=Path('/opt/amnezia/two-hop')/pair
+root=base/'state'
 output={}
-for name in ('gateway-runtime-state/status.json','entry-listener-state/status.json'):
-    path=root/name
-    if path.exists():
-        value=json.loads(path.read_bytes())
-        output[name]={k:value[k] for k in ('version','hopHealthy','admitted','processesRunning',
-            'adapterGeneration','observedMonotonicMs') if k in value}
+fields=('version','hopHealthy','admitted','processesRunning','usersRevision',
+    'adapterGeneration','observedMonotonicMs')
+def load(module,name):
+    for candidate in sorted((base/'workers').glob('*/'+name)):
+        spec=importlib.util.spec_from_file_location(module,str(candidate))
+        loaded=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(loaded)
+        return loaded
+    return None
+status_rpc=load('status_rpc','status_rpc.py')
+protocol=load('exit_protocol_data','exit_protocol_data.py')
+if status_rpc is not None:
+    try:
+        key=status_rpc.decode_key(json.loads((root/'gateway.json').read_bytes())['health']['key'])
+        value=status_rpc.query(root/'gateway-runtime-state'/status_rpc.SOCKET_NAME,key)
+        if value is not None:
+            output['gateway-runtime-state/status']={k:value[k] for k in fields if k in value}
+    except Exception:
+        output['gateway-runtime-state/status']='unavailable'
+    if protocol is not None:
+        try:
+            record=json.loads((root/'entry-material'/'material.json').read_bytes())
+            key=status_rpc.derive_key(protocol.canonical(
+                {'spec':record['spec'],'material':record['material']}))
+            value=status_rpc.query(root/'entry-listener-state'/status_rpc.SOCKET_NAME,key)
+            if value is not None:
+                output['entry-listener-state/status']={k:value[k] for k in fields if k in value}
+        except Exception:
+            output['entry-listener-state/status']='unavailable'
 names=subprocess.run(['docker','container','ls','-a','--format','{{.Names}}'],
     stdout=subprocess.PIPE).stdout.decode().splitlines()
 for name in names:

@@ -51,6 +51,13 @@ public:
     ErrorCode runBoundedPublicCommand(const ServerCredentials &credentials, const QString &command,
         const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdOut);
 
+    // Same bounded public command, additionally collecting stderr for
+    // fixed-category failure diagnostics. Callers must validate any retained
+    // stderr before showing it: only known two-hop failure tokens are safe.
+    ErrorCode runBoundedPublicCommand(const ServerCredentials &credentials, const QString &command,
+        const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdOut,
+        const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdErr);
+
 private:
     libssh::Client m_sshClient;
 };

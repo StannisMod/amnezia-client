@@ -4,6 +4,7 @@
 The fixture image only sleeps. Health receipts are synthetic. No host Docker
 socket, network or credentials are mounted into this disposable container.
 """
+import base64
 import json
 import hashlib
 import os
@@ -16,6 +17,7 @@ import uuid
 
 sys.path.insert(0, "/src/client/server_scripts/two_hop")
 from gateway_runtime import save_private
+from status_rpc import SOCKET_NAME, StatusServer, decode_key
 from host_runtime import Docker, EntryRuntime, PAIR_LABEL, ROLE_LABEL
 from host_job import HostJob
 
@@ -66,24 +68,41 @@ def main():
             call("docker", "volume", "create", "--label", PAIR_LABEL + "=" + pair,
                  "--label", ROLE_LABEL + "=entry-data", runtime.volume)
 
+            health_key = base64.b64encode(bytes(range(32))).decode()
+            save_private(state / "gateway.json", {"health": {"key": health_key}})
+            # The in-container runtime publishes status to memory and serves
+            # it from an authenticated socket; a stopped owner leaves no
+            # readable record, so readiness fail-closes instead of going stale.
+            status_server = StatusServer(state / SOCKET_NAME, decode_key(health_key))
+            server_online = False
+
             def ready():
-                save_private(state / "status.json", {
+                nonlocal server_online
+                if not server_online:
+                    status_server.start()
+                    server_online = True
+                status_server.publish({
                     "version": 1, "pairId": pair, "instanceId": str(uuid.uuid4()),
                     "observedMonotonicMs": int(time.monotonic() * 1000),
                     "hopHealthy": True, "admitted": False,
                 })
 
+            def dead():
+                nonlocal server_online
+                status_server.stop()
+                server_online = False
+
             # Gateway creation never starts a listener or activates admission.
             request = {"version": 1, "pairId": pair, "operationId": str(uuid.uuid4()),
                        "workerBundle": "0" * 64,
-                       "gatewayDigest": hashlib.sha256(b"{}").hexdigest(),
+                       "gatewayDigest": hashlib.sha256(
+                           (state / "gateway.json").read_bytes()).hexdigest(),
                        "topologyDigest": "0" * 64,
                        "revision": "3", "step": "prepare-entry", "runtime": {
                            "gatewayImage": image, "entryImage": image,
                            "entryProtocol": "amnezia-wireguard", "entryPort": 51820,
                            "entryTransport": "udp",
                        }}
-            save_private(state / "gateway.json", {})
             assert HostJob(state).run_once(request)["complete"] is False
             assert docker.inspect(runtime.entry_name) is None
             ready()
@@ -98,13 +117,16 @@ def main():
             call("docker", "exec", runtime.entry_name, "sh", "-c",
                  "echo synthetic-persistent-state > /opt/amnezia/wireguard/fixture")
             old_gateway_id = gateway["Id"]
+            # A graceful runtime shutdown closes its status socket; readiness
+            # must fail closed while the owner is gone.
+            dead()
             call("docker", "stop", "--time", "1", runtime.gateway_name)
             # The listener still owns the old netns: restarting only the owner
             # with its unchanged container ID cannot repair this dependency.
             assert docker.inspect(runtime.entry_name)["State"]["Running"]
             assert runtime.reconcile_closed() is False
             assert docker.inspect(runtime.entry_name) is None
-            assert not (state / "status.json").exists()
+            assert not (state / SOCKET_NAME).exists()
             gateway = docker.inspect(runtime.gateway_name)
             assert gateway["Id"] == old_gateway_id
             ready()

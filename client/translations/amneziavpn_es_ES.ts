@@ -7695,6 +7695,10 @@ Salida: %3
         <translation>Ha fallado un paso del despliegue de dos saltos. Se puede reintentar la operación guardada.</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation type="unfinished">%1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>No se puede guardar la exportación de perfil privado pendiente.</translation>
     </message>

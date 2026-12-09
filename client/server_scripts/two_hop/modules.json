@@ -4,6 +4,7 @@
     "client_config.py",
     "dns_runtime.py",
     "entry_material_job.py",
+    "entry_runtime.py",
     "entry_user_material.py",
     "entry_users.py",
     "exit_identity_job.py",
@@ -20,6 +21,7 @@
     "import_staged.py",
     "network_policy.py",
     "openvpn_material.py",
+    "status_rpc.py",
     "xray_material.py"
   ],
   "delivery": [
@@ -42,6 +44,7 @@
     "import_staged.py",
     "network_policy.py",
     "openvpn_material.py",
+    "status_rpc.py",
     "xray_material.py"
   ]
 }

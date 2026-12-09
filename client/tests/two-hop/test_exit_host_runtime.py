@@ -15,6 +15,7 @@ from exit_material_job import validate
 from exit_protocol_data import canonical, initialize_wireguard
 from gateway_runtime import save_private
 from host_runtime import ExitRuntime
+from status_fixture import ServedStatus
 from test_exit_protocol_data import spec
 
 
@@ -127,14 +128,18 @@ class ExitHostRuntimeTest(unittest.TestCase):
 
         self.docker = Docker()
         self.runtime = ExitRuntime(self.directory, self.request["imageId"], self.config, self.docker)
+        # The exit runtime serves status over the authenticated in-memory API
+        # with the identity adminKey staged above (b"a" * 32).
+        self.status_api = ServedStatus(self, self.runtime.work, b"a" * 32)
 
     def write_status(self, **changes):
         value = {"version": 1, "pairId": self.config["pairId"], "binding": self.config["binding"],
                  "materialDigest": self.config["materialDigest"],
                  "instanceId": self.docker.container["Config"]["Labels"][ExitRuntime.INSTANCE_LABEL],
-                 "processesRunning": True, "observedMonotonicMs": int(time.monotonic() * 1000)}
+                 "processesRunning": True, "observedMonotonicMs": int(time.monotonic() * 1000),
+                 "dnsEnabled": False, "dnsRunning": False}
         value.update(changes)
-        save_private(self.runtime.work / "status.json", value)
+        self.status_api.publish(value)
 
     def test_create_reconcile_recreate_and_remove_preserve_keys(self):
         material = (self.directory / "exit-material/material.json").read_bytes()

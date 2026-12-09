@@ -123,5 +123,11 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, TypeError):
+    except ValueError as error:
+        category = str(error)
+        # Fixed job categories only (require() tokens); anything else never
+        # reaches the client. SystemExit prints this to stderr.
+        raise SystemExit("two_hop_transfer_recovery_failed"
+                         + (":" + category if re.fullmatch(r"[a-z0-9_]+", category) else ""))
+    except (OSError, TypeError):
         raise SystemExit("two_hop_transfer_recovery_failed")

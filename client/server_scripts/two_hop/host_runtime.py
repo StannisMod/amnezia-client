@@ -107,6 +107,7 @@ class EntryRuntime:
             require(transport == "udp", "invalid_entry_transport")
         self.pair_id, self.directory = pair_id, Path(directory)
         self.gateway_state = self.directory
+        self.gateway_config_path = self.directory / "gateway.json"
         require(self.directory.is_absolute() and self.directory == self.directory.resolve(),
                 "unsafe_host_runtime_path")
         require(not any(character in str(self.directory) for character in (",", "\n", "\r", "\x00")),
@@ -155,9 +156,21 @@ class EntryRuntime:
         return ["--label", PAIR_LABEL + "=" + self.pair_id,
                 "--label", ROLE_LABEL + "=" + role]
 
+    def _query_gateway(self):
+        """Ask the gateway's in-memory status API; None on any doubt."""
+        from status_rpc import SOCKET_NAME, decode_key, query
+        try:
+            config = private_json(self.gateway_config_path)
+            key = decode_key(config["health"]["key"])
+            return query(self.gateway_state / SOCKET_NAME, key)
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+
     def status(self):
         try:
-            value = private_json(self.gateway_state / "status.json", maximum=4096)
+            value = self._query_gateway()
+            if value is None:
+                return None
             observed = value.get("observedMonotonicMs")
             fresh = type(observed) is int and 0 <= self.clock() * 1000 - observed < 5000
             return value if fresh and value.get("pairId") == self.pair_id \
@@ -169,6 +182,7 @@ class EntryRuntime:
     def create_gateway(self):
         ports = ("tcp", "udp") if self.protocol in ("amnezia-xray", "amnezia-ssxray") else (self.transport,)
         arguments = ["container", "create", "--name", self.gateway_name, "--restart", "no",
+                     "--log-driver", "none",
                      *self.labels("gateway"), "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
                      "--sysctl", "net.ipv4.ip_forward=1",
                      "--sysctl", "net.ipv4.conf.all.rp_filter=0",
@@ -266,6 +280,7 @@ class EntryRuntime:
                 "foreign_or_unstaged_entry_volume")
         self.docker.call([
             "container", "create", "--name", self.entry_name, "--restart", "no",
+            "--log-driver", "none",
             *self.labels("entry"), "--network", "container:" + gateway["Id"],
             "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
             "--mount", f"type=volume,source={self.volume},target={DATA_TARGETS[self.protocol]}",
@@ -537,11 +552,17 @@ class MaterialEntryRuntime(EntryRuntime):
         if status is None:
             return None
         gateway = self.owned(self.gateway_name, "gateway")
+        # hopDiagnostic and the optional DNS-in-chain fields are published by
+        # the gateway runtime when a DNS service is attached to this pair.
         return status if gateway is not None and gateway["State"]["Running"] \
             and status["instanceId"] == gateway["Config"]["Labels"][self.GATEWAY_INSTANCE_LABEL] \
-            and set(status) - {"hopDiagnostic"} == {"version", "pairId", "instanceId", "observedMonotonicMs",
-                                                   "adapterGeneration", "hopHealthy", "admitted"} \
-            and type(status["adapterGeneration"]) is int and status["adapterGeneration"] >= 0 else None
+            and set(status) - {"hopDiagnostic", "dnsEnabled", "dnsRunning", "dnsError"} == {
+                "version", "pairId", "instanceId", "observedMonotonicMs",
+                "adapterGeneration", "hopHealthy", "admitted"} \
+            and type(status["adapterGeneration"]) is int and status["adapterGeneration"] >= 0 \
+            and ("dnsEnabled" not in status or type(status["dnsEnabled"]) is bool) \
+            and ("dnsRunning" not in status or type(status["dnsRunning"]) is bool) \
+            and ("dnsError" not in status or isinstance(status["dnsError"], str)) else None
 
     def diagnostic(self):
         from health import path_diagnostic
@@ -550,7 +571,7 @@ class MaterialEntryRuntime(EntryRuntime):
             if gateway is None or not gateway["State"]["Running"]:
                 return "unknown", None
             instance = gateway["Config"]["Labels"][self.GATEWAY_INSTANCE_LABEL]
-            observation = private_json(self.gateway_state / "status.json", maximum=4096)
+            observation = self._query_gateway()
             return path_diagnostic(True, observation, self.pair_id, instance,
                                    int(self.clock() * 1000)), instance
         except (OSError, ValueError, TypeError, KeyError):
@@ -561,6 +582,7 @@ class MaterialEntryRuntime(EntryRuntime):
         instance = str(uuid.uuid4())
         arguments = [
             "container", "create", "--name", self.gateway_name, "--restart", "no",
+            "--log-driver", "none",
             *self.labels("gateway"), "--label", self.GATEWAY_CONFIG_LABEL + "=" + self.gateway_digest,
             "--label", self.GATEWAY_INSTANCE_LABEL + "=" + instance,
             "--env", "AMNEZIA_TWO_HOP_NAMESPACE=" + self.pair_id,
@@ -581,9 +603,14 @@ class MaterialEntryRuntime(EntryRuntime):
         self.docker.call([*arguments, self.gateway_image, *self.gateway_command])
 
     def listener_running(self, entry):
-        from exit_protocol_data import private_record
+        from exit_protocol_data import canonical
+        from status_rpc import SOCKET_NAME, derive_key, query
         try:
-            status = private_record(self.listener_work / "status.json")
+            key = derive_key(canonical({"spec": self.listener_material["spec"],
+                                        "material": self.listener_material["material"]}))
+            status = query(self.listener_work / SOCKET_NAME, key)
+            if status is None:
+                return False
             observed = status.get("observedMonotonicMs")
             fields = {"version", "pairId", "binding", "materialDigest", "instanceId",
                       "processesRunning", "observedMonotonicMs"}
@@ -617,7 +644,8 @@ class MaterialEntryRuntime(EntryRuntime):
             self.users_directory.mkdir(mode=0o700, exist_ok=True)
             check_directory(self.users_directory, os.geteuid())
         # A killed listener may leave only these exact owned private files.
-        require(set(path.name for path in self.listener_work.iterdir()) <= {"server.conf", "status.json"},
+        require(set(path.name for path in self.listener_work.iterdir())
+                <= {"server.conf", "status.json", "status.sock"},
                 "foreign_entry_listener_state")
         server = self.listener_work / "server.conf"
         if os.path.lexists(server):
@@ -653,9 +681,16 @@ class MaterialEntryRuntime(EntryRuntime):
             require(all(old.get(name) == self.listener_config[name]
                         for name in ("pairId", "binding", "materialDigest")), "entry_listener_status_changed")
             status.unlink()
+        status_socket = self.listener_work / "status.sock"
+        if os.path.lexists(status_socket):
+            # A SIGKILLed listener leaves a socket that only refuses
+            # connections; replace it, but never anything else.
+            require(stat.S_ISSOCK(os.lstat(status_socket).st_mode), "foreign_entry_listener_socket")
+            status_socket.unlink()
         instance = str(uuid.uuid4())
         arguments = [
             "container", "create", "--name", self.entry_name, "--restart", "no",
+            "--log-driver", "none",
             *self.labels("entry"), "--label", self.CONFIG_LABEL + "=" + self.listener_digest,
             "--label", self.INSTANCE_LABEL + "=" + instance,
             "--env", "AMNEZIA_TWO_HOP_ENTRY_NAMESPACE=" + self.pair_id,
@@ -878,18 +913,29 @@ class ExitRuntime:
         return container
 
     def status(self, container):
+        from exit_protocol_data import private_record
+        from status_rpc import SOCKET_NAME, decode_key, query
         try:
-            from exit_protocol_data import private_record
-            value = private_record(self.work / "status.json")
+            identity = private_record(self.directory / "exit-identity" / "identity.json")
+            key = decode_key(identity["adminKey"])
+            value = query(self.work / SOCKET_NAME, key)
+            if value is None:
+                return None
             observed = value.get("observedMonotonicMs")
-            return value if set(value) == {
+            # dnsEnabled/dnsRunning are always published by the runtime (the
+            # DNS-in-chain service may not be installed yet); dnsError appears
+            # only while the DNS service is failing to start.
+            return value if set(value) - {"dnsError"} == {
                 "version", "pairId", "binding", "materialDigest", "instanceId",
-                "processesRunning", "observedMonotonicMs"
+                "processesRunning", "observedMonotonicMs", "dnsEnabled", "dnsRunning"
             } and type(value["version"]) is int and value["version"] == 1 \
                 and value["pairId"] == self.pair_id and value["binding"] == self.spec.binding \
                 and value["materialDigest"] == self.spec.digest \
                 and value["instanceId"] == container["Config"]["Labels"][self.INSTANCE_LABEL] \
-                and value["processesRunning"] is True and type(observed) is int \
+                and value["processesRunning"] is True \
+                and type(value["dnsEnabled"]) is bool and type(value["dnsRunning"]) is bool \
+                and ("dnsError" not in value or isinstance(value["dnsError"], str)) \
+                and type(observed) is int \
                 and 0 <= self.clock() * 1000 - observed < 5000 else None
         except (OSError, ValueError, TypeError, KeyError):
             return None
@@ -933,14 +979,23 @@ class ExitRuntime:
             if container is not None and container["State"]["Running"]:
                 return self.status(container) is not None
             self._remove()
-            if os.path.lexists(self.work / "status.json"):
-                stale = private_record(self.work / "status.json")
+            stale_socket = self.work / "status.sock"
+            if os.path.lexists(stale_socket):
+                info = os.lstat(stale_socket)
+                require(stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid(),
+                        "foreign_exit_host_socket")
+                stale_socket.unlink()
+            legacy_status = self.work / "status.json"
+            if os.path.lexists(legacy_status):
+                # Superseded constant-fsync publication from older bundles.
+                stale = private_record(legacy_status)
                 require(stale.get("pairId") == self.pair_id and stale.get("binding") == self.spec.binding,
                         "foreign_exit_host_status")
-                (self.work / "status.json").unlink()
+                legacy_status.unlink()
             instance = str(uuid.uuid4())
             arguments = [
                 "container", "create", "--name", self.name, "--restart", "no",
+                "--log-driver", "none",
                 "--label", PAIR_LABEL + "=" + self.pair_id, "--label", ROLE_LABEL + "=exit",
                 "--label", self.CONFIG_LABEL + "=" + self.config_digest,
                 "--label", self.INSTANCE_LABEL + "=" + instance,

@@ -266,5 +266,11 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+    except ValueError as error:
+        category = str(error)
+        # Fixed job categories only (require() tokens); anything else never
+        # reaches the client. SystemExit prints this to stderr.
+        raise SystemExit("two_hop_private_import_failed"
+                         + (":" + category if re.fullmatch(r"[a-z0-9_]+", category) else ""))
+    except (OSError, RuntimeError, TypeError, KeyError):
         raise SystemExit("two_hop_private_import_failed")

@@ -16,11 +16,24 @@ class SecureQSettings;
 namespace amnezia {
 class PinnedSshSession;
 
+// Extracts a fixed two-hop failure token (two_hop_*_failed[:category]) from
+// raw command stderr. Returns an empty string for anything else: arbitrary
+// stderr text never reaches the UI.
+QString twoHopPublicDiagnostic(const QByteArray &raw);
+
 class TwoHopSshTransport
 {
 public:
     virtual ~TwoHopSshTransport() = default;
     virtual ErrorCode runPublicCommand(const QString &command, QByteArray &output) = 0;
+    // Runs the command and additionally collects a bounded stderr tail for
+    // diagnostics. Implementations must never log it; callers validate the
+    // retained bytes against the fixed two-hop failure-token pattern.
+    virtual ErrorCode runPublicCommand(const QString &command, QByteArray &output, QByteArray &diagnostic)
+    {
+        diagnostic.clear();
+        return runPublicCommand(command, output);
+    }
     virtual ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) = 0;
     virtual ErrorCode downloadPrivate(const QString &, qint64, const QByteArray &, QByteArray &payload)
     {
@@ -36,6 +49,7 @@ class TwoHopSessionTransport final : public TwoHopSshTransport
 public:
     TwoHopSessionTransport(SshSession &session, const ServerCredentials &credentials);
     ErrorCode runPublicCommand(const QString &command, QByteArray &output) override;
+    ErrorCode runPublicCommand(const QString &command, QByteArray &output, QByteArray &diagnostic) override;
     ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) override;
 private:
     SshSession &m_session;
@@ -47,6 +61,7 @@ class TwoHopPinnedTransport final : public TwoHopSshTransport
 public:
     explicit TwoHopPinnedTransport(PinnedSshSession &session) : m_session(session) {}
     ErrorCode runPublicCommand(const QString &command, QByteArray &output) override;
+    ErrorCode runPublicCommand(const QString &command, QByteArray &output, QByteArray &diagnostic) override;
     ErrorCode uploadPrivate(const QString &path, const QByteArray &payload) override;
     ErrorCode downloadPrivate(const QString &path, qint64 bytes, const QByteArray &sha256, QByteArray &payload) override;
 private:
@@ -83,6 +98,10 @@ struct TwoHopWorkerResult {
     ErrorCode error = ErrorCode::InternalError;
     bool complete = false;
     QJsonObject receipt;
+    // Fixed-category failure token collected from worker stderr, e.g.
+    // "two_hop_exit_service_failed:foreign_exit_host_container". Empty unless
+    // the failing command printed a token matching the known safe pattern.
+    QString diagnostic;
 };
 
 class TwoHopImagePlan

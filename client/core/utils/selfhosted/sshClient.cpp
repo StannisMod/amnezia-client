@@ -47,12 +47,19 @@ namespace libssh {
     }
 
     ErrorCode Client::executeBoundedCommand(const QString &data,
-                                           const std::function<ErrorCode (const QString &, Client &)> &cbReadStdOut)
+                                            const std::function<ErrorCode (const QString &, Client &)> &cbReadStdOut)
+    {
+        return executeBoundedCommand(data, cbReadStdOut, nullptr);
+    }
+
+    ErrorCode Client::executeBoundedCommand(const QString &data,
+                                            const std::function<ErrorCode (const QString &, Client &)> &cbReadStdOut,
+                                            const std::function<ErrorCode (const QString &, Client &)> &cbReadStdErr)
     {
         if (!m_session || !ssh_is_connected(m_session))
             return ErrorCode::SshRequestDeniedError;
         TransportDeadline deadline(m_session);
-        const auto error = executeCommand(data, cbReadStdOut, nullptr);
+        const auto error = executeCommand(data, cbReadStdOut, cbReadStdErr);
         const bool expired = deadline.finish();
         if (expired || error != ErrorCode::NoError) {
             shutdownTransport(m_session);

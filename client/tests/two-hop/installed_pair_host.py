@@ -147,6 +147,10 @@ def main():
         ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
         assert denied.returncode != 0 and b"nativeProfile" not in denied.stdout
         exported = job.export_device(request, 0)
+        if exported.get("busy"):
+            # Surface the supervisor lock competition the same way the poll
+            # paths do, so the harness retries instead of key-erroring.
+            raise BlockingIOError("entry service job lock held by supervisor")
         assert "nativeProfile" not in exported and "adminKey" not in exported
         snapshot_path = Path(exported["path"])
         raw = snapshot_path.read_bytes()
@@ -172,6 +176,10 @@ if __name__ == "__main__":
         main()
     except Exception as error:
         # No request/profile/command dump on failure, even in this fixture.
+        # A bare traceback (file/line only, no locals) keeps failures
+        # diagnosable without exposing payloads or commands.
+        import traceback
+        traceback.print_exc()
         category = str(error)
         if category == "two_hop_docker_command_failed" and FAILED_DOCKER is not None:
             category += "_" + FAILED_DOCKER

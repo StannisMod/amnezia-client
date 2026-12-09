@@ -16,6 +16,24 @@
 #include "secureQSettings.h"
 
 namespace amnezia {
+
+QString twoHopPublicDiagnostic(const QByteArray &raw)
+{
+    // Fixed failure categories only. Job scripts emit a single
+    // two_hop_*_failed[:category] token on stderr; arbitrary exception text,
+    // tool output or secrets never reach the UI.
+    static const QRegularExpression safe(
+        QStringLiteral("\\Atwo_hop_[a-z0-9_]*failed(?::[a-z0-9_]+)?\\z"));
+    const auto lines = QString::fromUtf8(raw).split(
+        QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts);
+    for (auto it = lines.crbegin(); it != lines.crend(); ++it) {
+        const auto text = it->trimmed();
+        if (safe.match(text).hasMatch())
+            return text;
+    }
+    return {};
+}
+
 namespace {
 QString hash(const QByteArray &bytes)
 {
@@ -72,9 +90,9 @@ bool validRuntime(const TwoHopOperation &operation, const QJsonObject &runtime)
         || runtime.value("entryTransport").toString() == "udp";
 }
 
-TwoHopWorkerResult failed(ErrorCode error = ErrorCode::SshRequestDeniedError)
+TwoHopWorkerResult failed(ErrorCode error = ErrorCode::SshRequestDeniedError, const QString &diagnostic = {})
 {
-    return {error, false, {}};
+    return {error, false, {}, diagnostic};
 }
 
 QString imageRole(const TwoHopOperation &operation)
@@ -147,14 +165,31 @@ TwoHopSessionTransport::TwoHopSessionTransport(SshSession &session, const Server
 
 ErrorCode TwoHopSessionTransport::runPublicCommand(const QString &command, QByteArray &output)
 {
+    QByteArray unused;
+    return runPublicCommand(command, output, unused);
+}
+
+ErrorCode TwoHopSessionTransport::runPublicCommand(const QString &command, QByteArray &output,
+    QByteArray &diagnostic)
+{
     output.clear();
-    return m_session.runBoundedPublicCommand(m_credentials, command, [&](const QString &chunk, libssh::Client &) {
-        const auto bytes = chunk.toUtf8();
-        if (output.size() + bytes.size() > 65536)
-            return ErrorCode::SshRequestDeniedError;
-        output += bytes;
-        return ErrorCode::NoError;
-    });
+    diagnostic.clear();
+    return m_session.runBoundedPublicCommand(m_credentials, command,
+        [&](const QString &chunk, libssh::Client &) {
+            const auto bytes = chunk.toUtf8();
+            if (output.size() + bytes.size() > 65536)
+                return ErrorCode::SshRequestDeniedError;
+            output += bytes;
+            return ErrorCode::NoError;
+        },
+        [&](const QString &chunk, libssh::Client &) {
+            const auto bytes = chunk.toUtf8();
+            // Bounded stderr tail; only token-validated categories reach the UI.
+            if (diagnostic.size() + bytes.size() > 1024)
+                diagnostic.remove(0, static_cast<int>(diagnostic.size() + bytes.size() - 1024));
+            diagnostic += bytes;
+            return ErrorCode::NoError;
+        });
 }
 
 ErrorCode TwoHopSessionTransport::uploadPrivate(const QString &path, const QByteArray &payload)
@@ -306,8 +341,16 @@ std::optional<TwoHopEntryPlan> TwoHopSshWorker::pendingEntry(const QString &pair
 
 ErrorCode TwoHopPinnedTransport::runPublicCommand(const QString &command, QByteArray &output)
 {
+    QByteArray unused;
+    return runPublicCommand(command, output, unused);
+}
+
+ErrorCode TwoHopPinnedTransport::runPublicCommand(const QString &command, QByteArray &output,
+    QByteArray &diagnostic)
+{
     const auto result = m_session.executeBoundedPublic(command);
     output = result.output;
+    diagnostic = result.diagnostic;
     return result.succeeded() ? ErrorCode::NoError : ErrorCode::SshInternalError;
 }
 
@@ -451,8 +494,8 @@ TwoHopWorkerResult TwoHopSshWorker::prepareImagePersisted(const TwoHopOperation 
     const auto staging = plan.m_bundle.stage(plan.pairId(), plan.requestDigest(),
         {{"runtime-context.pending", plan.m_context}}, transport, &settings, plan.role());
     if (staging.error != ErrorCode::NoError)
-        return failed(staging.error);
-    QByteArray output;
+        return failed(staging.error, staging.diagnostic);
+    QByteArray output, diagnostics;
     QString prebuiltArgument;
     static const QRegularExpression prebuiltRef(
         QStringLiteral("\\Aghcr\\.io/[a-z0-9._/-]{1,200}@sha256:[0-9a-f]{64}\\z"));
@@ -463,9 +506,9 @@ TwoHopWorkerResult TwoHopSshWorker::prepareImagePersisted(const TwoHopOperation 
         + " --state-dir " + quote(staging.state)
         + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64()))
         + " --source " + quote(staging.directory + "/runtime-context.pending") + " --source-uid " + staging.uid
-        + prebuiltArgument, output);
+        + prebuiltArgument, output, diagnostics);
     if (error != ErrorCode::NoError)
-        return failed(error);
+        return failed(error, twoHopPublicDiagnostic(diagnostics));
     const auto receipt = imageReceipt(plan, output);
     if (receipt.error != ErrorCode::NoError)
         return receipt;
@@ -493,11 +536,12 @@ TwoHopWorkerResult TwoHopSshWorker::pollImage(const TwoHopImagePlan &plan, TwoHo
     if (plan.m_requestBytes.isEmpty())
         return failed();
     const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
-    QByteArray output;
+    QByteArray output, diagnostics;
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/image_job.py")
-        + " --state-dir " + quote(base + "/state") + " --poll", output);
-    return error == ErrorCode::NoError ? imageReceipt(plan, output) : failed(error);
+        + " --state-dir " + quote(base + "/state") + " --poll", output, diagnostics);
+    return error == ErrorCode::NoError ? imageReceipt(plan, output)
+        : failed(error, twoHopPublicDiagnostic(diagnostics));
 }
 
 std::optional<TwoHopExitIdentityPlan> TwoHopExitIdentityPlan::create(
@@ -544,13 +588,13 @@ TwoHopWorkerResult TwoHopSshWorker::initializeExitIdentityPersisted(const TwoHop
         || !persistPending(settings, "Conf/twoHopPendingExitIdentity/" + plan.pairId(), operation, plan.request()))
         return failed();
     const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
-    QByteArray output;
+    QByteArray output, diagnostics;
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/exit_identity_job.py")
         + " --state-dir " + quote(base + "/state")
-        + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64())), output);
+        + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64())), output, diagnostics);
     if (error != ErrorCode::NoError)
-        return failed(error);
+        return failed(error, twoHopPublicDiagnostic(diagnostics));
     const auto receipt = object(output);
     if (receipt.size() != 12 || !versionOne(receipt) || !receipt.value("complete").isBool()
         || !receipt.value("complete").toBool() || receipt.value("requestDigest").toString() != plan.requestDigest())
@@ -747,13 +791,13 @@ TwoHopWorkerResult TwoHopSshWorker::initializeEntryMaterialPersisted(const TwoHo
         || !persistPending(settings, "Conf/twoHopPendingEntryMaterial/" + plan.pairId(), operation, plan.request()))
         return failed();
     const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
-    QByteArray output;
+    QByteArray output, diagnostics;
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -B -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/entry_material_job.py")
         + " --state-dir " + quote(base + "/state") + " --request-base64 " + quote(QString::fromLatin1(
-            QJsonDocument(plan.request()).toJson(QJsonDocument::Compact).toBase64())), output);
+            QJsonDocument(plan.request()).toJson(QJsonDocument::Compact).toBase64())), output, diagnostics);
     if (error != ErrorCode::NoError)
-        return failed(error);
+        return failed(error, twoHopPublicDiagnostic(diagnostics));
     const auto receipt = object(output);
     static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
     if (receipt.size() != 13 || !receipt.value("complete").isBool() || !receipt.value("complete").toBool()
@@ -803,12 +847,13 @@ TwoHopWorkerResult TwoHopSshWorker::initializeExitMaterialPersisted(const TwoHop
         || !persistPending(settings, "Conf/twoHopPendingExitMaterial/" + plan.pairId(), operation, plan.request()))
         return failed();
     const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
-    QByteArray output;
+    QByteArray output, diagnostics;
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/exit_material_job.py")
         + " --state-dir " + quote(base + "/state")
-        + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64())), output);
-    return error == ErrorCode::NoError ? materialReceipt(plan, object(output)) : failed(error);
+        + " --request-base64 " + quote(QString::fromLatin1(plan.m_requestBytes.toBase64())), output, diagnostics);
+    return error == ErrorCode::NoError ? materialReceipt(plan, object(output))
+        : failed(error, twoHopPublicDiagnostic(diagnostics));
 }
 
 TwoHopWorkerResult TwoHopSshWorker::verifyEntryClosedPersisted(const TwoHopOperation &operation,
@@ -829,13 +874,14 @@ TwoHopWorkerResult TwoHopSshWorker::verifyEntryClosedPersisted(const TwoHopOpera
     if (!persistPending(settings, "Conf/twoHopPendingVerification/" + prepared.pairId(), operation, request))
         return failed();
     const QString base = "/opt/amnezia/two-hop/" + prepared.pairId();
-    QByteArray output;
+    QByteArray output, diagnostics;
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -B -E -s " + quote(base + "/workers/" + prepared.bundleDigest() + "/host_service.py")
         + " --entry --verify-closed --state-dir " + quote(base + "/state") + " --request-base64 "
-        + quote(QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())), output);
+        + quote(QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())),
+        output, diagnostics);
     if (error != ErrorCode::NoError)
-        return failed(error);
+        return failed(error, twoHopPublicDiagnostic(diagnostics));
     const auto receipt = object(output);
     if (receipt.size() != 7 || !receipt.value("complete").isBool()
         || receipt.value("requestDigest").toString() != hash(QJsonDocument(request).toJson(QJsonDocument::Compact)))
@@ -1007,12 +1053,12 @@ TwoHopWorkerResult TwoHopSshWorker::rollbackPartialRolePersisted(const TwoHopOpe
     // Keep the manifest-addressed public transfer while rollback is pending.
     // Repeated polls verify/reuse its files instead of uploading the modules
     // again. The coordinator cleans all role transfers before its durable ack.
-    QByteArray output;
+    QByteArray output, diagnostics;
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -B -E -s " + quote(staged.workers + "/host_service.py")
         + " --rollback --state-dir " + quote(staged.state) + " --request-base64 "
-        + quote(QString::fromLatin1(bytes.toBase64())), output);
-    if (error != ErrorCode::NoError) return failed(error);
+        + quote(QString::fromLatin1(bytes.toBase64())), output, diagnostics);
+    if (error != ErrorCode::NoError) return failed(error, twoHopPublicDiagnostic(diagnostics));
     const auto receipt = object(output);
     if (receipt.size() != 7 || !receipt.value("complete").isBool()
         || receipt.value("requestDigest").toString() != digest)
@@ -1961,16 +2007,16 @@ static TwoHopWorkerResult serviceCommand(const Plan &plan,
     TwoHopSshTransport &transport, bool install, bool entry = false)
 {
     const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
-    QByteArray output;
+    QByteArray output, diagnostics;
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -B -E -s " + quote(base + "/workers/" + plan.bundleDigest() + "/host_service.py")
         + (entry ? " --entry" : "")
         + " --state-dir " + quote(base + "/state")
         + " --request-base64 " + quote(QString::fromLatin1(
             QJsonDocument(plan.request()).toJson(QJsonDocument::Compact).toBase64()))
-        + (install ? " --install" : " --poll"), output);
+        + (install ? " --install" : " --poll"), output, diagnostics);
     if (error != ErrorCode::NoError)
-        return failed(error);
+        return failed(error, twoHopPublicDiagnostic(diagnostics));
     const auto receipt = object(output);
     const auto request = plan.request();
     if (receipt.size() != 10 || receipt.value("requestDigest").toString() != plan.requestDigest())
@@ -2221,8 +2267,8 @@ TwoHopWorkerResult TwoHopSshWorker::stageEntry(const TwoHopEntryPlan &plan, TwoH
     const auto staging = plan.m_bundle.stage(plan.pairId(), plan.requestDigest(),
         {{"gateway.pending", plan.m_gateway}, {"request.pending", plan.m_requestBytes}}, transport, settings, "entry");
     if (staging.error != ErrorCode::NoError)
-        return failed(staging.error);
-    QByteArray output;
+        return failed(staging.error, staging.diagnostic);
+    QByteArray output, diagnostics;
     auto error = ErrorCode::NoError;
     for (const auto &kind : {QStringLiteral("gateway"), QStringLiteral("request")}) {
         const auto &payload = kind == "gateway" ? plan.m_gateway : plan.m_requestBytes;
@@ -2230,9 +2276,10 @@ TwoHopWorkerResult TwoHopSshWorker::stageEntry(const TwoHopEntryPlan &plan, TwoH
         error = transport.runPublicCommand(
             "sudo -n python3 -E -s " + quote(staging.workers + "/import_staged.py")
             + " --directory " + quote(staging.state) + " --source " + quote(source) + " --source-uid " + staging.uid
-            + " --pair-id " + quote(plan.pairId()) + " --kind " + kind + " --sha256 " + hash(payload), output);
+            + " --pair-id " + quote(plan.pairId()) + " --kind " + kind + " --sha256 " + hash(payload),
+            output, diagnostics);
         if (error != ErrorCode::NoError)
-            return failed(error);
+            return failed(error, twoHopPublicDiagnostic(diagnostics));
         const auto receipt = object(output);
         if (receipt.size() != 5 || !versionOne(receipt) || receipt.value("pairId").toString() != plan.pairId()
             || receipt.value("kind").toString() != kind || receipt.value("sha256").toString() != hash(payload)
@@ -2252,12 +2299,12 @@ TwoHopWorkerResult TwoHopSshWorker::pollEntry(const TwoHopEntryPlan &plan, TwoHo
     const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
     const QString workers = base + "/workers/" + plan.bundleDigest();
     const QString state = base + "/state";
-    QByteArray output;
+    QByteArray output, diagnostics;
     const auto error = transport.runPublicCommand(
         "sudo -n python3 -E -s " + quote(workers + "/host_job.py") + " --state-dir " + quote(state)
-        + " --request " + quote(state + "/request.json"), output);
+        + " --request " + quote(state + "/request.json"), output, diagnostics);
     if (error != ErrorCode::NoError)
-        return failed(error);
+        return failed(error, twoHopPublicDiagnostic(diagnostics));
     const auto receipt = object(output);
     if (receipt.size() != 7 || !versionOne(receipt) || receipt.value("pairId").toString() != plan.pairId()
         || receipt.value("operationId") != plan.m_request.value("operationId")

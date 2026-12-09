@@ -7695,6 +7695,10 @@ Sortie : %3
         <translation>Échec d’une étape du déploiement à deux sauts. L’opération enregistrée peut être réessayée.</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation type="unfinished">%1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>Impossible d’enregistrer l’exportation de profil privé en attente.</translation>
     </message>

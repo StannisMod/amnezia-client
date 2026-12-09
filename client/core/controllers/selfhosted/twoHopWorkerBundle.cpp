@@ -124,10 +124,11 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
     const auto command = "python3 -I -c " + quote(program) + " --request-digest " + requestDigest
         + " --manifest-base64 " + quote(QString::fromLatin1(
             QJsonDocument(manifest).toJson(QJsonDocument::Compact).toBase64()));
-    QByteArray output;
-    auto error = transport.runPublicCommand(command, output);
+    QByteArray output, diagnostics;
+    auto error = transport.runPublicCommand(command, output, diagnostics);
     if (error != ErrorCode::NoError) {
         result.error = error;
+        result.diagnostic = twoHopPublicDiagnostic(diagnostics);
         return result;
     }
     const auto staging = object(output);
@@ -161,9 +162,10 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
     error = transport.runPublicCommand(
         "sudo -n mkdir -p /opt/amnezia && sudo -n python3 -I -c " + quote(bootstrap)
         + " --staging " + quote(result.directory) + " --source-uid " + result.uid + " --pair-id " + quote(pairId)
-        + " --manifest-base64 " + quote(QString::fromLatin1(m_manifest.toBase64())), output);
+        + " --manifest-base64 " + quote(QString::fromLatin1(m_manifest.toBase64())), output, diagnostics);
     if (error != ErrorCode::NoError) {
         result.error = error;
+        result.diagnostic = twoHopPublicDiagnostic(diagnostics);
         return result;
     }
     const auto installed = object(output);

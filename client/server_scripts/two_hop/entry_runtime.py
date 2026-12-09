@@ -17,6 +17,7 @@ from exit_protocol_data import canonical, private_record, publish_bytes, publish
 from exit_runtime import run
 from gateway_runtime import ENTRY_INTERFACES, proxy_target_rules, require, spawn_bound
 from import_staged import check_directory
+import status_rpc
 
 
 class Spec:
@@ -110,12 +111,18 @@ def serve(spec, directory, users_directory=None):
     def halt(*_):
         nonlocal stop
         stop = True
+    # In-memory status API: no periodic disk writes (HDD hosts). The key is
+    # derived from the shared listener material, never from public digests.
+    status_server = status_rpc.StatusServer(
+        directory / status_rpc.SOCKET_NAME,
+        status_rpc.derive_key(canonical({"spec": spec.protocol_spec, "material": spec.data})))
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         require(spec.proxy or run(["ip", "link", "show", "dev", spec.tunnel], check=False).returncode != 0,
                 "entry_listener_interface_exists")
         # Private tmpfs files must belong solely to this listener instance.
         require(not any(directory.iterdir()), "entry_listener_state_not_empty")
+        status_server.start()
         signal.signal(signal.SIGTERM, halt)
         signal.signal(signal.SIGINT, halt)
         config = spec.server_config(None if membership is None else membership["serverConfig"])
@@ -157,7 +164,6 @@ def serve(spec, directory, users_directory=None):
                     require(desired["configDigest"] == membership["configDigest"],
                             "entry_user_revision_content_changed")
                 else:
-                    (directory / "status.json").unlink(missing_ok=True)
                     config = spec.server_config(desired["serverConfig"])
                     if spec.openvpn:
                         require(config.count("\ndev exitovpn\n") == 1, "invalid_entry_openvpn_interface")
@@ -196,9 +202,11 @@ def serve(spec, directory, users_directory=None):
             }
             if membership is not None:
                 status.update(usersRevision=membership["revision"], usersConfigDigest=membership["configDigest"])
-            publish_record(directory / "status.json", status)
+            # Published to memory and served over the authenticated status API.
+            status_server.publish(status)
             time.sleep(0.5)
     finally:
+        status_server.stop()
         if child is not None:
             if child.poll() is None:
                 child.terminate()

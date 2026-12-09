@@ -7695,6 +7695,10 @@ Exit: %3
         <translation>टू-हॉप डिप्लॉयमेंट का चरण विफल हुआ। सहेजी गई कार्रवाई का फिर प्रयास किया जा सकता है।</translation>
     </message>
     <message>
+        <source>Step: %1</source>
+        <translation type="unfinished">%1</translation>
+    </message>
+    <message>
         <source>Cannot save the pending private profile export.</source>
         <translation>लंबित निजी प्रोफ़ाइल निर्यात सहेजा नहीं जा सकता।</translation>
     </message>
