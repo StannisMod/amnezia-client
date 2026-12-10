@@ -131,8 +131,14 @@ PageType {
 
             TabButtonType {
                 id: servicesTab
+                // A two-hop pair always offers its chain AmneziaDNS toggle
+                // from this tab even when no standard catalog services are
+                // installed: the pair's own containers do not count as
+                // services, and the pair entry has no stored SSH logins.
                 visible: servicesPage.installedServicesCount
-                width: servicesPage.installedServicesCount ? undefined : 0
+                         || TwoHopInstallController.canManagePair(ServersUiController.processedServerId)
+                width: servicesPage.installedServicesCount
+                       || TwoHopInstallController.canManagePair(ServersUiController.processedServerId) ? undefined : 0
                 text: qsTr("Services")
             }
 
