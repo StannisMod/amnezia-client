@@ -14,6 +14,9 @@ Control {
 
     property int variant: NotificationType.Info
     property bool compact: false
+    // Error text must be copyable: failure details name the exact broken
+    // step and expected values, which users paste into reports.
+    property bool selectable: false
 
     property string text
     property int textFormat: Text.PlainText
@@ -58,6 +61,7 @@ Control {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
 
+            visible: !root.selectable
             text: root.text
             textFormat: root.textFormat
             color: root.variant === NotificationType.Error ? AmneziaStyle.color.statusDestructive
@@ -70,6 +74,25 @@ Control {
             HoverHandler {
                 cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
             }
+        }
+        // Selectable variant for error text: failure details name the exact
+        // broken step and expected values, which users paste into reports.
+        TextArea {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+
+            visible: root.selectable
+            readOnly: true
+            activeFocusOnTab: false
+
+            text: root.text
+            textFormat: root.textFormat
+            wrapMode: TextArea.Wrap
+            padding: 0
+            background: null
+
+            color: root.variant === NotificationType.Error ? AmneziaStyle.color.statusDestructive
+                                                           : AmneziaStyle.color.textPrimary
         }
     }
 }

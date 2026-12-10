@@ -15,8 +15,27 @@ ColumnLayout {
     property int vpnPort: Number(vpnPortField.textField.text)
 
     function credentials() {
-        return {hostName: host.textField.text.trim(), userName: user.textField.text.trim(),
-                port: Number(sshPort.textField.text), secretData: secret.textField.text}
+        var hostText = host.textField.text.trim()
+        var userText = user.textField.text.trim()
+        var port = Number(sshPort.textField.text.trim())
+        // The first wizard screen accepts "host:port"; keep the same format
+        // working here instead of silently failing the resume comparison.
+        var colon = hostText.lastIndexOf(":")
+        if (colon > 0) {
+            var tail = Number(hostText.slice(colon + 1))
+            if (tail >= 1 && tail <= 65535) {
+                hostText = hostText.slice(0, colon)
+                port = tail
+            }
+        }
+        // Empty login means the root default (same as the credentials page);
+        // an empty or invalid port field means the SSH default 22.
+        if (userText === "")
+            userText = "root"
+        if (!(port >= 1 && port <= 65535))
+            port = 22
+        return {hostName: hostText, userName: userText,
+                port: port, secretData: secret.textField.text}
     }
     function clearSecret() { secret.textField.text = "" }
     function setCredentials(credentials) {

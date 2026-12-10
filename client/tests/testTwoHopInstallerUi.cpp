@@ -148,7 +148,7 @@ private slots:
                 // No service/material plan exists yet. Both reviewed sessions
                 // must return real absence proofs; no synthetic stop receipt.
                 const auto pair = controller->pairId();
-                QVERIFY(controller->requestRemoval());
+                QVERIFY(controller->requestRemoval().isEmpty());
                 QElapsedTimer stopping;
                 stopping.start();
                 while (controller->phase() != "removed" && stopping.elapsed() < 90000) {
@@ -171,7 +171,7 @@ private slots:
                 QVERIFY(settings.sync());
                 controller.reset();
                 controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr, deploymentConnections);
-                QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
+                QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)).isEmpty());
                 QCOMPARE(controller->phase(), QString("verify"));
                 recovered = true;
             }
@@ -238,7 +238,7 @@ private slots:
                 QVERIFY(mark("diagnostic-" + stage + "-recovered"));
             }
             page.reset(); // Production page clears SSH secrets on destruction.
-            QVERIFY(controller->recover(controller->pairId(), credentials(entry), credentials(exit)));
+            QVERIFY(controller->recover(controller->pairId(), credentials(entry), credentials(exit)).isEmpty());
             qInfo("PASS: installed diagnostic faults entry/transit/authenticated exit negative, QML text, stale expiry and recovery");
         }
         QVERIFY(core.m_serversModel->rowCount() > 0);
@@ -659,7 +659,7 @@ private slots:
                         engine.rootContext()->setContextProperty("TwoHopInstallController", static_cast<QObject *>(nullptr));
                         controller.reset();
                         controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr, deploymentConnections);
-                        QVERIFY(controller->recover(sourceId, credentials(entry), credentials(exit)));
+                        QVERIFY(controller->recover(sourceId, credentials(entry), credentials(exit)).isEmpty());
                         resumedExitRemoval = true;
                     }
                     const auto old = TwoHopDeploymentJournal::load(sourceId, settings);
@@ -726,14 +726,14 @@ private slots:
             }
             controller.reset();
             controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr, deploymentConnections);
-            QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
+            QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)).isEmpty());
             QCOMPARE(controller->phase(), QString("complete"));
             controller->advance();
             QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 90000);
             QVERIFY2(controller->error().isEmpty(), qPrintable(controller->error()));
             QCOMPARE(core.m_serversModel->rowCount(), rows);
             QVERIFY(core.m_serversRepository->serverJsonById(pair) == savedProfile);
-            QVERIFY(controller->requestRemoval());
+            QVERIFY(controller->requestRemoval().isEmpty());
             QCOMPARE(controller->phase(), QString("remove-entry"));
             QElapsedTimer removal;
             removal.start();
@@ -743,7 +743,7 @@ private slots:
                     QVERIFY(settings.sync());
                     controller.reset();
                     controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr, deploymentConnections);
-                    QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)));
+                    QVERIFY(controller->recover(pair, credentials(entry), credentials(exit)).isEmpty());
                     QCOMPARE(controller->phase(), QString("remove-exit"));
                     recoveredRemoval = true;
                 }

@@ -153,8 +153,8 @@ jobs:
             routing-build-manifest.json
             deploy/build/client/tests/qt-regression.xml
             deploy/build/client/tests/Testing/Temporary/LastTest.log
-            deploy/build/client/android-build/**/*.apk
-            deploy/routing-native/
+            deploy/build/client/android-build/AmneziaVPN.apk
+            deploy/routing-native/${{ matrix.abi }}/symbols.txt
             android-routing-payloads.json
             deploy/build/client/**/utils/build/test-results/**/*.xml
 

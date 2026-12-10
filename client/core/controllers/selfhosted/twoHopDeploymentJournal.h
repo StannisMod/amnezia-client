@@ -26,6 +26,9 @@ public:
     TwoHopOperation operation() const { return m_operation; }
     std::optional<TwoHopOperation> interruptedOperation() const { return m_interrupted; }
     SshIdentity reviewedIdentity(bool exit, const ServerCredentials &credentials) const;
+    // The reviewed endpoint (hostName/userName/port/address) a resume attempt
+    // must match. Used to render the exact expected values in refusals.
+    QJsonObject reviewedEndpoint(bool exit) const { return exit ? m_exit : m_entry; }
     bool begin(SecureQSettings &settings);
     bool acknowledge(const TwoHopOperation &expected, const QString &requestDigest,
         const QString &receiptDigest, SecureQSettings &settings);

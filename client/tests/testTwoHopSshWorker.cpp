@@ -1154,7 +1154,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(wizard.phase(), QStringLiteral("removed"), 120000);
         QVERIFY(wizard.error().isEmpty());
 #else
-        QVERIFY(wizard.requestRemoval());
+        QVERIFY(wizard.requestRemoval().isEmpty());
         journal = TwoHopDeploymentJournal::load(wizard.pairId(), settings);
         QVERIFY(journal && journal->interruptedOperation());
         QCOMPARE(journal->interruptedOperation()->toJson(), original.toJson());
@@ -1330,6 +1330,86 @@ private slots:
         QVERIFY(!settings.backupAppConfig().contains("twoHopPrerequisites"));
     }
 
+    void differentiatesResumeRefusalsAndMatchesHostsAcrossSides()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, directory.path());
+        SecureQSettings settings("TwoHopWorkerTest", "resume-refusals", nullptr, false);
+        SecureServersRepository servers(&settings);
+        SecureAppSettingsRepository app(&settings);
+        ImportController importer(&servers, &app);
+        TwoHopInstallUiController controller(&settings, &importer);
+
+        const ServerCredentials entry {"entry.test", "root", "SYNTHETIC-ENTRY-SSH-SECRET", 22};
+        const ServerCredentials exit {"exit.test", "root", "SYNTHETIC-EXIT-SSH-SECRET", 22};
+        const SshIdentity entryPin {"192.0.2.2",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        const SshIdentity exitPin {"192.0.2.100",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'b').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        auto op = operation();
+        op.topology.entryProtocol = DockerContainer::OpenVpn;
+        op.step = TwoHopOperation::Step::Preflight;
+        op.pending = false;
+        op.revision = 1;
+        auto journal = TwoHopDeploymentJournal::create(op.topology, entry, entryPin, exit, exitPin);
+        QVERIFY(journal);
+        QVERIFY(journal->persistInitial(settings));
+        const auto pair = op.topology.id;
+        const auto credentials = [](const ServerCredentials &value) {
+            return QJsonObject {{"hostName", value.hostName}, {"userName", value.userName},
+                {"secretData", value.secretData}, {"port", value.port}};
+        };
+
+        // A damaged inputs record is not a login mismatch: the refusal names
+        // the damaged local record and the recovery (reinstall).
+        const auto damaged = controller.recover(pair, credentials(entry), credentials(exit));
+        QVERIFY(!damaged.isEmpty());
+        QVERIFY(damaged.contains("damaged"));
+        QVERIFY(!damaged.contains("do not match"));
+
+        QJsonObject spec {{"protocol", "amnezia-openvpn"}, {"endpoint", "192.0.2.2"},
+            {"port", 1194}, {"network", "10.201.0.0/24"}, {"mtu", 1280}, {"transport", "udp"}};
+        TwoHopDeploymentCoordinator::Inputs inputs;
+        inputs.entryProtocolSpec = spec;
+        inputs.exitProtocolSpec = spec;
+        inputs.exitProtocolSpec.insert("endpoint", "192.0.2.100");
+        inputs.exitProtocolSpec.insert("network", "10.200.0.0/24");
+        inputs.exitProtocolSpec.insert("port", 1195);
+        inputs.exitHealth = {{"address", "10.202.0.1"}, {"adminPort", 18080},
+            {"clientPort", 18081}, {"resolvers", QJsonArray {"1.1.1.1"}}};
+        inputs.entryNetwork = {{"wan", "eth0"}, {"bridgeAddress", "172.31.255.1/30"},
+            {"healthAddress", "10.202.0.1"}, {"healthPort", 18080}};
+        inputs.entryRuntime = {{"entryProtocol", "amnezia-openvpn"}, {"entryPort", 1194},
+            {"entryTransport", "udp"}};
+        QVERIFY(TwoHopDeploymentCoordinator::saveInputs(*journal, inputs, settings));
+
+        // An endpoint mismatch names the node side and the exact expected
+        // host, port and user from the saved review.
+        auto wrongEntry = entry;
+        wrongEntry.hostName = "other.test";
+        const auto mismatch = controller.recover(pair, credentials(wrongEntry), credentials(exit));
+        QVERIFY(!mismatch.isEmpty());
+        QVERIFY(mismatch.contains("intermediate"));
+        QVERIFY(mismatch.contains("entry.test"));
+        QVERIFY(mismatch.contains("22"));
+        QVERIFY(mismatch.contains("root"));
+
+        // Crossed nodes (the first wizard screen prefills the exit field with
+        // its server) match by host across sides instead of failing.
+        const auto crossed = controller.recover(pair, credentials(exit), credentials(entry));
+        QVERIFY(crossed.isEmpty());
+        QCOMPARE(controller.pairId(), pair);
+        QVERIFY(controller.hasCredentials());
+        QCOMPARE(controller.m_entry.hostName, QStringLiteral("entry.test"));
+        QCOMPARE(controller.m_exit.hostName, QStringLiteral("exit.test"));
+
+        // An empty form is an incomplete form, not a mismatch.
+        const auto incomplete = controller.recover(pair, QJsonObject(), QJsonObject());
+        QVERIFY(!incomplete.isEmpty());
+        QVERIFY(incomplete.contains("incomplete"));
+    }
+
     void composesNativeDeviceWithPinnedContainerHealthWithoutImporting()
     {
         QTemporaryDir directory;
@@ -1343,7 +1423,7 @@ private slots:
         QVERIFY(!wizard.sharedRotationLocalConflict());
         QVERIFY(!wizard.retrySharedRotationWithCurrentSettings());
         QVERIFY(!wizard.approve({}, {}));
-        QVERIFY(!wizard.recover("unknown", {}, {}));
+        QVERIFY(!wizard.recover("unknown", {}, {}).isEmpty());
         wizard.discover({}, {});
         QVERIFY(!wizard.busy());
         QVERIFY(!wizard.error().isEmpty());
@@ -1578,7 +1658,7 @@ private slots:
                 return QJsonObject {{"hostName", value.hostName}, {"userName", value.userName},
                     {"secretData", value.secretData}, {"port", value.port}};
             };
-            QVERIFY(recovered.recover(sourceId, credentials(wizard.m_entry), credentials(wizard.m_exit)));
+            QVERIFY(recovered.recover(sourceId, credentials(wizard.m_entry), credentials(wizard.m_exit)).isEmpty());
             QCOMPARE(recovered.phase(), QStringLiteral("remove-entry"));
             QCOMPARE(settings.value(key).toByteArray(), bytes);
         }

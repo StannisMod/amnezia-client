@@ -258,15 +258,20 @@ bool TwoHopInstallUiController::importAdminShare(const QJsonObject &config)
     if (config.value("type").toString() != QLatin1String("amnezia_two_hop_admin")
         || config.value("version").toInt() != 1)
         return false;
-    return attach(config.value("entry").toObject(), config.value("exit").toObject());
+    return attach(config.value("entry").toObject(), config.value("exit").toObject()).isEmpty();
 }
 
-bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials)
+QString TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials)
 {
-    if (m_busy || (!m_pairId.isEmpty() && phase() != "removed"))
-        return false;
+    if (m_busy)
+        return tr("An action is still running. Wait for it to finish, then retry.");
+    if (!m_pairId.isEmpty() && phase() != "removed")
+        return tr("A chain is already selected on this device. Finish or remove it before attaching another.");
     const auto entry = credentials(entryCredentials), exit = credentials(exitCredentials);
-    if (!entry || !exit) return false;
+    if (!entry)
+        return tr("The intermediate node form is incomplete: enter the SSH host and the password or private key.");
+    if (!exit)
+        return tr("The exit node form is incomplete: enter the SSH host and the password or private key.");
     m_entry = *entry;
     m_exit = *exit;
     m_busy = true;
@@ -281,33 +286,86 @@ bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, cons
         ErrorCode error = ErrorCode::SshInternalError;
         QByteArray record;
         QString pair;
-        if (entryPin.valid() && exitPin.valid()
-            && session.connect(entry, entryPin).isEmpty() && !m_stopping->load()) {
+        // Exact async refusal cause: the UI must tell the user whether
+        // nothing is deployed on the servers (use Install/Resume), the hosts
+        // are unreachable, or the record itself is unusable.
+        QString cause = QStringLiteral("recovery");
+        QString detail;
+        if (!entryPin.valid()) {
+            cause = QStringLiteral("discover");
+            detail = entry.hostName;
+        } else if (!exitPin.valid()) {
+            cause = QStringLiteral("discover");
+            detail = exit.hostName;
+        } else {
+            const auto connectError = session.connect(entry, entryPin);
+            if (!connectError.isEmpty()) {
+                if (!m_stopping->load()) {
+                    cause = QStringLiteral("connect");
+                    detail = entry.hostName + ": " + connectError;
+                }
+            } else if (!m_stopping->load()) {
             TwoHopPinnedTransport transport(session);
             // The pair id is discovered from the single owned state directory.
             QByteArray listing;
-            if (transport.runPublicCommand(
-                    "sudo ls /opt/amnezia/two-hop/", listing) == ErrorCode::NoError) {
+            const auto listed = transport.runPublicCommand(
+                "sudo ls /opt/amnezia/two-hop/", listing);
+            if (listed != ErrorCode::NoError) {
+                cause = QStringLiteral("listing");
+                detail = entry.hostName;
+            } else {
+                int pairs = 0;
                 for (const auto &line : listing.split('\n')) {
                     const auto candidate = line.trimmed();
                     if (QUuid::fromString(candidate).toString(QUuid::WithoutBraces) == candidate) {
-                        if (!pair.isEmpty()) { pair.clear(); break; } // ambiguous: more than one pair
+                        ++pairs;
                         pair = candidate;
                     }
+                }
+                if (pairs == 0) {
+                    pair.clear();
+                    cause = QStringLiteral("absent");
+                } else if (pairs > 1) {
+                    pair.clear();
+                    cause = QStringLiteral("ambiguous");
                 }
             }
             if (!pair.isEmpty())
                 error = TwoHopSshWorker::downloadAdminRecovery(transport, pair, record);
+            }
         }
         if (m_stopping->load()) return;
-        QMetaObject::invokeMethod(this, [this, pair, record, error, entryPin, exitPin] {
+        QMetaObject::invokeMethod(this, [this, pair, record, error, entryPin, exitPin, cause, detail] {
             m_busy = false;
-            if (entryPin.valid() && exitPin.valid()) { m_entryPin = entryPin; m_exitPin = exitPin; }
             if (error != ErrorCode::NoError || pair.isEmpty()
                 || !TwoHopSshWorker::restoreAdminRecovery(*m_settings, pair, record)) {
-                finish(tr("Cannot attach to the saved pair on this server."));
+                QString refusal;
+                if (cause == QLatin1String("absent"))
+                    refusal = tr("No two-hop chain was found on the intermediate server. "
+                                 "Nothing is attached. Use Install to deploy a new chain, "
+                                 "or Resume to continue a saved installation.");
+                else if (cause == QLatin1String("ambiguous"))
+                    refusal = tr("More than one two-hop chain exists on the intermediate server. "
+                                 "Import an admin share file to choose the exact chain.");
+                else if (cause == QLatin1String("discover"))
+                    refusal = tr("Cannot identify the SSH host key of %1: the host is unreachable "
+                                 "or its key changed.").arg(detail);
+                else if (cause == QLatin1String("connect"))
+                    refusal = tr("Cannot open an SSH session to the intermediate server (%1). "
+                                 "Check that the login and the password or key are correct.").arg(detail);
+                else if (cause == QLatin1String("listing"))
+                    refusal = tr("Cannot list the saved chains on the intermediate server %1: "
+                                 "SSH failed. Retry, or check the server manually.").arg(detail);
+                else
+                    refusal = tr("The saved chain record on the intermediate server could not be "
+                                 "read or restored (damaged record or incompatible version).");
+                // Pins are stored only on success: a failed attach must not
+                // lock the entry forms in the fresh wizard.
+                finish(refusal);
                 return;
             }
+            m_entryPin = entryPin;
+            m_exitPin = exitPin;
             m_pairId = pair;
             m_settings->setValue("Conf/twoHopLastPair", pair);
             savePairCredentials();
@@ -329,7 +387,7 @@ bool TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, cons
             refreshUsers();
         }, Qt::QueuedConnection);
     }));
-    return true;
+    return QString();
 }
 
 QString TwoHopInstallUiController::phase() const
@@ -534,7 +592,7 @@ bool TwoHopInstallUiController::queueReplacement(const QJsonObject &topologyJson
     m_settings->setValue(replacementKey(m_pairId), bytes);
     if (!m_settings->sync() || m_settings->value(replacementKey(m_pairId)).toByteArray() != bytes)
         return false;
-    return requestRemoval();
+    return requestRemoval().isEmpty();
 }
 
 bool TwoHopInstallUiController::startReplacementAfterRemoval()
@@ -652,20 +710,54 @@ bool TwoHopInstallUiController::approve(const QJsonObject &topologyJson, const Q
     return true;
 }
 
-bool TwoHopInstallUiController::recover(const QString &pairId, const QJsonObject &entryCredentials,
+QString TwoHopInstallUiController::recover(const QString &pairId, const QJsonObject &entryCredentials,
     const QJsonObject &exitCredentials)
 {
     if (m_busy)
-        return false;
+        return tr("An action is still running. Wait for it to finish, then retry.");
     const auto entry = credentials(entryCredentials), exit = credentials(exitCredentials);
+    if (!entry)
+        return tr("The intermediate node form is incomplete: enter the SSH host and the password or private key.");
+    if (!exit)
+        return tr("The exit node form is incomplete: enter the SSH host and the password or private key.");
     const auto journal = TwoHopDeploymentJournal::load(pairId, *m_settings);
-    if (!entry || !exit || !journal || !TwoHopDeploymentCoordinator::loadInputs(*journal, *m_settings))
-        return false;
-    const auto first = journal->reviewedIdentity(false, *entry), second = journal->reviewedIdentity(true, *exit);
-    if (!first.valid() || !second.valid())
-        return false;
-    m_entry = *entry;
-    m_exit = *exit;
+    if (!journal)
+        return tr("No usable saved chain record exists on this device for pair %1. "
+                  "Use Install to deploy again or attach to an existing chain.").arg(pairId);
+    if (!TwoHopDeploymentCoordinator::loadInputs(*journal, *m_settings))
+        return tr("The saved installation settings for this chain are damaged on this device. "
+                  "The servers keep their state; remove the chain and install it again to rebuild the local record.");
+    auto entryUsed = entry, exitUsed = exit;
+    auto first = journal->reviewedIdentity(false, *entryUsed);
+    auto second = journal->reviewedIdentity(true, *exitUsed);
+    if (!first.valid() || !second.valid()) {
+        // Host-based matching: the wizard prefills the first screen's server
+        // into the exit field, so crossed nodes are the common case. Match
+        // each host against the review it belongs to instead of failing the
+        // positional comparison.
+        auto crossedFirst = journal->reviewedIdentity(false, *exitUsed);
+        auto crossedSecond = journal->reviewedIdentity(true, *entryUsed);
+        if (crossedFirst.valid() && crossedSecond.valid()) {
+            std::swap(entryUsed, exitUsed);
+            first = crossedFirst;
+            second = crossedSecond;
+        } else {
+            const auto endpointRefusal = [this](bool exitSide, const QJsonObject &expected) {
+                const auto side = exitSide ? tr("exit") : tr("intermediate");
+                return tr("The %1 node must be reached at %2 port %3 as user %4 — "
+                          "the saved chain was reviewed with that endpoint. "
+                          "Enter it in the matching node's form.")
+                    .arg(side, expected.value("hostName").toString())
+                    .arg(expected.value("port").toInt())
+                    .arg(expected.value("userName").toString());
+            };
+            if (!first.valid())
+                return endpointRefusal(false, journal->reviewedEndpoint(false));
+            return endpointRefusal(true, journal->reviewedEndpoint(true));
+        }
+    }
+    m_entry = *entryUsed;
+    m_exit = *exitUsed;
     m_entryPin = first;
     m_exitPin = second;
     m_pairId = pairId;
@@ -675,15 +767,18 @@ bool TwoHopInstallUiController::recover(const QString &pairId, const QJsonObject
         const auto plan = replacement(*m_settings, m_pairId);
         // Recover the crash window between durable replacement intent and the
         // old journal's removal transition. No remote effects occur here.
-        if (!plan || !sameDeployment(*journal, plan->source) || !requestRemoval())
-            return false;
+        if (!plan || !sameDeployment(*journal, plan->source))
+            return tr("The saved replacement plan is damaged. Remove the old chain "
+                      "(stop button) and queue the replacement again.");
+        if (!requestRemoval().isEmpty())
+            return tr("Cannot save the stop request for the saved replacement. Retry.");
     }
     if (journal->operation().step == TwoHopOperation::Step::Removed && replacementQueued()) {
         finish(QString());
-        return m_error.isEmpty();
+        return m_error;
     }
     emit changed();
-    return true;
+    return QString();
 }
 
 namespace {
@@ -731,7 +826,7 @@ void TwoHopInstallUiController::advance()
     const auto terminal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
     if (terminal && terminal->operation().step == TwoHopOperation::Step::Complete && replacementQueued()) {
         const auto plan = replacement(*m_settings, m_pairId);
-        if (!plan || !sameDeployment(*terminal, plan->source) || !requestRemoval()) {
+        if (!plan || !sameDeployment(*terminal, plan->source) || !requestRemoval().isEmpty()) {
             finish(tr("Cannot resume the saved replacement removal."));
             return;
         }
@@ -803,19 +898,27 @@ void TwoHopInstallUiController::advance()
     }));
 }
 
-bool TwoHopInstallUiController::requestRemoval()
+QString TwoHopInstallUiController::requestRemoval()
 {
     auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
     // An in-flight installation remains owned by the single worker. Persist
     // cancellation now; teardown dispatch waits for that worker to return.
     if (m_busy && (!journal || !journal->operation().pending
         || journal->operation().step == TwoHopOperation::Step::RemoveEntry
-        || journal->operation().step == TwoHopOperation::Step::RemoveExit))
-        return false;
-    const auto changed = journal && journal->requestRemoval(*m_settings);
-    if (changed)
-        emit this->changed();
-    return changed;
+        || journal->operation().step == TwoHopOperation::Step::RemoveExit)) {
+        if (journal && (journal->operation().step == TwoHopOperation::Step::RemoveEntry
+                        || journal->operation().step == TwoHopOperation::Step::RemoveExit))
+            return tr("The removal is already running; it will finish on its own.");
+        return tr("An action is still running. The stop request will be applied when it returns; retry then.");
+    }
+    if (!journal)
+        return tr("No usable saved chain record exists on this device, so there is nothing to stop.");
+    const auto changed = journal->requestRemoval(*m_settings);
+    if (!changed)
+        return tr("The saved chain record refused the stop request (it is already removing or removed). "
+                  "If the chain is gone from the servers, use the local forget action.");
+    emit this->changed();
+    return QString();
 }
 
 void TwoHopInstallUiController::clearCredentials()
@@ -892,10 +995,19 @@ bool TwoHopInstallUiController::restorePairCredentialsProbe(const QString &pair)
     return stored.value("version").toInt() == 1;
 }
 
-bool TwoHopInstallUiController::restoreOrphan(const QString &pairId)
+QString TwoHopInstallUiController::restoreOrphan(const QString &pairId)
 {
-    if (!selectPair(pairId) || !restorePairCredentials(pairId))
-        return false;
+    if (m_busy)
+        return tr("An action is still running. Wait for it to finish, then retry.");
+    const auto journal = TwoHopDeploymentJournal::load(pairId, *m_settings);
+    if (!journal)
+        return tr("The saved chain record for this pair is damaged on this device. "
+                  "Use the local forget action to remove it, then install again.");
+    if (!selectPair(pairId))
+        return tr("Cannot select the saved chain right now. Retry.");
+    if (!restorePairCredentials(pairId))
+        return tr("The stored SSH logins for this chain are damaged or no longer match the "
+                  "saved endpoints. Enter both SSH logins below and use Resume.");
     emit changed();
     if (m_importer->twoHopDeviceSnapshot(pairId).isEmpty()) {
         if (sharedUsers()) {
@@ -906,7 +1018,7 @@ bool TwoHopInstallUiController::restoreOrphan(const QString &pairId)
         }
     }
     refreshUsers();
-    return true;
+    return QString();
 }
 
 bool TwoHopInstallUiController::selectPair(const QString &pair)
@@ -921,7 +1033,10 @@ bool TwoHopInstallUiController::selectPair(const QString &pair)
 
 bool TwoHopInstallUiController::beginNewSetup()
 {
-    if (m_busy || usersPending()) return false;
+    // A stuck pending user action must not trap the user in the old pair's
+    // UI: starting a new setup only clears the in-memory selection; the
+    // pending record stays durable and harmless.
+    if (m_busy) return false;
     m_pairId.clear();
     m_users = {};
     m_error.clear();
@@ -933,7 +1048,11 @@ bool TwoHopInstallUiController::beginNewSetup()
 
 bool TwoHopInstallUiController::forgetSavedPair()
 {
-    if (m_busy || usersPending()) return false;
+    // A stuck pending user action must never block the local purge: this is
+    // the escape hatch for unrecoverable pairs, and it touches only local
+    // records. Only a running worker (which may hold a journal snapshot)
+    // still defers it.
+    if (m_busy) return false;
     const auto pair = m_pairId.isEmpty() ? resumePairId() : m_pairId;
     if (pair.isEmpty()) return false;
     for (const auto &group : {"twoHopDeployment", "twoHopDeploymentInputs", "twoHopEntryPreparation",

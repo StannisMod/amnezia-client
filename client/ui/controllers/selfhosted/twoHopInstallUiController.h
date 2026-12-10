@@ -78,9 +78,16 @@ public:
         const QString &exitOpenVpnTransport = QStringLiteral("udp"),
         bool entryHeaderProtection = false, bool exitHeaderProtection = false,
         const QJsonArray &exitResolvers = QJsonArray(), bool replaceExisting = false);
-    Q_INVOKABLE bool recover(const QString &pairId, const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
+    // Resume a saved pair with re-entered SSH logins. Returns an empty
+    // string on success; on refusal returns the exact translated reason
+    // (invalid form, missing journal, damaged inputs, which node's endpoint
+    // mismatched and what it must be, broken replacement plan). Matching is
+    // host-based: crossed nodes are swapped automatically, not rejected.
+    Q_INVOKABLE QString recover(const QString &pairId, const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE void advance();
-    Q_INVOKABLE bool requestRemoval();
+    // Persist the stop/cancel request. Empty string = saved; otherwise the
+    // exact translated refusal (busy worker, journal already removing).
+    Q_INVOKABLE QString requestRemoval();
     Q_INVOKABLE void clearCredentials();
     Q_INVOKABLE bool selectPair(const QString &pairId);
     // The installation wizard always starts a new setup; an unfinished or
@@ -90,11 +97,16 @@ public:
     // Escape hatch for an unrecoverable saved pair (lost SSH logins, decom-
     // missioned hosts). Drops only local journals/caches; deployed server
     // residue is explicitly out of scope and must be cleaned separately.
+    // A stuck pending user action must never block this local purge.
     Q_INVOKABLE bool forgetSavedPair();
     // Re-attach to a pair deployed earlier: fetches the public admin-recovery
     // record from the entry host over reviewed SSH (run discover() first) and
-    // restores the local journal/plans. No server-side effects.
-    Q_INVOKABLE bool attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
+    // restores the local journal/plans. No server-side effects. Returns an
+    // empty string when the attach starts; a non-empty value is the exact
+    // translated refusal. Later async failures set error with the specific
+    // cause (no chain on the server, unreachable host, ambiguous pair,
+    // damaged record) instead of one generic sentence.
+    Q_INVOKABLE QString attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     // Full-access share: both SSH logins of the pair in one importable config.
     // Only available while the pair is unlocked on this device.
     Q_INVOKABLE QJsonObject adminShareConfig() const;
@@ -102,7 +114,9 @@ public:
     // Pairs manageable from this device (journal + stored logins) that have no
     // device profile/server entry, e.g. after the server entry was deleted.
     Q_INVOKABLE QStringList orphanPairIds() const;
-    Q_INVOKABLE bool restoreOrphan(const QString &pairId);
+    // Restore an orphaned pair from its stored logins. Empty string = the
+    // pair is selected and usable; otherwise the exact translated reason.
+    Q_INVOKABLE QString restoreOrphan(const QString &pairId);
     // One-click install: discovers and pins both SSH identities internally
     // (TOFU on first contact) and starts the deployment. No fingerprint UI.
     Q_INVOKABLE bool installWithCredentials(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials,

@@ -130,8 +130,11 @@ PageType {
                     text: qsTranslate("PageSetupWizardTwoHop", "Restore chain and issue a profile")
                     onClicked: {
                         var orphans = TwoHopInstallController.orphanPairIds()
-                        if (orphans.length > 0 && !TwoHopInstallController.restoreOrphan(orphans[0]))
-                            root.localError = qsTranslate("PageSetupWizardTwoHop", "Cannot restore the saved chain. Enter the SSH logins below and use Resume instead.")
+                        if (orphans.length > 0) {
+                            const refusal = TwoHopInstallController.restoreOrphan(orphans[0])
+                            if (refusal.length > 0)
+                                root.localError = refusal
+                        }
                     }
                 }
                 ButtonType {
@@ -140,8 +143,10 @@ PageType {
                     text: qsTranslate("PageSetupWizardTwoHop", "Forget the saved chain")
                     onClicked: {
                         var orphans = TwoHopInstallController.orphanPairIds()
-                        if (orphans.length > 0 && TwoHopInstallController.selectPair(orphans[0]))
-                            TwoHopInstallController.forgetSavedPair()
+                        if (orphans.length > 0 && TwoHopInstallController.selectPair(orphans[0])) {
+                            if (!TwoHopInstallController.forgetSavedPair())
+                                root.localError = qsTranslate("PageSetupWizardTwoHop", "Cannot clear the saved chain records right now (an action is running). Retry.")
+                        }
                     }
                 }
             }
@@ -271,8 +276,9 @@ PageType {
                 enabled: !TwoHopInstallController.busy
                 text: qsTranslate("PageSetupWizardTwoHop", "Attach to an existing pair on these servers")
                 onClicked: {
-                    if (!TwoHopInstallController.attach(entry.credentials(), exit.credentials())) {
-                        root.localError = qsTranslate("PageSetupWizardTwoHop", "Cannot attach to the saved pair on this server.")
+                    const refusal = TwoHopInstallController.attach(entry.credentials(), exit.credentials())
+                    if (refusal.length > 0) {
+                        root.localError = refusal
                     } else {
                         root.localError = ""
                         entry.clearSecret()
@@ -325,9 +331,10 @@ PageType {
                 enabled: !TwoHopInstallController.busy
                 text: qsTranslate("PageSetupWizardTwoHop", "Resume saved pair with these SSH logins")
                 onClicked: {
-                    if (TwoHopInstallController.recover(root.hasPair ? TwoHopInstallController.pairId
-                                                                   : TwoHopInstallController.resumablePairId,
-                                                       entry.credentials(), exit.credentials())) {
+                    const refusal = TwoHopInstallController.recover(root.hasPair ? TwoHopInstallController.pairId
+                                                                                : TwoHopInstallController.resumablePairId,
+                                                                     entry.credentials(), exit.credentials())
+                    if (refusal.length === 0) {
                         root.localError = ""
                         root.automatic = true
                         entry.clearSecret()
@@ -335,8 +342,25 @@ PageType {
                         if (TwoHopInstallController.phase === "complete")
                             TwoHopInstallController.refreshUsers()
                     } else {
-                        root.localError = qsTranslate("PageSetupWizardTwoHop", "The logins do not match the saved pair.")
+                        // Exact refusal reason from the controller: which
+                        // node, what endpoint was expected, or what record
+                        // is damaged. Never a generic mismatch sentence.
+                        root.localError = refusal
                     }
+                }
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                // Escape hatch for the locked-fields state: saved logins that
+                // stopped working (rotated password, changed key) must always
+                // be re-enterable without leaving the page.
+                visible: root.hasPair && TwoHopInstallController.hasCredentials
+                enabled: !TwoHopInstallController.busy
+                text: qsTranslate("PageSetupWizardTwoHop", "Change SSH logins")
+                onClicked: {
+                    TwoHopInstallController.clearCredentials()
+                    root.localError = ""
                 }
             }
             Label {
@@ -369,8 +393,14 @@ PageType {
             NotificationType {
                 Layout.fillWidth: true
                 Layout.margins: 16
+                variant: NotificationType.Error
+                selectable: true
+                // Both the local action refusal and the controller error are
+                // shown; neither masks the other.
                 visible: root.localError.length > 0 || TwoHopInstallController.error.length > 0
-                text: root.localError || TwoHopInstallController.error
+                text: root.localError.length > 0 && TwoHopInstallController.error.length > 0
+                      ? root.localError + "\n" + TwoHopInstallController.error
+                      : (root.localError.length > 0 ? root.localError : TwoHopInstallController.error)
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -477,11 +507,12 @@ PageType {
                 text: root.terminal ? qsTranslate("PageSetupWizardTwoHop", "Remove the installation from both servers")
                                     : qsTranslate("PageSetupWizardTwoHop", "Cancel installation")
                 onClicked: {
-                    if (TwoHopInstallController.requestRemoval()) {
+                    const refusal = TwoHopInstallController.requestRemoval()
+                    if (refusal.length === 0) {
                         root.automatic = true
                         TwoHopInstallController.advance()
                     } else {
-                        root.localError = qsTranslate("PageSetupWizardTwoHop", "Cannot save the stop request. Retry after the current action returns.")
+                        root.localError = refusal
                     }
                 }
             }
