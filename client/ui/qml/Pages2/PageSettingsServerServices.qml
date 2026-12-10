@@ -20,8 +20,11 @@ PageType {
 
     property var installedServicesCount
 
-    readonly property bool isTwoHopPair: ServersUiController.isProcessedServerHasWriteAccess()
-                                         && TwoHopInstallController.canManagePair(ServersUiController.processedServerId)
+    // canManagePair alone is the two-hop test: the pair's server entry is a
+    // connection profile without SSH logins (write access false), but its
+    // logins live in the pair credential store — the same gating that hid
+    // the home Share tab for pairs (fixed 2026-12-10).
+    readonly property bool isTwoHopPair: TwoHopInstallController.canManagePair(ServersUiController.processedServerId)
 
     function syncPairSelection() {
         if (root.isTwoHopPair)
@@ -92,6 +95,14 @@ PageType {
                 interactive: !TwoHopInstallController.dnsBusy
 
                 onClicked: {
+                    // Pair logins live only in the pair credential store; a
+                    // device without them must be routed to the management
+                    // unlock, never left with a silent no-op click.
+                    if (!TwoHopInstallController.hasCredentials) {
+                        if (TwoHopInstallController.selectPair(ServersUiController.processedServerId))
+                            PageController.goToPage(PageEnum.PageChainManagement)
+                        return
+                    }
                     if (TwoHopInstallController.dnsEnabled) {
                         var headerText = qsTr("Remove AmneziaDNS from the chain?")
                         var yesButtonFunction = function() { TwoHopInstallController.disableDns() }
