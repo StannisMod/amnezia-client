@@ -246,6 +246,35 @@ the message gives no direction.
     credential store), so the tab was hidden. The gate now also accepts
     `hasSharablePair` (any non-removed two-hop journal, read from the
     settings cache without sync).
+15. **Issue-and-export must survive a busy membership observation**
+    (measured 2026-12-10: "key issuance hung" — the Share spinner never
+    closed; server journal showed the mutation applied after six
+    idempotent retries while the entry runtime rebuilt the listener, then
+    a busy post-mutation list). The export intent was consumed
+    unconditionally and `exportUser` skipped silently while the membership
+    refresh was pending, so no error ever reached the page. The intent now
+    survives busy observations and is resumed by the membership retry
+    loop; `exportUser` returns whether it started, and a completed
+    membership observation that lacks the target fails loudly. The
+    page's error branch no longer waits for pending flags: a terminal
+    error always closes the share spinner (the pending record stays for
+    the Retry button by design).
+16. **Pair DNS resolvers need CAP_SETGID** (measured 2026-12-10: the
+    user enabled AmneziaDNS at 19:15; both state records were written,
+    the client reported success — but no resolver ever ran. dnsmasq
+    calls setgroups(0, []) during its startup privilege clearing even
+    while staying root; the hardened runtime containers drop ALL
+    capabilities except NET_ADMIN/NET_BIND_SERVICE, so dnsmasq exited
+    with code 5 and no stderr (its message went to a missing /dev/log),
+    and the supervisor silently retried every 2 s — also rewriting
+    dnsmasq.conf on the host HDD twice per second). The gateway and exit
+    container creates now add SETGID (the entry listener container keeps
+    the minimal set: it runs no dnsmasq), and the container validations
+    are role- and host-aware accordingly. After recreating the live
+    containers with the capability, the transit forwarder
+    (10.201.0.1:53) answered through the hop tunnel via the exit
+    resolver (10.202.0.1:53) — measured end to end — and the config
+    rewrite churn stopped.
 
 ## 9. Remaining (next commit series)
 

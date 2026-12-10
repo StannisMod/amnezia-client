@@ -506,7 +506,9 @@ class MaterialEntryRuntime(EntryRuntime):
                 "entry_listener_capabilities_changed")
         require(host.get("Privileged") is False and host.get("ReadonlyRootfs") is True
                 and set(host.get("CapDrop") or []) == {"ALL"}
-                and {cap[4:] if cap.startswith("CAP_") else cap for cap in caps} == {"NET_ADMIN", "NET_BIND_SERVICE"}
+                and {cap[4:] if cap.startswith("CAP_") else cap for cap in caps}
+                    == ({"NET_ADMIN", "NET_BIND_SERVICE", "SETGID"} if is_gateway
+                        else {"NET_ADMIN", "NET_BIND_SERVICE"})
                 and "no-new-privileges" in (host.get("SecurityOpt") or [])
                 and (host.get("RestartPolicy") or {}).get("Name") == "no"
                 and host.get("PidMode", "") == "" and host.get("IpcMode") == "private"
@@ -589,6 +591,12 @@ class MaterialEntryRuntime(EntryRuntime):
             "--env", "AMNEZIA_TWO_HOP_GATEWAY_INSTANCE=" + instance,
             "--read-only", "--user", "0:0", "--network", "bridge", "--ipc", "private",
             "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_BIND_SERVICE",
+            # The transit DNS forwarder (dnsmasq) clears its supplementary
+            # groups at startup even while staying root: setgroups(0, [])
+            # needs CAP_SETGID, and without it dnsmasq exits 5 silently
+            # (measured 2026-12-10: the pair DNS toggle wrote its state
+            # record but no resolver ever ran).
+            "--cap-add", "SETGID",
             "--security-opt", "no-new-privileges", "--device", "/dev/net/tun",
             "--cpus", str(container_cpu_quota()), "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
             "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",
@@ -881,7 +889,7 @@ class ExitRuntime:
                 and host.get("NetworkMode") == "bridge"
                 and (host.get("RestartPolicy") or {}).get("Name") == "no"
                 and set(host.get("CapDrop") or []) == {"ALL"}
-                and caps == {"NET_ADMIN", "NET_BIND_SERVICE"}
+                and caps == {"NET_ADMIN", "NET_BIND_SERVICE", "SETGID"}
                 and "no-new-privileges" in (host.get("SecurityOpt") or [])
                 and host.get("PidMode", "") == "" and host.get("IpcMode") == "private",
                 "exit_host_container_security_changed")
@@ -1013,6 +1021,10 @@ class ExitRuntime:
                 "--env", "AMNEZIA_TWO_HOP_EXIT_INSTANCE=" + instance,
                 "--read-only", "--user", "0:0", "--network", "bridge", "--ipc", "private",
                 "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "NET_BIND_SERVICE",
+                # The exit resolver (dnsmasq) needs CAP_SETGID for its
+                # startup setgroups(0, []) privilege clearing; see the
+                # gateway create above for the measured failure mode.
+                "--cap-add", "SETGID",
                 "--security-opt", "no-new-privileges", "--device", "/dev/net/tun",
                 "--cpus", str(container_cpu_quota()), "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "128",
                 "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0",

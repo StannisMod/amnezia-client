@@ -1316,9 +1316,9 @@ void TwoHopInstallUiController::retryUserAction()
     }
 }
 
-void TwoHopInstallUiController::exportUser(const QString &id)
+bool TwoHopInstallUiController::exportUser(const QString &id)
 {
-    if (replacementQueued() || usersPending() || m_users.isEmpty()) return;
+    if (replacementQueued() || usersPending() || m_users.isEmpty()) return false;
     for (const auto &value : m_users.value("users").toArray()) {
         const auto user = value.toObject();
         if (user.value("id").toString() == id && !user.value("revoked").toBool()) {
@@ -1329,12 +1329,33 @@ void TwoHopInstallUiController::exportUser(const QString &id)
                                  QJsonDocument(action).toJson(QJsonDocument::Compact));
             if (!m_settings->sync()) {
                 finish(tr("Cannot save the pending private profile export."));
-                return;
+                return false;
             }
             runUserOperation("export", action);
-            return;
+            return true;
         }
     }
+    return false;
+}
+
+void TwoHopInstallUiController::resumeExportAfterIssue(bool membershipObserved)
+{
+    // The issue-and-export intent must survive a busy membership observation:
+    // after a membership change the entry runtime rebuilds the listener while
+    // holding the service lock, and the first post-mutation list can answer
+    // "busy" (measured 2026-12-10: that busy reply silently skipped the
+    // export and the Share page's busy indicator spun forever). The
+    // membership retry loop resumes the export once a fresh list arrives;
+    // only a completed observation that lacks the target fails loudly.
+    if (m_exportAfterIssue.isEmpty()) return;
+    if (exportUser(m_exportAfterIssue)) {
+        m_exportAfterIssue.clear();
+        return;
+    }
+    if (!membershipObserved) return;
+    m_exportAfterIssue.clear();
+    finish(tr("The issued profile no longer matches the current membership. "
+              "Refresh the users and export the profile again."));
 }
 
 bool TwoHopInstallUiController::userExportPending() const
@@ -1521,11 +1542,10 @@ void TwoHopInstallUiController::runUserOperation(const QString &kind, const QJso
                         emit userProfileReady(exported);
                     }
                 }
-                if (error == ErrorCode::NoError && kind == "mutate" && applied && !m_exportAfterIssue.isEmpty()) {
-                    const auto exportId = m_exportAfterIssue;
-                    m_exportAfterIssue.clear();
-                    exportUser(exportId);
-                }
+                if (error == ErrorCode::NoError && kind == "mutate" && applied && !m_exportAfterIssue.isEmpty())
+                    resumeExportAfterIssue(!users.isEmpty());
+                if (error == ErrorCode::NoError && kind == "list" && !m_exportAfterIssue.isEmpty())
+                    resumeExportAfterIssue(!users.isEmpty());
                 if (error == ErrorCode::NoError && kind == "list" && m_exportSharedAfterList) {
                     m_exportSharedAfterList = false;
                     for (const auto &entry : m_users.value("users").toArray()) {

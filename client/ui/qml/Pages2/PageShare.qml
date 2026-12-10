@@ -110,8 +110,10 @@ PageType {
         }
 
         function onChanged() {
+            // A terminal error must always close the share spinner: the
+            // failed operation's pending record deliberately stays saved
+            // for the Retry button, so pending flags must not gate this.
             if (root.twoHopSharePending && !TwoHopInstallController.busy
-                    && !TwoHopInstallController.usersPending && !TwoHopInstallController.userExportPending
                     && TwoHopInstallController.error !== "") {
                 root.twoHopSharePending = false
                 PageController.showBusyIndicator(false)

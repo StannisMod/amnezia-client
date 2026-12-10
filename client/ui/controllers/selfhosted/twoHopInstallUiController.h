@@ -161,7 +161,10 @@ public:
     Q_INVOKABLE bool rotateSharedIdentity();
     Q_INVOKABLE void retryUserAction();
     Q_INVOKABLE bool retrySharedRotationWithCurrentSettings();
-    Q_INVOKABLE void exportUser(const QString &id);
+    // Returns true only when the export actually started (a pending record
+    // was saved and the worker launched); callers use false to keep or fail
+    // their export intent instead of silently dropping it.
+    Q_INVOKABLE bool exportUser(const QString &id);
     Q_INVOKABLE void cancelUserExport();
 signals:
     void changed();
@@ -182,6 +185,7 @@ private:
     bool queueReplacement(const QJsonObject &topology, const QJsonObject &inputs);
     bool startReplacementAfterRemoval();
     void runUserOperation(const QString &kind, const QJsonObject &action = {});
+    void resumeExportAfterIssue(bool membershipObserved);
     bool toggleDns(bool enable);
     SecureQSettings *m_settings;
     ImportController *m_importer;

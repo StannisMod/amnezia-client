@@ -8755,6 +8755,10 @@ Exit: %3
         <translation>Не удалось сохранить незавершённый экспорт приватного профиля.</translation>
     </message>
     <message>
+        <source>The issued profile no longer matches the current membership. Refresh the users and export the profile again.</source>
+        <translation>Выданный профиль больше не соответствует текущему списку пользователей. Обновите список и экспортируйте профиль заново.</translation>
+    </message>
+    <message>
         <source>Cannot save the profile export cancellation.</source>
         <translation>Не удалось сохранить отмену экспорта профиля.</translation>
     </message>
