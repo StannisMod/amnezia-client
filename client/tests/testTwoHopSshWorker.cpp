@@ -663,9 +663,14 @@ private slots:
         transport.delay = 5050;
         result = TwoHopSshWorker::diagnoseEntry(*plan, transport);
         QCOMPARE(result.receipt.value("code").toString(), QStringLiteral("stale"));
-        QCOMPARE(wizard.diagnostic(), QStringLiteral("stale"));
+        // The reply-channel freshness bound (5 s) is the worker's
+        // anti-replay guarantee. The controller property deliberately keeps
+        // the observation current for a minute instead: the management page
+        // no longer loops refreshes, and a 5 s window made the label flip to
+        // "stale" immediately after every observation (measured twitching).
+        QCOMPARE(wizard.diagnostic(), QStringLiteral("ready"));
         wizard.expireDiagnostic();
-        QCOMPARE(wizard.diagnostic(), QStringLiteral("stale"));
+        QCOMPARE(wizard.diagnostic(), QStringLiteral("ready"));
         wizard.m_pairId = "different-pair";
         QCOMPARE(wizard.diagnostic(), QStringLiteral("unknown"));
         settings.clearSettings();

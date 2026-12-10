@@ -76,18 +76,22 @@ PageType {
         TwoHopInstallController.clearCredentials()
     }
     Timer {
-        interval: 1000
+        // Purely in-memory staleness check; the diagnostic property itself
+        // goes "stale" after a minute, this marker expires it after two.
+        interval: 15000
         running: root.hasPair
         repeat: true
         onTriggered: TwoHopInstallController.expireDiagnostic()
     }
     Timer {
-        // Keep the readiness observation live while the pair is unlocked;
-        // without SSH credentials the check cannot run and the block is hidden.
+        // One observation when the page opens (or when credentials appear):
+        // no periodic re-refresh loop. The check runs under its own
+        // diagnosticPending flag and never disables the management buttons;
+        // further observations are the user's Refresh click.
         interval: 60000
         running: root.hasPair && TwoHopInstallController.hasCredentials
                  && !TwoHopInstallController.busy
-        repeat: true
+        repeat: false
         triggeredOnStart: true
         onTriggered: TwoHopInstallController.refreshDiagnostic()
     }
@@ -451,7 +455,7 @@ PageType {
                 Layout.fillWidth: true
                 Layout.margins: 16
                 visible: root.hasPair && TwoHopInstallController.hasCredentials
-                enabled: !TwoHopInstallController.busy
+                enabled: !TwoHopInstallController.busy && !TwoHopInstallController.diagnosticPending
                 text: qsTranslate("PageSetupWizardTwoHop", "Refresh intermediate node and hop diagnostics")
                 onClicked: TwoHopInstallController.refreshDiagnostic()
             }

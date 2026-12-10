@@ -230,6 +230,22 @@ the message gives no direction.
     "Forget the removed pair records" button (goes home after purging).
     The C++ replacement machinery stays reachable through
     `approveNative(..., replaceExisting)` for API callers.
+13. **Calm management page** (measured 2026-12-10: the page twitched and
+    the buttons flickered active/disabled). The periodic hop diagnostic
+    rode on the operation `busy` flag (every 60 s cycle disabled Remove
+    etc. for the SSH duration) and the diagnostic property went "stale"
+    5 s after every observation while the label re-flipped on each
+    `changed()`. Diagnostics now run under their own `diagnosticPending`
+    flag that never touches `busy`, staleness is 60 s (expiry 120 s,
+    polled every 15 s), and the page refreshes once on entry instead of
+    looping — further observations are the user's Refresh click.
+14. **Share tab visible for two-hop pairs** (measured 2026-12-10: no Share
+    at all despite the management entry). The home tab bar gated the Share
+    tab on admin-credential server entries; the two-hop pair entry is a
+    connection profile with no SSH logins (its logins live in the pair
+    credential store), so the tab was hidden. The gate now also accepts
+    `hasSharablePair` (any non-removed two-hop journal, read from the
+    settings cache without sync).
 
 ## 9. Remaining (next commit series)
 

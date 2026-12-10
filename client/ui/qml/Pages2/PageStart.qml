@@ -348,15 +348,21 @@ PageType {
 
                 function onModelReset() {
                     if (!SettingsController.isOnTv()) {
-                        var hasServerWithWriteAccess = ServersUiController.hasServerWithWriteAccess()
-                        shareTabButton.visible = hasServerWithWriteAccess
-                        shareTabButton.width = hasServerWithWriteAccess ? undefined : 0
+                        // Two-hop pairs are admin-shareable through their own
+                        // credential store even though the saved server entry
+                        // carries no SSH logins.
+                        var hasShareableServer = ServersUiController.hasServerWithWriteAccess()
+                                || TwoHopInstallController.hasSharablePair
+                        shareTabButton.visible = hasShareableServer
+                        shareTabButton.width = hasShareableServer ? undefined : 0
                     }
                 }
             }
 
-            visible: !SettingsController.isOnTv() && ServersUiController.hasServerWithWriteAccess()
-            width: !SettingsController.isOnTv() && ServersUiController.hasServerWithWriteAccess() ? undefined : 0
+            visible: !SettingsController.isOnTv() && (ServersUiController.hasServerWithWriteAccess()
+                        || TwoHopInstallController.hasSharablePair)
+            width: !SettingsController.isOnTv() && (ServersUiController.hasServerWithWriteAccess()
+                        || TwoHopInstallController.hasSharablePair) ? undefined : 0
 
             text: qsTr("Share")
             icon.source: "qrc:/images/controls/share-2.svg"

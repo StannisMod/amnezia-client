@@ -740,6 +740,8 @@ private slots:
         QVERIFY(controller->selectPair(pair));
         QCOMPARE(controller->phase(), QString("complete"));
         QVERIFY(controller->hasCredentials());
+        QVERIFY(controller->hasSharablePair());
+        QVERIFY(!controller->diagnosticPending());
 
         QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageChainManagement.qml"));
         QScopedPointer<QObject> page(component.create());
@@ -769,6 +771,8 @@ private slots:
         // no SSH, and without a pendingEntry preparation record the page's
         // diagnostic refresh is a documented no-op (the pool is never used).
         settings.clearSettings();
+        QVERIFY(settings.sync());
+        QVERIFY(!controller->hasSharablePair());
     }
 
     // Pages reachable from the pair flows must load with the full context

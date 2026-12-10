@@ -524,29 +524,54 @@ bool TwoHopInstallUiController::replacementQueued() const
 QString TwoHopInstallUiController::diagnostic() const
 {
     if (m_diagnosticPair != m_pairId) return QStringLiteral("unknown");
-    return m_diagnosticAge.isValid() && m_diagnosticAge.elapsed() >= 5000
+    // One minute, matched to the management page's single on-entry refresh:
+    // with the original 5 s window the label flipped to "stale" almost
+    // immediately after every observation (measured on the test stand as a
+    // permanently twitching page).
+    return m_diagnosticAge.isValid() && m_diagnosticAge.elapsed() >= 60000
         ? QStringLiteral("stale") : m_diagnostic;
 }
 
 void TwoHopInstallUiController::expireDiagnostic()
 {
-    if (m_diagnosticAge.isValid() && m_diagnosticAge.elapsed() >= 15000) {
+    if (m_diagnosticAge.isValid() && m_diagnosticAge.elapsed() >= 120000) {
         m_diagnostic = QStringLiteral("stale");
         m_diagnosticAge.invalidate();
         emit changed();
     }
 }
 
+bool TwoHopInstallUiController::hasSharablePair() const
+{
+    // Cheap on purpose: reads the in-memory settings cache only (no sync),
+    // so QML bindings can re-evaluate it on every changed() without disk
+    // hits. A pair is sharable while its journal exists and is not removed.
+    for (const auto &key : m_settings->allKeys()) {
+        if (!key.startsWith(QStringLiteral("Conf/twoHopDeployment/"))) continue;
+        const auto pair = key.section('/', -1);
+        if (pair.isEmpty()) continue;
+        const auto journal = TwoHopDeploymentJournal::fromJson(QJsonDocument::fromJson(
+            m_settings->value(key).toByteArray()).object());
+        if (journal && journal->operation().step != TwoHopOperation::Step::Removed)
+            return true;
+    }
+    return false;
+}
+
 void TwoHopInstallUiController::refreshDiagnostic()
 {
-    if (m_busy) return;
+    // A read-only observation never blocks operations: it runs under its own
+    // diagnosticPending flag (busy is reserved for state-changing workers).
+    // Measured on the test stand: riding on busy made every management
+    // button flicker disabled for the duration of each periodic check.
+    if (m_busy || m_diagnosticPending) return;
     m_diagnostic = QStringLiteral("unknown");
     m_diagnosticAge.invalidate();
     const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
     const auto plan = TwoHopSshWorker::pendingEntry(m_pairId, *m_settings);
     const auto pin = journal ? journal->reviewedIdentity(false, m_entry) : SshIdentity {};
     if (!plan || !pin.valid() || !m_entry.isValid()) { emit changed(); return; }
-    m_busy = true;
+    m_diagnosticPending = true;
     emit changed();
     m_pool.start(QRunnable::create([this, plan = *plan, entry = m_entry, pin] {
         PinnedSshSession session;
@@ -565,7 +590,7 @@ void TwoHopInstallUiController::refreshDiagnostic()
                 m_diagnostic = pair == m_pairId ? code : QStringLiteral("unknown");
                 m_diagnosticPair = pair;
                 m_diagnosticAge = observed;
-                m_busy = false;
+                m_diagnosticPending = false;
                 emit changed();
             }, Qt::QueuedConnection);
     }));

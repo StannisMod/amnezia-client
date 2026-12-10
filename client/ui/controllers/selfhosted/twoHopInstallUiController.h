@@ -38,6 +38,16 @@ class TwoHopInstallUiController : public QObject
     Q_PROPERTY(QJsonObject publicPair READ publicPair NOTIFY changed)
     Q_PROPERTY(bool replacementQueued READ replacementQueued NOTIFY changed)
     Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY changed)
+    // A read-only diagnostic SSH check is in flight. Deliberately NOT the
+    // operation busy flag: an automatic observation must never disable the
+    // management buttons (measured on the test stand: the periodic hop
+    // check toggled busy and the buttons flickered every cycle).
+    Q_PROPERTY(bool diagnosticPending READ diagnosticPending NOTIFY changed)
+    // True when a two-hop pair exists that the Share page can manage. The
+    // home tab bar gates the Share tab on admin-credential servers only,
+    // which hid it for two-hop pairs (their SSH logins live in the pair
+    // credential store, not in the server entry).
+    Q_PROPERTY(bool hasSharablePair READ hasSharablePair NOTIFY changed)
     // Three visible installation stages (exit node, intermediate node, verify)
     // with per-stage state and a live detail line for the progress UI.
     Q_PROPERTY(QVariantList installProgress READ installProgress NOTIFY changed)
@@ -63,6 +73,8 @@ public:
     QJsonObject publicPair() const;
     bool replacementQueued() const;
     QString diagnostic() const;
+    bool diagnosticPending() const { return m_diagnosticPending; }
+    bool hasSharablePair() const;
     bool dnsEnabled() const;
     bool dnsBusy() const { return m_dnsBusy; }
     QString dnsError() const { return m_dnsError; }
@@ -197,6 +209,7 @@ private:
     QString m_diagnostic = QStringLiteral("unknown");
     QString m_diagnosticPair;
     QElapsedTimer m_diagnosticAge;
+    bool m_diagnosticPending = false;
     // Pair-wide AmneziaDNS toggle state (Services tab).
     bool m_dnsBusy = false;
     QString m_dnsError;
