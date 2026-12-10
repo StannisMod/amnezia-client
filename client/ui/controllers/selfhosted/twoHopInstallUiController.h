@@ -154,6 +154,11 @@ public:
 signals:
     void changed();
     void userProfileReady(const QJsonObject &profile);
+    // Emitted exactly once when a worker transitioned the operation to
+    // Complete (install or resume finished): the wizard pages announce the
+    // completion and leave the progress screen, mirroring the standard
+    // installer flow (goToPageHome + showNotificationMessage).
+    void operationCompleted();
 private:
 #ifdef AMNEZIA_BUILD_TESTS
     friend class TwoHopSshWorkerTest;

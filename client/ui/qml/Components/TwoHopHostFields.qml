@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Style 1.0
 import "../Controls2"
 
 ColumnLayout {
@@ -82,7 +83,18 @@ ColumnLayout {
     }
 
     spacing: 12
-    Label { text: root.title; font.bold: true }
+    // The app forces the Basic Quick Controls style in C++ and hardcodes its
+    // dark palette on the custom *Type components. Plain Controls elements
+    // (Label/ComboBox/CheckBox) follow the SYSTEM palette instead, which
+    // renders them white-on-dark or black-on-dark depending on the session:
+    // measured unreadable on the test stand. Every plain element here carries
+    // explicit AmneziaStyle colors like the rest of the page.
+    Label {
+        text: root.title
+        font.bold: true
+        font.pixelSize: 16
+        color: AmneziaStyle.color.textPrimary
+    }
     TextFieldType {
         id: host
         Layout.fillWidth: true
@@ -112,15 +124,88 @@ ColumnLayout {
         headerText: qsTr("Password or SSH private key")
         passwordToggle: true
     }
-    Label { text: qsTr("VPN protocol") }
+    Label {
+        text: qsTr("VPN protocol")
+        font.pixelSize: 14
+        color: AmneziaStyle.color.textSecondary
+    }
     ComboBox {
         id: protocolBox
         objectName: "twoHopProtocolSelector"
         Layout.fillWidth: true
+        Layout.preferredHeight: 56
         enabled: !root.protocolSettingsLocked
         model: ["WireGuard", "AmneziaWG 2", "OpenVPN (UDP)", "OpenVPN (TCP)", "Shadowsocks (Xray, TCP/UDP)", "VLESS (Reality, TCP)"]
+
+        // Styled to match the neighboring TextFieldType fields: a plain
+        // Basic-style ComboBox follows the system palette (a white block on
+        // the dark page when the session palette is light).
+        font.pixelSize: 16
+        font.family: "PT Root UI VF"
+        contentItem: Text {
+            leftPadding: 16
+            rightPadding: 44
+            verticalAlignment: Text.AlignVCenter
+            text: protocolBox.displayText
+            color: AmneziaStyle.color.textPrimary
+            font: protocolBox.font
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            radius: 16
+            color: AmneziaStyle.color.bgSurfaceAlt
+            border.width: protocolBox.activeFocus ? 2 : 1
+            border.color: protocolBox.activeFocus ? AmneziaStyle.color.borderFocus
+                                                  : AmneziaStyle.color.borderBold
+        }
+        indicator: Text {
+            x: protocolBox.width - width - 14
+            y: (protocolBox.height - height) / 2
+            text: "▾"
+            font.pixelSize: 18
+            color: AmneziaStyle.color.textTertiary
+        }
+        popup: Popup {
+            y: protocolBox.height + 4
+            width: protocolBox.width
+            padding: 8
+            background: Rectangle {
+                radius: 16
+                color: AmneziaStyle.color.bgSheet
+                border.color: AmneziaStyle.color.borderSoft
+            }
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: protocolBox.popup.visible ? protocolBox.delegateModel : null
+                currentIndex: protocolBox.highlightedIndex
+            }
+        }
+        delegate: ItemDelegate {
+            id: protocolDelegate
+            width: protocolBox.width - 16
+            height: 48
+            required property int index
+            required property var modelData
+            text: protocolDelegate.modelData
+            font: protocolBox.font
+            highlighted: protocolBox.highlightedIndex === protocolDelegate.index
+            contentItem: Text {
+                leftPadding: 12
+                verticalAlignment: Text.AlignVCenter
+                text: protocolDelegate.text
+                color: protocolDelegate.highlighted ? AmneziaStyle.color.textStaticWhite
+                                                    : AmneziaStyle.color.textPrimary
+                font: protocolDelegate.font
+                elide: Text.ElideRight
+            }
+            background: Rectangle {
+                radius: 12
+                color: protocolDelegate.highlighted ? AmneziaStyle.color.bgPanel : "transparent"
+            }
+        }
     }
-    CheckBox {
+    CheckBoxType {
         id: headerProtectionBox
         objectName: "twoHopHeaderProtection"
         Layout.fillWidth: true

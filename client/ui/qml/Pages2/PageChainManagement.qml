@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Style 1.0
 import "../Controls2"
 import "../Components"
 
@@ -106,6 +107,12 @@ PageType {
     Connections {
         target: TwoHopInstallController
         function onChanged() { root.restorePublicPair() }
+        // Mirror the standard installer (goToPageHome + notification): the
+        // completed chain is announced instead of a silently finished
+        // progress screen.
+        function onOperationCompleted() {
+            PageController.showNotificationMessage(qsTranslate("PageSetupWizardTwoHop", "The two-hop chain is installed. Connect to the entry server to use it."))
+        }
         function onUserProfileReady(profile) {
             if (typeof ExportController !== "undefined" && ExportController)
                 ExportController.setTwoHopUserProfile(profile)
@@ -325,6 +332,7 @@ PageType {
                         Label {
                             text: modelData.title
                             font.bold: true
+                            color: AmneziaStyle.color.textPrimary
                             opacity: modelData.state === "pending" ? 0.5 : 1
                         }
                         ProgressBarType {
@@ -338,6 +346,8 @@ PageType {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             opacity: 0.7
+                            color: modelData.state === "failed" ? AmneziaStyle.color.statusDestructive
+                                                               : AmneziaStyle.color.textTertiary
                             text: modelData.state === "failed" ? qsTranslate("PageSetupWizardTwoHop", "Failed: %1").arg(TwoHopInstallController.error)
                                                                : modelData.detail
                         }
@@ -413,6 +423,7 @@ PageType {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 opacity: 0.6
+                color: AmneziaStyle.color.textQuaternary
                 text: qsTranslate("PageSetupWizardTwoHop", "Saved pair: %1\nStep: %2").arg(TwoHopInstallController.pairId).arg(TwoHopInstallController.phase)
             }
             Label {
@@ -421,6 +432,7 @@ PageType {
                 visible: root.hasPair && TwoHopInstallController.hasCredentials
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
+                color: AmneziaStyle.color.textPrimary
                 text: root.diagnosticText(TwoHopInstallController.diagnostic)
             }
             ButtonType {
@@ -448,7 +460,7 @@ PageType {
                 Layout.margins: 16
                 visible: TwoHopInstallController.phase === "complete" && TwoHopInstallController.hasCredentials
                 enabled: !TwoHopInstallController.busy
-                Label { text: qsTranslate("PageSetupWizardTwoHop", "Intermediate node users"); font.bold: true }
+                Label { text: qsTranslate("PageSetupWizardTwoHop", "Intermediate node users"); font.bold: true; color: AmneziaStyle.color.textPrimary }
                 ButtonType {
                     Layout.fillWidth: true
                     text: qsTranslate("PageSetupWizardTwoHop", "Refresh users")
@@ -489,14 +501,19 @@ PageType {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             textFormat: Text.PlainText
+                            color: AmneziaStyle.color.textPrimary
                             text: modelData.name + (modelData.revoked ? qsTranslate("PageSetupWizardTwoHop", " (revoked)") : "")
                         }
-                        Button {
+                        ButtonType {
+                            size: ButtonType.Small
+                            variant: ButtonType.Surface
                             enabled: !modelData.revoked && !TwoHopInstallController.usersPending
                             text: qsTranslate("PageSetupWizardTwoHop", "Share")
                             onClicked: TwoHopInstallController.exportUser(modelData.id)
                         }
-                        Button {
+                        ButtonType {
+                            size: ButtonType.Small
+                            variant: ButtonType.Destructive
                             visible: !TwoHopInstallController.sharedUsers
                             enabled: !modelData.revoked && !TwoHopInstallController.usersPending
                             text: qsTranslate("PageSetupWizardTwoHop", "Revoke")
@@ -569,6 +586,7 @@ PageType {
         Label {
             width: Math.min(root.width - 64, 480)
             wrapMode: Text.Wrap
+            color: AmneziaStyle.color.textPrimary
             text: qsTranslate("PageSetupWizardTwoHop", "The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.")
         }
         onAccepted: {
@@ -604,6 +622,7 @@ PageType {
         Label {
             width: Math.min(root.width - 64, 480)
             wrapMode: Text.Wrap
+            color: AmneziaStyle.color.textPrimary
             text: qsTranslate("PageSetupWizardTwoHop", "Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.")
         }
         onAccepted: TwoHopInstallController.retrySharedRotationWithCurrentSettings()
@@ -617,6 +636,7 @@ PageType {
         Label {
             width: Math.min(root.width - 64, 480)
             wrapMode: Text.Wrap
+            color: AmneziaStyle.color.textPrimary
             text: qsTranslate("PageSetupWizardTwoHop", "Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.")
         }
         onAccepted: TwoHopInstallController.rotateSharedIdentity()

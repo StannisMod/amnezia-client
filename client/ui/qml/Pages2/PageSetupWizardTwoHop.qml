@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Style 1.0
 import "../Controls2"
 import "../Components"
 
@@ -94,6 +95,14 @@ PageType {
         function onChanged() {
             root.restorePublicPair()
             if (root.automatic && TwoHopInstallController.phase === "complete")
+                PageController.goToPage(PageEnum.PageChainManagement)
+        }
+        // Mirror the standard installer (goToPageHome + notification): the
+        // completed chain is announced instead of a silently finished
+        // progress screen.
+        function onOperationCompleted() {
+            PageController.showNotificationMessage(qsTr("The two-hop chain is installed. Connect to the entry server to use it."))
+            if (root.automatic || TwoHopInstallController.phase === "complete")
                 PageController.goToPage(PageEnum.PageChainManagement)
         }
     }
@@ -303,6 +312,7 @@ PageType {
                         Label {
                             text: modelData.title
                             font.bold: true
+                            color: AmneziaStyle.color.textPrimary
                             opacity: modelData.state === "pending" ? 0.5 : 1
                         }
                         ProgressBarType {
@@ -319,6 +329,8 @@ PageType {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             opacity: 0.7
+                            color: modelData.state === "failed" ? AmneziaStyle.color.statusDestructive
+                                                               : AmneziaStyle.color.textTertiary
                             text: modelData.state === "failed" ? qsTr("Failed: %1").arg(TwoHopInstallController.error)
                                                                : modelData.detail
                         }
@@ -395,6 +407,7 @@ PageType {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 opacity: 0.6
+                color: AmneziaStyle.color.textQuaternary
                 text: qsTr("Saved pair: %1\nStep: %2").arg(TwoHopInstallController.pairId).arg(TwoHopInstallController.phase)
             }
             NotificationType {

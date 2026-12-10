@@ -965,7 +965,8 @@ void TwoHopInstallUiController::advance()
             }
         }
         if (!m_stopping->load())
-            QMetaObject::invokeMethod(this, [this, result, wasInstalling = journal && !journal->interruptedOperation()] {
+            QMetaObject::invokeMethod(this, [this, result, wasInstalling = journal && !journal->interruptedOperation(),
+                wasComplete = journal && journal->operation().step == TwoHopOperation::Step::Complete] {
                 const auto current = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
                 const bool removing = wasInstalling && current && current->interruptedOperation()
                     && (current->operation().step == TwoHopOperation::Step::RemoveEntry
@@ -975,6 +976,10 @@ void TwoHopInstallUiController::advance()
                 // The pair just became (or already is) complete: make sure the
                 // public admin-recovery record exists on the entry host.
                 publishAdminRecoveryIfNeeded();
+                // Mirror the standard installer: completion is announced
+                // (notification + exit), never a silent progress screen.
+                if (!wasComplete && current && current->operation().step == TwoHopOperation::Step::Complete)
+                    emit operationCompleted();
             }, Qt::QueuedConnection);
     }));
 }

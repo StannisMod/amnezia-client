@@ -8239,6 +8239,10 @@ Target: %2</source>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
+        <source>The two-hop chain is installed. Connect to the entry server to use it.</source>
+        <translation>Двухузловая цепочка установлена. Подключитесь к входному серверу, чтобы работать через неё.</translation>
+    </message>
+    <message>
         <source>This device has an unfinished saved chain for these servers. Continue it, or forget it to start over.</source>
         <translation>На этом устройстве есть незавершённая сохранённая цепочка для этих серверов. Продолжите её или удалите запись, чтобы начать заново.</translation>
     </message>
