@@ -27,10 +27,8 @@ PageType {
             hostnameField.errorText = qsTr("Enter the address in the format 255.255.255.255:88")
         }
 
-        if (usernameField.textField.text === "") {
-            usernameField.errorText = qsTr("Login cannot be empty")
-            hasEmptyField = true
-        }
+        // The SSH login is optional: an empty field means the default
+        // root account shown by the placeholder.
 
         if (secretDataField.textField.text === "") {
             secretDataField.errorText = qsTr("Password/private key cannot be empty")
@@ -179,8 +177,14 @@ PageType {
                     return
                 }
 
+                // The SSH login is optional: an empty field means the
+                // default root account shown by the placeholder.
+                var sshLogin = usernameField.textField.text
+                if (sshLogin === "")
+                    sshLogin = "root"
+
                 InstallController.setProcessedServerCredentials(hostnameField.textField.text,
-                                                                usernameField.textField.text,
+                                                                sshLogin,
                                                                 secretDataField.textField.text)
                 ServersUiController.setProcessedServerId("")
 
