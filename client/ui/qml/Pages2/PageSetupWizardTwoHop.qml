@@ -9,7 +9,6 @@ PageType {
     id: root
     property bool automatic: false
     property string localError: ""
-    property bool editingReplacement: false
     function diagnosticText(code) {
         switch (code) {
         case "ready": return qsTr("Fresh hop readiness confirmed. This is not the device VPN Connected check.")
@@ -21,16 +20,11 @@ PageType {
         default: return qsTr("Diagnostic state is unknown. No current readiness is inferred.")
         }
     }
-    readonly property bool replacementAllowed: !TwoHopInstallController.busy
-                                              && !TwoHopInstallController.usersPending
-                                              && !TwoHopInstallController.replacementQueued
-                                              && !ConnectionController.isConnected
-                                              && !ConnectionController.isConnectionInProgress
     readonly property bool hasPair: TwoHopInstallController.pairId.length > 0
     readonly property bool terminal: TwoHopInstallController.phase === "complete"
                                      || TwoHopInstallController.phase === "removed"
     function restorePublicPair() {
-        if (root.hasPair && !root.editingReplacement && !TwoHopInstallController.hasCredentials) {
+        if (root.hasPair && !TwoHopInstallController.hasCredentials) {
             const saved = TwoHopInstallController.publicPair
             entry.restorePublic(saved.entry, saved.entrySpec)
             exit.restorePublic(saved.exit, saved.exitSpec)
@@ -174,7 +168,7 @@ PageType {
                 Layout.margins: 16
                 title: qsTr("Intermediate node")
                 protocolLocked: root.hasPair
-                protocolSettingsLocked: TwoHopInstallController.busy || (root.hasPair && !root.editingReplacement)
+                protocolSettingsLocked: TwoHopInstallController.busy || root.hasPair
                 locked: TwoHopInstallController.busy || (root.hasPair && TwoHopInstallController.hasCredentials)
                         || (!root.hasPair && TwoHopInstallController.review.length > 0)
             }
@@ -193,7 +187,8 @@ PageType {
                 objectName: "twoHopReadinessDns"
                 Layout.fillWidth: true
                 Layout.margins: 16
-                enabled: !TwoHopInstallController.busy && (!root.hasPair || root.editingReplacement)
+                visible: !root.hasPair
+                enabled: !TwoHopInstallController.busy && !root.hasPair
                 headerText: qsTr("Exit readiness DNS servers (1–4 IPv4 addresses)")
                 helperText: qsTr("Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.")
                 textField.text: "1.1.1.1, 8.8.8.8"
@@ -210,34 +205,6 @@ PageType {
                 onClicked: {
                     root.automatic = true
                     TwoHopInstallController.advance()
-                }
-            }
-            NotificationType {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                visible: root.editingReplacement
-                text: qsTr("Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.")
-            }
-            ButtonType {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                visible: root.editingReplacement
-                enabled: root.replacementAllowed
-                text: qsTr("Review destructive replacement")
-                objectName: "twoHopReviewReplacementButton"
-                onClicked: replacePair.open()
-            }
-            ButtonType {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                visible: root.editingReplacement
-                text: qsTr("Cancel settings changes")
-                onClicked: {
-                    root.editingReplacement = false
-                    const saved = TwoHopInstallController.publicPair
-                    entry.restorePublic(saved.entry, saved.entrySpec)
-                    exit.restorePublic(saved.exit, saved.exitSpec)
-                    exitReadiness.textField.text = saved.resolvers.join(", ")
                 }
             }
             ButtonType {

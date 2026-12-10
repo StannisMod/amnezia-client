@@ -8243,6 +8243,22 @@ Target: %2</source>
         <translation>Двухузловая цепочка установлена. Подключитесь к входному серверу, чтобы работать через неё.</translation>
     </message>
     <message>
+        <source>Read-only summary of the installed chain. Sharing and users live on the Share page; destructive changes use the buttons below.</source>
+        <translation>Сводка установленной цепочки, только чтение. Передача профилей и управление пользователями — на странице «Поделиться»; разрушительные действия — только кнопками ниже.</translation>
+    </message>
+    <message>
+        <source>Installed chain</source>
+        <translation>Установленная цепочка</translation>
+    </message>
+    <message>
+        <source>Exit readiness DNS</source>
+        <translation>DNS проверки готовности выхода</translation>
+    </message>
+    <message>
+        <source>Forget the removed pair records</source>
+        <translation>Забыть записи удалённой цепочки</translation>
+    </message>
+    <message>
         <source>This device has an unfinished saved chain for these servers. Continue it, or forget it to start over.</source>
         <translation>На этом устройстве есть незавершённая сохранённая цепочка для этих серверов. Продолжите её или удалите запись, чтобы начать заново.</translation>
     </message>

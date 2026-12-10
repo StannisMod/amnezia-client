@@ -286,6 +286,19 @@ PageType {
         }
     }
 
+    Timer {
+        // Auto-retry of interrupted two-hop user operations; the Share page
+        // owns two-hop users now (the chain pages are install/management
+        // surfaces).
+        interval: 1500
+        running: TwoHopInstallController.usersPending && !TwoHopInstallController.busy
+                 && !TwoHopInstallController.sharedRotationLocalConflict
+                 && TwoHopInstallController.error.length === 0
+                 && TwoHopInstallController.hasCredentials
+        repeat: true
+        onTriggered: TwoHopInstallController.retryUserAction()
+    }
+
     FlickableType {
         id: flickable
 
@@ -808,6 +821,74 @@ PageType {
                 }
             }
 
+            ColumnLayout {
+                // Two-hop pair users live on the Share page: an installed
+                // pair has no editable settings, but its intermediate-node
+                // users are a real shareable resource.
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.bottomMargin: 16
+                visible: accessTypeSelector.currentIndex === 1 && root.isTwoHopPair
+                        && TwoHopInstallController.hasCredentials
+                enabled: !TwoHopInstallController.busy
+                Label {
+                    text: qsTranslate("PageSetupWizardTwoHop", "Intermediate node users")
+                    font.bold: true
+                    color: AmneziaStyle.color.textPrimary
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    text: qsTranslate("PageSetupWizardTwoHop", "Refresh users")
+                    onClicked: TwoHopInstallController.refreshUsers()
+                }
+                NotificationType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.sharedUsers
+                    text: qsTranslate("PageSetupWizardTwoHop", "Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.")
+                }
+                TextFieldType {
+                    id: twoHopUserName
+                    Layout.fillWidth: true
+                    visible: !TwoHopInstallController.sharedUsers
+                    headerText: qsTranslate("PageSetupWizardTwoHop", "User name")
+                    textField.maximumLength: 128
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: !TwoHopInstallController.sharedUsers
+                    enabled: !TwoHopInstallController.usersPending && twoHopUserName.textField.text.trim().length > 0
+                    text: qsTranslate("PageSetupWizardTwoHop", "Add user")
+                    onClicked: TwoHopInstallController.createUser(twoHopUserName.textField.text.trim())
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.sharedUsers
+                    enabled: !TwoHopInstallController.usersPending && TwoHopInstallController.users.length > 0
+                    text: qsTranslate("PageSetupWizardTwoHop", "Rotate shared password and revoke all old profiles")
+                    onClicked: twoHopSharedRotation.open()
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.usersPending
+                    text: qsTranslate("PageSetupWizardTwoHop", "Retry saved user operation")
+                    onClicked: TwoHopInstallController.retryUserAction()
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.userExportPending
+                    enabled: !TwoHopInstallController.busy
+                    text: qsTranslate("PageSetupWizardTwoHop", "Cancel saved profile export")
+                    onClicked: TwoHopInstallController.cancelUserExport()
+                }
+                ButtonType {
+                    Layout.fillWidth: true
+                    visible: TwoHopInstallController.sharedRotationLocalConflict
+                    enabled: !TwoHopInstallController.busy
+                    text: qsTranslate("PageSetupWizardTwoHop", "Keep edited local settings and retry rotation")
+                    onClicked: twoHopSharedRotationRebase.open()
+                }
+            }
             ListView {
                 id: twoHopUsersListView
 
@@ -874,4 +955,33 @@ PageType {
             }
         }
     }
+    Dialog {
+        id: twoHopSharedRotationRebase
+        anchors.centerIn: parent
+        modal: true
+        title: qsTranslate("PageSetupWizardTwoHop", "Keep your local changes?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label {
+            width: Math.min(root.width - 64, 480)
+            wrapMode: Text.Wrap
+            color: AmneziaStyle.color.textPrimary
+            text: qsTranslate("PageSetupWizardTwoHop", "Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.")
+        }
+        onAccepted: TwoHopInstallController.retrySharedRotationWithCurrentSettings()
+    }
+    Dialog {
+        id: twoHopSharedRotation
+        anchors.centerIn: parent
+        modal: true
+        title: qsTranslate("PageSetupWizardTwoHop", "Revoke every shared profile?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label {
+            width: Math.min(root.width - 64, 480)
+            wrapMode: Text.Wrap
+            color: AmneziaStyle.color.textPrimary
+            text: qsTranslate("PageSetupWizardTwoHop", "Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.")
+        }
+        onAccepted: TwoHopInstallController.rotateSharedIdentity()
+    }
+
 }

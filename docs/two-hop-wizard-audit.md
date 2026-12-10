@@ -203,6 +203,33 @@ the message gives no direction.
    text), shows the local refusal and the controller error **together**
    instead of `localError || error` masking.
 9. QML callers of forgetSavedPair surface failures instead of ignoring.
+10. **Plain Quick Controls styled on the two-hop surface** (measured
+    2026-12-10): the app forces the Basic style in C++ and hardcodes the
+    dark palette only on custom `*Type` components, so plain
+    ComboBox/Label/CheckBox/Button followed the system palette (white
+    protocol selector, near-invisible labels). Every plain element now
+    carries explicit AmneziaStyle colors; pixel-verified offscreen
+    (3792 → 138 near-white pixels).
+11. **Install completion announced** like the standard installer:
+    `operationCompleted()` from the controller on the Complete transition,
+    translated notification + leaving the progress screen on both pages.
+12. **Post-install management is read-only** (measured 2026-12-10: the
+    complete-pair management page rendered a pile of dead-looking
+    editable fields with wrong data and unclickable protocol selectors).
+    A completed pair cannot change endpoints, logins, keys or protocols
+    in place, so the management page now shows a read-only summary from
+    the reviewed journal (`publicPair`), the credential/protocol fields
+    exist only for the fresh wizard and the SSH-login unlock, the
+    explicit "replace/rebuild pair" editing flow and its dialogs are
+    removed (rebuilding = Remove + fresh Install), and user management
+    (add/revoke/share/rotate/retry) moved to the Share page's Users tab
+    where it belongs. The wizard page's replacement editing block was
+    removed too — its "Review destructive replacement" button referenced
+    a `replacePair` dialog that does not exist on that page (dead
+    ReferenceError on click). The `removed`-phase dead end got a
+    "Forget the removed pair records" button (goes home after purging).
+    The C++ replacement machinery stays reachable through
+    `approveNative(..., replaceExisting)` for API callers.
 
 ## 9. Remaining (next commit series)
 
@@ -210,8 +237,9 @@ the message gives no direction.
   SSH session categories (`connection_failed`, `host_key_changed`,
   `authentication_failed` … currently log-only) rendered as a copyable
   `stage:` line in the step error.
-- Interrupted-removal error swallowing (UI advance worker `removing` flag)
-  and the `removed`-phase retirement dead end.
+- Interrupted-removal error swallowing (UI advance worker `removing` flag);
+  the `removed`-phase retirement dead end itself is fixed (§8.12 forget
+  button).
 - No-error incompleteness (prerequisite activating, poll pending) should
   show the active stage instead of silence.
 - Silent-false user-operation invokables (createUser/revokeUser/rotate…)

@@ -9,7 +9,6 @@ PageType {
     id: root
     property bool automatic: false
     property string localError: ""
-    property bool editingReplacement: false
     function diagnosticText(code) {
         switch (code) {
         case "ready": return qsTranslate("PageSetupWizardTwoHop", "Fresh hop readiness confirmed. This is not the device VPN Connected check.")
@@ -21,16 +20,11 @@ PageType {
         default: return qsTranslate("PageSetupWizardTwoHop", "Diagnostic state is unknown. No current readiness is inferred.")
         }
     }
-    readonly property bool replacementAllowed: !TwoHopInstallController.busy
-                                              && !TwoHopInstallController.usersPending
-                                              && !TwoHopInstallController.replacementQueued
-                                              && !ConnectionController.isConnected
-                                              && !ConnectionController.isConnectionInProgress
     readonly property bool hasPair: TwoHopInstallController.pairId.length > 0
     readonly property bool terminal: TwoHopInstallController.phase === "complete"
                                      || TwoHopInstallController.phase === "removed"
     function restorePublicPair() {
-        if (root.hasPair && !root.editingReplacement && !TwoHopInstallController.hasCredentials) {
+        if (root.hasPair && !TwoHopInstallController.hasCredentials) {
             const saved = TwoHopInstallController.publicPair
             entry.restorePublic(saved.entry, saved.entrySpec)
             exit.restorePublic(saved.exit, saved.exitSpec)
@@ -44,7 +38,17 @@ PageType {
         if (!saved || !saved.hostName || saved.hostName.length === 0) return
         exit.setCredentials(saved)
     }
-    // Same endpoint-match rule as the setup wizard page: the saved unfinished
+    // Human-readable protocol of a saved leg spec — same names as the
+    // wizard selector model.
+    function protocolName(spec) {
+        if (!spec) return ""
+        if (spec.protocol === "amnezia-awg2") return "AmneziaWG 2"
+        if (spec.protocol === "amnezia-openvpn") return spec.transport === "tcp" ? "OpenVPN (TCP)" : "OpenVPN (UDP)"
+        if (spec.protocol === "amnezia-ssxray") return "Shadowsocks (Xray, TCP/UDP)"
+        if (spec.protocol === "amnezia-xray") return "VLESS (Reality, TCP)"
+        return "WireGuard"
+    }
+    // Same rule as the setup wizard page: the saved unfinished
     // chain only competes with resume when the typed endpoints are its two
     // servers (either side assignment).
     function matchesSavedUnfinishedPair() {
@@ -95,15 +99,6 @@ PageType {
         repeat: true
         onTriggered: TwoHopInstallController.advance()
     }
-    Timer {
-        interval: 1500
-        running: TwoHopInstallController.usersPending && !TwoHopInstallController.busy
-                 && !TwoHopInstallController.sharedRotationLocalConflict
-                 && TwoHopInstallController.error.length === 0
-                 && TwoHopInstallController.hasCredentials
-        repeat: true
-        onTriggered: TwoHopInstallController.retryUserAction()
-    }
     Connections {
         target: TwoHopInstallController
         function onChanged() { root.restorePublicPair() }
@@ -112,12 +107,6 @@ PageType {
         // progress screen.
         function onOperationCompleted() {
             PageController.showNotificationMessage(qsTranslate("PageSetupWizardTwoHop", "The two-hop chain is installed. Connect to the entry server to use it."))
-        }
-        function onUserProfileReady(profile) {
-            if (typeof ExportController !== "undefined" && ExportController)
-                ExportController.setTwoHopUserProfile(profile)
-            PageController.goToShareConnectionPage(qsTranslate("PageSetupWizardTwoHop", "Two-hop connection"), qsTranslate("PageSetupWizardTwoHop", "Private two-hop profile"),
-                                                   qsTranslate("PageSetupWizardTwoHop", "Save AmneziaVPN config"), ".vpn", "amnezia_two_hop")
         }
     }
     FlickableType {
@@ -130,7 +119,9 @@ PageType {
             NavigationBarType {
                 Layout.fillWidth: true
                 title: qsTranslate("PageSetupWizardTwoHop", "Chain management")
-                description: qsTranslate("PageSetupWizardTwoHop", "The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.")
+                description: root.hasPair
+                    ? qsTranslate("PageSetupWizardTwoHop", "Read-only summary of the installed chain. Sharing and users live on the Share page; destructive changes use the buttons below.")
+                    : qsTranslate("PageSetupWizardTwoHop", "The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.")
             }
             NotificationType {
                 Layout.fillWidth: true
@@ -174,6 +165,56 @@ PageType {
                     }
                 }
             }
+            ColumnLayout {
+                // Read-only installed-chain summary. A completed pair cannot
+                // change its endpoints, SSH logins, keys or protocols in
+                // place: editable-looking fields belong to the fresh wizard
+                // and the explicit destructive replacement flow only. The
+                // data comes from the reviewed journal record.
+                id: installedSummary
+                objectName: "twoHopInstalledSummary"
+                Layout.fillWidth: true
+                Layout.margins: 16
+                spacing: 8
+                visible: root.hasPair && TwoHopInstallController.hasCredentials
+                Label {
+                    font.bold: true
+                    font.pixelSize: 16
+                    color: AmneziaStyle.color.textPrimary
+                    text: qsTranslate("PageSetupWizardTwoHop", "Installed chain")
+                }
+                Label {
+                    wrapMode: Text.Wrap
+                    color: AmneziaStyle.color.textSecondary
+                    text: qsTranslate("PageSetupWizardTwoHop", "Intermediate node") + ": "
+                          + TwoHopInstallController.publicPair.entry.hostName + ":"
+                          + TwoHopInstallController.publicPair.entry.port + " ("
+                          + TwoHopInstallController.publicPair.entry.userName + "), "
+                          + qsTranslate("PageSetupWizardTwoHop", "VPN protocol") + " — "
+                          + root.protocolName(TwoHopInstallController.publicPair.entrySpec) + ", "
+                          + qsTranslate("PageSetupWizardTwoHop", "VPN port") + " "
+                          + TwoHopInstallController.publicPair.entrySpec.port
+                }
+                Label {
+                    wrapMode: Text.Wrap
+                    color: AmneziaStyle.color.textSecondary
+                    text: qsTranslate("PageSetupWizardTwoHop", "Exit node") + ": "
+                          + TwoHopInstallController.publicPair.exit.hostName + ":"
+                          + TwoHopInstallController.publicPair.exit.port + " ("
+                          + TwoHopInstallController.publicPair.exit.userName + "), "
+                          + qsTranslate("PageSetupWizardTwoHop", "VPN protocol") + " — "
+                          + root.protocolName(TwoHopInstallController.publicPair.exitSpec) + ", "
+                          + qsTranslate("PageSetupWizardTwoHop", "VPN port") + " "
+                          + TwoHopInstallController.publicPair.exitSpec.port
+                }
+                Label {
+                    wrapMode: Text.Wrap
+                    color: AmneziaStyle.color.textSecondary
+                    visible: TwoHopInstallController.publicPair.resolvers !== undefined
+                    text: qsTranslate("PageSetupWizardTwoHop", "Exit readiness DNS") + ": "
+                          + TwoHopInstallController.publicPair.resolvers.join(", ")
+                }
+            }
             NotificationType {
                 Layout.fillWidth: true
                 Layout.margins: 16
@@ -185,9 +226,15 @@ PageType {
                 objectName: "twoHopEntryFields"
                 Layout.fillWidth: true
                 Layout.margins: 16
+                // The credential/protocol fields exist for the fresh wizard
+                // and the management unlock (missing SSH logins) only — never
+                // as a pseudo-editable view of a completed pair: a completed
+                // pair cannot change endpoints, logins, keys or protocols
+                // in place (the read-only summary replaces the fields).
+                visible: !root.hasPair || !TwoHopInstallController.hasCredentials
                 title: qsTranslate("PageSetupWizardTwoHop", "Intermediate node")
                 protocolLocked: root.hasPair
-                protocolSettingsLocked: TwoHopInstallController.busy || (root.hasPair && !root.editingReplacement)
+                protocolSettingsLocked: TwoHopInstallController.busy || root.hasPair
                 locked: TwoHopInstallController.busy || (root.hasPair && TwoHopInstallController.hasCredentials)
                         || (!root.hasPair && TwoHopInstallController.review.length > 0)
             }
@@ -196,6 +243,7 @@ PageType {
                 objectName: "twoHopExitFields"
                 Layout.fillWidth: true
                 Layout.margins: 16
+                visible: entry.visible
                 title: qsTranslate("PageSetupWizardTwoHop", "Exit node")
                 protocolLocked: root.hasPair
                 protocolSettingsLocked: entry.protocolSettingsLocked
@@ -206,21 +254,12 @@ PageType {
                 objectName: "twoHopReadinessDns"
                 Layout.fillWidth: true
                 Layout.margins: 16
-                enabled: !TwoHopInstallController.busy && (!root.hasPair || root.editingReplacement)
+                visible: !root.hasPair
+                enabled: !TwoHopInstallController.busy && !root.hasPair
                 headerText: qsTranslate("PageSetupWizardTwoHop", "Exit readiness DNS servers (1–4 IPv4 addresses)")
                 helperText: qsTranslate("PageSetupWizardTwoHop", "Checked through the exit using both UDP and TCP. Device DNS and split tunneling remain local settings.")
                 textField.text: "1.1.1.1, 8.8.8.8"
                 textField.maximumLength: 128
-            }
-            ButtonType {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                objectName: "twoHopReplacePairButton"
-                visible: TwoHopInstallController.phase === "complete" && TwoHopInstallController.hasCredentials
-                         && !TwoHopInstallController.replacementQueued && !root.editingReplacement
-                enabled: root.replacementAllowed
-                text: qsTranslate("PageSetupWizardTwoHop", "Change protocols or rebuild pair")
-                onClicked: root.editingReplacement = true
             }
             ButtonType {
                 Layout.fillWidth: true
@@ -233,34 +272,6 @@ PageType {
                 onClicked: {
                     root.automatic = true
                     TwoHopInstallController.advance()
-                }
-            }
-            NotificationType {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                visible: root.editingReplacement
-                text: qsTranslate("PageSetupWizardTwoHop", "Choose new protocols, ports or exit readiness DNS above. Replacing or rebuilding removes the old entry first, then the exit. All old profiles stop working; every device needs a new profile. This is not a seamless update and has no automatic rollback.")
-            }
-            ButtonType {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                visible: root.editingReplacement
-                enabled: root.replacementAllowed
-                text: qsTranslate("PageSetupWizardTwoHop", "Review destructive replacement")
-                objectName: "twoHopReviewReplacementButton"
-                onClicked: replacePair.open()
-            }
-            ButtonType {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                visible: root.editingReplacement
-                text: qsTranslate("PageSetupWizardTwoHop", "Cancel settings changes")
-                onClicked: {
-                    root.editingReplacement = false
-                    const saved = TwoHopInstallController.publicPair
-                    entry.restorePublic(saved.entry, saved.entrySpec)
-                    exit.restorePublic(saved.exit, saved.exitSpec)
-                    exitReadiness.textField.text = saved.resolvers.join(", ")
                 }
             }
             ButtonType {
@@ -455,93 +466,6 @@ PageType {
                       ? root.localError + "\n" + TwoHopInstallController.error
                       : (root.localError.length > 0 ? root.localError : TwoHopInstallController.error)
             }
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                visible: TwoHopInstallController.phase === "complete" && TwoHopInstallController.hasCredentials
-                enabled: !TwoHopInstallController.busy
-                Label { text: qsTranslate("PageSetupWizardTwoHop", "Intermediate node users"); font.bold: true; color: AmneziaStyle.color.textPrimary }
-                ButtonType {
-                    Layout.fillWidth: true
-                    text: qsTranslate("PageSetupWizardTwoHop", "Refresh users")
-                    onClicked: TwoHopInstallController.refreshUsers()
-                }
-                NotificationType {
-                    Layout.fillWidth: true
-                    visible: TwoHopInstallController.sharedUsers
-                    text: qsTranslate("PageSetupWizardTwoHop", "Shadowsocks uses one shared password. Rotating it revokes every old copy, not an individual user. This device is updated only after verified application; every other device needs a new profile.")
-                }
-                TextFieldType {
-                    id: userName
-                    Layout.fillWidth: true
-                    visible: !TwoHopInstallController.sharedUsers
-                    headerText: qsTranslate("PageSetupWizardTwoHop", "User name")
-                    textField.maximumLength: 128
-                }
-                ButtonType {
-                    Layout.fillWidth: true
-                    visible: !TwoHopInstallController.sharedUsers
-                    enabled: !TwoHopInstallController.usersPending && userName.textField.text.trim().length > 0
-                    text: qsTranslate("PageSetupWizardTwoHop", "Add user")
-                    onClicked: TwoHopInstallController.createUser(userName.textField.text.trim())
-                }
-                ButtonType {
-                    Layout.fillWidth: true
-                    visible: TwoHopInstallController.sharedUsers
-                    enabled: !TwoHopInstallController.usersPending && TwoHopInstallController.users.length > 0
-                    text: qsTranslate("PageSetupWizardTwoHop", "Rotate shared password and revoke all old profiles")
-                    onClicked: sharedRotation.open()
-                }
-                Repeater {
-                    model: TwoHopInstallController.users
-                    delegate: RowLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Label {
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            textFormat: Text.PlainText
-                            color: AmneziaStyle.color.textPrimary
-                            text: modelData.name + (modelData.revoked ? qsTranslate("PageSetupWizardTwoHop", " (revoked)") : "")
-                        }
-                        ButtonType {
-                            size: ButtonType.Small
-                            variant: ButtonType.Surface
-                            enabled: !modelData.revoked && !TwoHopInstallController.usersPending
-                            text: qsTranslate("PageSetupWizardTwoHop", "Share")
-                            onClicked: TwoHopInstallController.exportUser(modelData.id)
-                        }
-                        ButtonType {
-                            size: ButtonType.Small
-                            variant: ButtonType.Destructive
-                            visible: !TwoHopInstallController.sharedUsers
-                            enabled: !modelData.revoked && !TwoHopInstallController.usersPending
-                            text: qsTranslate("PageSetupWizardTwoHop", "Revoke")
-                            onClicked: TwoHopInstallController.revokeUser(modelData.id)
-                        }
-                    }
-                }
-                ButtonType {
-                    Layout.fillWidth: true
-                    visible: TwoHopInstallController.usersPending
-                    text: qsTranslate("PageSetupWizardTwoHop", "Retry saved user operation")
-                    onClicked: TwoHopInstallController.retryUserAction()
-                }
-                ButtonType {
-                    Layout.fillWidth: true
-                    visible: TwoHopInstallController.userExportPending
-                    enabled: !TwoHopInstallController.busy
-                    text: qsTranslate("PageSetupWizardTwoHop", "Cancel saved profile export")
-                    onClicked: TwoHopInstallController.cancelUserExport()
-                }
-                ButtonType {
-                    Layout.fillWidth: true
-                    visible: TwoHopInstallController.sharedRotationLocalConflict
-                    enabled: !TwoHopInstallController.busy
-                    text: qsTranslate("PageSetupWizardTwoHop", "Keep edited local settings and retry rotation")
-                    onClicked: sharedRotationRebase.open()
-                }
-            }
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
@@ -574,71 +498,22 @@ PageType {
                     }
                 }
             }
-        }
-    }
-    Dialog {
-        id: replacePair
-        objectName: "twoHopReplacementConfirmation"
-        anchors.centerIn: parent
-        modal: true
-        title: qsTranslate("PageSetupWizardTwoHop", "Replace the pair and revoke all profiles?")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        Label {
-            width: Math.min(root.width - 64, 480)
-            wrapMode: Text.Wrap
-            color: AmneziaStyle.color.textPrimary
-            text: qsTranslate("PageSetupWizardTwoHop", "The old pair will be removed entry-first, exit-second before installing the new settings. New keys and an exit identity will be generated. Redistribute profiles to every device. Keep SSH access to both nodes until completion.")
-        }
-        onAccepted: {
-            // VPN or pending-operation state can change while the modal is open.
-            if (!root.replacementAllowed) {
-                root.localError = qsTranslate("PageSetupWizardTwoHop", "Disconnect the VPN and finish any pending operation before replacing the pair.")
-                return
-            }
-            const resolvers = exitReadiness.textField.text.split(",").map(function(value) {
-                return value.trim()
-            }).filter(function(value) { return value.length > 0 })
-            if (resolvers.length < 1 || resolvers.length > 4) {
-                root.localError = qsTranslate("PageSetupWizardTwoHop", "Enter one to four exit readiness DNS IPv4 addresses.")
-                return
-            }
-            if (TwoHopInstallController.approveNative(entry.protocol, exit.protocol,
-                    entry.vpnPort, exit.vpnPort, "eth0", entry.openVpnTransport, exit.openVpnTransport,
-                    entry.headerProtection, exit.headerProtection, resolvers, true)) {
-                root.editingReplacement = false
-                root.automatic = true
-                TwoHopInstallController.advance()
-            } else {
-                root.localError = qsTranslate("PageSetupWizardTwoHop", "Cannot save the replacement. The old pair is not replaced; retry any saved operation.")
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                // Removal finished on the servers: the only meaningful local
+                // action left is clearing the saved records. Never a dead end.
+                visible: TwoHopInstallController.phase === "removed"
+                enabled: !TwoHopInstallController.busy
+                text: qsTranslate("PageSetupWizardTwoHop", "Forget the removed pair records")
+                onClicked: {
+                    if (!TwoHopInstallController.forgetSavedPair()) {
+                        root.localError = qsTranslate("PageSetupWizardTwoHop", "Cannot clear the saved chain records right now (an action is running). Retry.")
+                    } else {
+                        PageController.goToPageHome()
+                    }
+                }
             }
         }
-    }
-    Dialog {
-        id: sharedRotationRebase
-        anchors.centerIn: parent
-        modal: true
-        title: qsTranslate("PageSetupWizardTwoHop", "Keep your local changes?")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        Label {
-            width: Math.min(root.width - 64, 480)
-            wrapMode: Text.Wrap
-            color: AmneziaStyle.color.textPrimary
-            text: qsTranslate("PageSetupWizardTwoHop", "Retry the saved password rotation while preserving the current name and DNS settings. The endpoint, credentials and exit identity must be unchanged. This does not start another rotation.")
-        }
-        onAccepted: TwoHopInstallController.retrySharedRotationWithCurrentSettings()
-    }
-    Dialog {
-        id: sharedRotation
-        anchors.centerIn: parent
-        modal: true
-        title: qsTranslate("PageSetupWizardTwoHop", "Revoke every shared profile?")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        Label {
-            width: Math.min(root.width - 64, 480)
-            wrapMode: Text.Wrap
-            color: AmneziaStyle.color.textPrimary
-            text: qsTranslate("PageSetupWizardTwoHop", "Every device using the current Shadowsocks password will lose access. This device will save the verified new profile; share new profiles with the other devices after rotation.")
-        }
-        onAccepted: TwoHopInstallController.rotateSharedIdentity()
     }
 }
