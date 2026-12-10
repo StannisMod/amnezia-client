@@ -132,6 +132,29 @@ bool TwoHopInstallUiController::installWithCredentials(const QJsonObject &entryC
         finish(tr("Invalid SSH credentials."));
         return false;
     }
+    // An unfinished saved chain for the same two endpoints must be resumed
+    // or forgotten, never silently duplicated by a fresh install over the
+    // same servers (two journals, two staging directories, one reality).
+    if (m_pairId.isEmpty()) {
+        const auto savedId = resumablePairId();
+        if (!savedId.isEmpty()) {
+            const auto saved = TwoHopDeploymentJournal::load(savedId, *m_settings);
+            if (saved) {
+                const auto sameEndpoint = [](const ServerCredentials &value, const QJsonObject &review) {
+                    return value.hostName == review.value("hostName").toString()
+                        && value.port == review.value("port").toInt();
+                };
+                const auto entryReview = saved->reviewedEndpoint(false);
+                const auto exitReview = saved->reviewedEndpoint(true);
+                if ((sameEndpoint(*entry, entryReview) && sameEndpoint(*exit, exitReview))
+                    || (sameEndpoint(*entry, exitReview) && sameEndpoint(*exit, entryReview))) {
+                    finish(tr("An unfinished saved chain for these same two servers already exists on this device. "
+                              "Use Resume to continue it, or forget it to start over."));
+                    return false;
+                }
+            }
+        }
+    }
     m_entry = *entry;
     m_exit = *exit;
     m_entryPin = {};
@@ -212,8 +235,13 @@ QVariantList TwoHopInstallUiController::installProgress() const
     for (int i = 0; i < 3; ++i) {
         QString state = i < active || done ? "done" : i == active ? "active" : "pending";
         if (i == active && failed) state = "failed";
-        stages.append(QVariantMap {{"title", titles[i]}, {"state", state},
-                                   {"detail", i == active ? detail : QString()}});
+        QVariantMap stage {{"title", titles[i]}, {"state", state}};
+        if (i == active && !done && !failed && m_progressTotal > 0) {
+            stage.insert("progress", qreal(m_progressDone) / qreal(m_progressTotal));
+            detail = tr("Uploading worker files: %1/%2").arg(m_progressDone).arg(m_progressTotal);
+        }
+        stage.insert("detail", i == active ? detail : QString());
+        stages.append(stage);
     }
     return stages;
 }
@@ -418,6 +446,26 @@ QString TwoHopInstallUiController::resumablePairId() const
     const auto step = journal->operation().step;
     if (step == TwoHopOperation::Step::Complete || step == TwoHopOperation::Step::Removed) return {};
     return pair;
+}
+
+QVariantMap TwoHopInstallUiController::resumableEndpoints() const
+{
+    const auto pair = resumablePairId();
+    if (pair.isEmpty())
+        return {};
+    const auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
+    if (!journal)
+        return {};
+    // The reviewed endpoints are the resume authority: recover() only accepts
+    // SSH logins for exactly these hosts and ports.
+    const auto endpoint = [&journal](bool exit) {
+        const auto review = journal->reviewedEndpoint(exit);
+        return QVariantMap {
+            {"hostName", review.value("hostName").toString()},
+            {"port", review.value("port").toInt()},
+            {"userName", review.value("userName").toString()}};
+    };
+    return QVariantMap {{"entry", endpoint(false)}, {"exit", endpoint(true)}};
 }
 
 bool TwoHopInstallUiController::approveNative(const QString &entryProtocol, const QString &exitProtocol,
@@ -865,11 +913,26 @@ void TwoHopInstallUiController::advance()
         if (!journal) qWarning("Two-hop advance failed at local-journal");
         else if (!inputs) qWarning("Two-hop advance failed at immutable-inputs");
         else if (!sessions) qWarning("Two-hop advance failed at reviewed-sessions");
+        // Live staged-upload progress, marshalled to the GUI thread. The
+        // counters reset for every step attempt; a step without uploads
+        // simply reports no progress instead of a frozen fraction.
+        const auto progress = [this](int done, int total) {
+            QMetaObject::invokeMethod(this, [this, done, total] {
+                m_progressDone = done;
+                m_progressTotal = total;
+                emit changed();
+            }, Qt::QueuedConnection);
+        };
+        QMetaObject::invokeMethod(this, [this] {
+            m_progressDone = 0;
+            m_progressTotal = 0;
+            emit changed();
+        }, Qt::QueuedConnection);
         TwoHopWorkerResult result {ErrorCode::SshInternalError, false, {}};
         if (sessions && !m_stopping->load()) {
             if (journal->operation().step != TwoHopOperation::Step::Activate) {
                 result = TwoHopDeploymentCoordinator::advance(*journal, *inputs, *m_settings, *sessions, *m_importer,
-                    retryPrerequisites);
+                    retryPrerequisites, progress);
             } else {
                 const auto health = TwoHopDeploymentCoordinator::preparedExitHealth(*journal, *m_settings);
                 if (health) {

@@ -43,6 +43,25 @@ PageType {
         if (!saved || !saved.hostName || saved.hostName.length === 0) return
         exit.setCredentials(saved)
     }
+    // The saved unfinished chain only competes with a fresh install when the
+    // typed endpoints are the same two servers (either side assignment, the
+    // first wizard screen prefills the exit). Different servers keep
+    // Install/Attach available: a stale saved chain must never block a
+    // legitimate new deployment.
+    function matchesSavedUnfinishedPair() {
+        const saved = TwoHopInstallController.resumableEndpoints
+        if (!saved || saved.entry === undefined || saved.exit === undefined)
+            return false
+        const eh = entry.endpointHost, ep = entry.endpointPort
+        const xh = exit.endpointHost, xp = exit.endpointPort
+        if (eh.length === 0 || xh.length === 0)
+            return false
+        const direct = eh === saved.entry.hostName && ep === saved.entry.port
+                     && xh === saved.exit.hostName && xp === saved.exit.port
+        const swapped = eh === saved.exit.hostName && ep === saved.exit.port
+                     && xh === saved.entry.hostName && xp === saved.entry.port
+        return direct || swapped
+    }
     Component.onCompleted: {
         restorePublicPair()
         prefillExitFromFirstScreen()
@@ -215,7 +234,11 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
-                visible: !root.hasPair
+                // An unfinished saved chain for these same servers exists: the only
+                // correct action is Resume (or an explicit forget). Install
+                // and Attach would create a duplicate pair over the same
+                // endpoints, so they are not offered at all.
+                visible: !root.hasPair && !root.matchesSavedUnfinishedPair()
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Install")
                 onClicked: {
@@ -235,7 +258,11 @@ PageType {
                         entry.clearSecret()
                         exit.clearSecret()
                     } else {
-                        root.localError = qsTr("Cannot save this installation. Check the selected settings.")
+                        // Prefer the controller's specific error (invalid
+                        // credentials, duplicate saved chain); the generic
+                        // hint only when nothing better was set.
+                        root.localError = TwoHopInstallController.error.length > 0
+                                          ? "" : qsTr("Cannot save this installation. Check the selected settings.")
                     }
                 }
             }
@@ -245,7 +272,7 @@ PageType {
                 // Re-attach to a pair that is already deployed on these servers
                 // (fresh app install, another admin device). Read-only on the
                 // servers; restores the local journal from the public record.
-                visible: !root.hasPair
+                visible: !root.hasPair && !root.matchesSavedUnfinishedPair()
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Attach to an existing pair on these servers")
                 onClicked: {
@@ -280,8 +307,12 @@ PageType {
                         }
                         ProgressBarType {
                             Layout.fillWidth: true
-                            indeterminate: modelData.state === "active"
-                            value: modelData.state === "done" ? 1 : 0
+                            // Determinate while worker files upload (live
+                            // fraction from the staging transfer); indeterminate
+                            // for an active step without measurable progress.
+                            indeterminate: modelData.state === "active" && modelData.progress === undefined
+                            value: modelData.state === "done" ? 1
+                                  : (modelData.progress !== undefined ? modelData.progress : 0)
                         }
                         Label {
                             visible: text.length > 0
@@ -294,14 +325,31 @@ PageType {
                     }
                 }
             }
+            NotificationType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: !root.hasPair && root.matchesSavedUnfinishedPair()
+                text: qsTr("This device has an unfinished saved chain for these servers. Continue it, or forget it to start over.")
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: !root.hasPair && root.matchesSavedUnfinishedPair()
+                enabled: !TwoHopInstallController.busy
+                text: qsTr("Forget the saved chain and start over")
+                onClicked: {
+                    if (!TwoHopInstallController.forgetSavedPair())
+                        root.localError = qsTr("Cannot clear the saved chain records right now (an action is running). Retry.")
+                }
+            }
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
                 // A selected pair without credentials always offers the login
                 // form (management unlock); a fresh wizard only offers resume
-                // for genuinely unfinished saved operations.
+                // when the typed endpoints are the saved pair's servers.
                 visible: root.hasPair ? !TwoHopInstallController.hasCredentials
-                                      : TwoHopInstallController.resumablePairId.length > 0
+                                      : root.matchesSavedUnfinishedPair()
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Resume saved pair with these SSH logins")
                 onClicked: {

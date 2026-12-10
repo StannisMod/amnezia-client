@@ -12,6 +12,30 @@ ColumnLayout {
     property string protocol: ["amnezia-wireguard", "amnezia-awg2", "amnezia-openvpn", "amnezia-openvpn", "amnezia-ssxray", "amnezia-xray"][protocolBox.currentIndex]
     readonly property string openVpnTransport: protocolBox.currentIndex === 3 ? "tcp" : "udp"
     readonly property bool headerProtection: root.protocol === "amnezia-awg2" && headerProtectionBox.checked
+    // Normalized endpoint exactly as credentials() would submit it
+    // ("host:port" split, empty or invalid port -> 22), so wizard pages can
+    // compare the typed hosts against saved pair endpoints live.
+    readonly property string endpointHost: {
+        var hostText = host.textField.text.trim()
+        var colon = hostText.lastIndexOf(":")
+        if (colon > 0) {
+            var tail = Number(hostText.slice(colon + 1))
+            if (tail >= 1 && tail <= 65535)
+                hostText = hostText.slice(0, colon)
+        }
+        return hostText
+    }
+    readonly property int endpointPort: {
+        var hostText = host.textField.text.trim()
+        var port = Number(sshPort.textField.text.trim())
+        var colon = hostText.lastIndexOf(":")
+        if (colon > 0) {
+            var tail = Number(hostText.slice(colon + 1))
+            if (tail >= 1 && tail <= 65535)
+                port = tail
+        }
+        return (port >= 1 && port <= 65535) ? port : 22
+    }
     property int vpnPort: Number(vpnPortField.textField.text)
 
     function credentials() {

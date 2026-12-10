@@ -259,7 +259,7 @@ public:
     static TwoHopWorkerResult verifyUnpreparedRoleAbsentPersisted(const TwoHopOperation &operation,
         SecureQSettings &settings, TwoHopSshTransport &transport);
     static TwoHopWorkerResult rollbackPartialRolePersisted(const TwoHopOperation &operation,
-        SecureQSettings &settings, TwoHopSshTransport &transport);
+        SecureQSettings &settings, TwoHopSshTransport &transport, const TwoHopProgressFn &progress = {});
     static TwoHopWorkerResult activateEntryPersisted(const TwoHopOperation &operation,
         const TwoHopEntryActivationPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static std::optional<TwoHopEntryActivationPlan> pendingEntryActivation(const QString &pairId,
@@ -276,7 +276,8 @@ public:
     static std::optional<TwoHopEntryMaterialPlan> pendingEntryMaterial(const QString &pairId,
         SecureQSettings &settings, TwoHopOperation *operation = nullptr);
     static TwoHopWorkerResult installEntryServicePersisted(const TwoHopOperation &operation,
-        const TwoHopEntryPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+        const TwoHopEntryPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport,
+        const TwoHopProgressFn &progress = {});
     static TwoHopWorkerResult pollEntryService(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
     static TwoHopWorkerResult prepareExitServicePersisted(const TwoHopOperation &operation,
         const TwoHopExitServicePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
@@ -303,7 +304,8 @@ public:
         SecureQSettings &settings, TwoHopOperation *operation = nullptr);
     static TwoHopWorkerResult pollEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport);
     static TwoHopWorkerResult prepareImagePersisted(const TwoHopOperation &operation,
-        const TwoHopImagePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
+        const TwoHopImagePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport,
+        const TwoHopProgressFn &progress = {});
     static std::optional<TwoHopImagePlan> pendingImage(const QString &pairId, const QString &role,
         SecureQSettings &settings, TwoHopOperation *operation = nullptr);
     static TwoHopWorkerResult pollImage(const TwoHopImagePlan &plan, TwoHopSshTransport &transport);
@@ -329,7 +331,7 @@ public:
         const QByteArray &privateSnapshot, TwoHopSshTransport &transport);
 private:
     static TwoHopWorkerResult stageEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport,
-        SecureQSettings *settings = nullptr);
+        SecureQSettings *settings = nullptr, const TwoHopProgressFn &progress = {});
 };
 }
 #endif

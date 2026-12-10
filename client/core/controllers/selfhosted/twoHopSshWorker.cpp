@@ -493,7 +493,8 @@ QString TwoHopImagePlan::requestDigest() const
 }
 
 TwoHopWorkerResult TwoHopSshWorker::prepareImagePersisted(const TwoHopOperation &operation,
-    const TwoHopImagePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
+    const TwoHopImagePlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport,
+    const TwoHopProgressFn &progress)
 {
     if (plan.m_context.isEmpty() || !TwoHopImagePlan::resume(operation, plan.request()))
         return failed();
@@ -501,7 +502,7 @@ TwoHopWorkerResult TwoHopSshWorker::prepareImagePersisted(const TwoHopOperation 
     if (!persistPending(settings, key, operation, plan.request()))
         return failed();
     const auto staging = plan.m_bundle.stage(plan.pairId(), plan.requestDigest(),
-        {{"runtime-context.pending", plan.m_context}}, transport, &settings, plan.role());
+        {{"runtime-context.pending", plan.m_context}}, transport, &settings, plan.role(), progress);
     if (staging.error != ErrorCode::NoError)
         return failed(staging.error, staging.diagnostic);
     QByteArray output, diagnostics;
@@ -1023,7 +1024,7 @@ TwoHopWorkerResult TwoHopSshWorker::removeServicePersisted(const TwoHopOperation
 }
 
 TwoHopWorkerResult TwoHopSshWorker::rollbackPartialRolePersisted(const TwoHopOperation &operation,
-    SecureQSettings &settings, TwoHopSshTransport &transport)
+    SecureQSettings &settings, TwoHopSshTransport &transport, const TwoHopProgressFn &progress)
 {
     const bool entry = operation.step == TwoHopOperation::Step::RemoveEntry;
     if (!operation.isValid() || !operation.pending
@@ -1075,7 +1076,7 @@ TwoHopWorkerResult TwoHopSshWorker::rollbackPartialRolePersisted(const TwoHopOpe
         return failed();
     // Public-only bootstrap also covers cancellation before the first worker
     // upload. No key, profile or dummy runtime context is installed to cancel.
-    const auto staged = bundle->stage(pair, digest, {}, transport, &settings, role);
+    const auto staged = bundle->stage(pair, digest, {}, transport, &settings, role, progress);
     if (staged.error != ErrorCode::NoError) return failed(staged.error);
     // Keep the manifest-addressed public transfer while rollback is pending.
     // Repeated polls verify/reuse its files instead of uploading the modules
@@ -2070,7 +2071,8 @@ static TwoHopWorkerResult serviceCommand(const Plan &plan,
 }
 
 TwoHopWorkerResult TwoHopSshWorker::installEntryServicePersisted(const TwoHopOperation &operation,
-    const TwoHopEntryPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport)
+    const TwoHopEntryPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport,
+    const TwoHopProgressFn &progress)
 {
     // Reuse reviewed private staging; pending operation/request is durable
     // before either staging or unit installation. Preparation need not yet be
@@ -2080,7 +2082,7 @@ TwoHopWorkerResult TwoHopSshWorker::installEntryServicePersisted(const TwoHopOpe
         return failed();
     // Only the installed supervisor reconciles runtime state. The legacy
     // prepareEntry path also runs host_job.py and would race that supervisor.
-    const auto staged = stageEntry(plan, transport, &settings);
+    const auto staged = stageEntry(plan, transport, &settings, progress);
     if (staged.error != ErrorCode::NoError)
         return staged;
     return serviceCommand(plan, transport, true, true);
@@ -2296,12 +2298,12 @@ TwoHopWorkerResult TwoHopSshWorker::prepareEntry(const TwoHopEntryPlan &plan, Tw
 }
 
 TwoHopWorkerResult TwoHopSshWorker::stageEntry(const TwoHopEntryPlan &plan, TwoHopSshTransport &transport,
-    SecureQSettings *settings)
+    SecureQSettings *settings, const TwoHopProgressFn &progress)
 {
     if (plan.m_requestBytes.isEmpty())
         return failed();
     const auto staging = plan.m_bundle.stage(plan.pairId(), plan.requestDigest(),
-        {{"gateway.pending", plan.m_gateway}, {"request.pending", plan.m_requestBytes}}, transport, settings, "entry");
+        {{"gateway.pending", plan.m_gateway}, {"request.pending", plan.m_requestBytes}}, transport, settings, "entry", progress);
     if (staging.error != ErrorCode::NoError)
         return failed(staging.error, staging.diagnostic);
     QByteArray output, diagnostics;

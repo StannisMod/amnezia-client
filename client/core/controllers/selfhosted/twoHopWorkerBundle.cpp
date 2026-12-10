@@ -96,7 +96,7 @@ std::optional<TwoHopWorkerBundle> TwoHopWorkerBundle::packaged()
 
 TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QString &requestDigest,
     const QMap<QString, QByteArray> &payloads, TwoHopSshTransport &transport,
-    SecureQSettings *settings, const QString &role) const
+    SecureQSettings *settings, const QString &role, const TwoHopProgressFn &progress) const
 {
     TwoHopStagedTransfer result;
     result.error = ErrorCode::SshRequestDeniedError;
@@ -154,6 +154,11 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
         }
         complete.append(value.toString());
     }
+    // Live progress for the install UI: the server's complete list is the
+    // resume baseline, every successful upload advances it.
+    const int progressTotal = m_modules.count() + payloads.count();
+    int progressDone = complete.count();
+    if (progress) progress(progressDone, progressTotal);
     for (auto file = m_modules.cbegin(); file != m_modules.cend(); ++file) {
         if (!complete.contains(file.key())) {
             error = transport.uploadPrivate(result.directory + "/" + file.key(), file.value());
@@ -166,6 +171,7 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
                 result.diagnostic = QStringLiteral("two_hop_transfer_failed:staged_upload");
                 return result;
             }
+            if (progress) progress(++progressDone, progressTotal);
         }
     }
     const auto bootstrap = QStringLiteral("exec(__import__('base64').b64decode('%1'))")
@@ -216,6 +222,7 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
                 result.diagnostic = QStringLiteral("two_hop_transfer_failed:staged_upload");
                 return result;
             }
+            if (progress) progress(++progressDone, progressTotal);
         }
     }
     result.error = ErrorCode::NoError;

@@ -8239,6 +8239,14 @@ Target: %2</source>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
+        <source>This device has an unfinished saved chain for these servers. Continue it, or forget it to start over.</source>
+        <translation>На этом устройстве есть незавершённая сохранённая цепочка для этих серверов. Продолжите её или удалите запись, чтобы начать заново.</translation>
+    </message>
+    <message>
+        <source>Forget the saved chain and start over</source>
+        <translation>Забыть сохранённую цепочку и начать заново</translation>
+    </message>
+    <message>
         <source>Change SSH logins</source>
         <translation>Изменить SSH-доступы</translation>
     </message>
@@ -8661,6 +8669,14 @@ Step: %2</source>
     <message>
         <source>The %1 node must be reached at %2 port %3 as user %4 — the saved chain was reviewed with that endpoint. Enter it in the matching node's form.</source>
         <translation>Узел %1 должен быть доступен по адресу %2, порт %3, пользователь %4 — с этим адресом цепочка была проверена при установке. Введите его в поле соответствующего узла.</translation>
+    </message>
+    <message>
+        <source>An unfinished saved chain for these same two servers already exists on this device. Use Resume to continue it, or forget it to start over.</source>
+        <translation>На этом устройстве уже есть незавершённая сохранённая цепочка для этих же двух серверов. Продолжите её через возобновление или удалите запись, чтобы начать заново.</translation>
+    </message>
+    <message>
+        <source>Uploading worker files: %1/%2</source>
+        <translation>Загрузка файлов воркеров: %1/%2</translation>
     </message>
     <message>
         <source>intermediate</source>

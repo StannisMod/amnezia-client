@@ -43,9 +43,11 @@ public:
     static std::optional<Inputs> loadInputs(const TwoHopDeploymentJournal &journal, SecureQSettings &settings);
     // Production single-step dispatcher; caller schedules retries, never builds
     // concurrently. Only the reviewed pair owner supplies management transports.
+    // The optional progress sink receives live staged-upload progress
+    // (files complete, files total) for the install UI.
     static TwoHopWorkerResult advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,
         SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer,
-        bool retryPrerequisites = false);
+        bool retryPrerequisites = false, const TwoHopProgressFn &progress = {});
     static TwoHopWorkerResult preflight(TwoHopDeploymentJournal &journal,
         SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit);
     static std::optional<TwoHopHealthEndpoint> preparedExitHealth(
@@ -63,14 +65,16 @@ public:
     // Completion advances PrepareExit only; it is never current path proof.
     static TwoHopWorkerResult prepareExit(TwoHopDeploymentJournal &journal,
         const QJsonObject &protocolSpec, const QJsonObject &health,
-        SecureQSettings &settings, TwoHopSshTransport &exit);
+        SecureQSettings &settings, TwoHopSshTransport &exit, const TwoHopProgressFn &progress = {});
     static TwoHopWorkerResult prepareEntry(TwoHopDeploymentJournal &journal,
         const QJsonObject &protocolSpec, const QJsonObject &network, const QJsonObject &runtime,
-        SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit);
+        SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit,
+        const TwoHopProgressFn &progress = {});
     // Runs at most one removal action. Caller supplies the corresponding
     // reviewed/pinned transport; never opens a fallback management connection.
     static TwoHopWorkerResult removeNext(TwoHopDeploymentJournal &journal,
-        SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit);
+        SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit,
+        const TwoHopProgressFn &progress = {});
 };
 }
 #endif

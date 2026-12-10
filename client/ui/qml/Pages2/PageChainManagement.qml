@@ -43,6 +43,23 @@ PageType {
         if (!saved || !saved.hostName || saved.hostName.length === 0) return
         exit.setCredentials(saved)
     }
+    // Same endpoint-match rule as the setup wizard page: the saved unfinished
+    // chain only competes with resume when the typed endpoints are its two
+    // servers (either side assignment).
+    function matchesSavedUnfinishedPair() {
+        const saved = TwoHopInstallController.resumableEndpoints
+        if (!saved || saved.entry === undefined || saved.exit === undefined)
+            return false
+        const eh = entry.endpointHost, ep = entry.endpointPort
+        const xh = exit.endpointHost, xp = exit.endpointPort
+        if (eh.length === 0 || xh.length === 0)
+            return false
+        const direct = eh === saved.entry.hostName && ep === saved.entry.port
+                     && xh === saved.exit.hostName && xp === saved.exit.port
+        const swapped = eh === saved.exit.hostName && ep === saved.exit.port
+                     && xh === saved.entry.hostName && xp === saved.entry.port
+        return direct || swapped
+    }
     Component.onCompleted: {
         restorePublicPair()
         prefillExitFromFirstScreen()
@@ -242,7 +259,9 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
-                visible: !root.hasPair
+                // Same rule as the wizard page: an unfinished saved chain for
+                // these same endpoints only offers resume/forget.
+                visible: !root.hasPair && !root.matchesSavedUnfinishedPair()
                 enabled: !TwoHopInstallController.busy
                 text: qsTranslate("PageSetupWizardTwoHop", "Install")
                 onClicked: {
@@ -262,7 +281,11 @@ PageType {
                         entry.clearSecret()
                         exit.clearSecret()
                     } else {
-                        root.localError = qsTranslate("PageSetupWizardTwoHop", "Cannot save this installation. Check the selected settings.")
+                        // Prefer the controller's specific refusal (invalid
+                        // credentials, duplicate saved chain); the generic
+                        // hint only when nothing better was set.
+                        root.localError = TwoHopInstallController.error.length > 0
+                                          ? "" : qsTranslate("PageSetupWizardTwoHop", "Cannot save this installation. Check the selected settings.")
                     }
                 }
             }
@@ -272,7 +295,7 @@ PageType {
                 // Re-attach to a pair that is already deployed on these servers
                 // (fresh app install, another admin device). Read-only on the
                 // servers; restores the local journal from the public record.
-                visible: !root.hasPair
+                visible: !root.hasPair && !root.matchesSavedUnfinishedPair()
                 enabled: !TwoHopInstallController.busy
                 text: qsTranslate("PageSetupWizardTwoHop", "Attach to an existing pair on these servers")
                 onClicked: {
@@ -306,8 +329,9 @@ PageType {
                         }
                         ProgressBarType {
                             Layout.fillWidth: true
-                            indeterminate: modelData.state === "active"
-                            value: modelData.state === "done" ? 1 : 0
+                            indeterminate: modelData.state === "active" && modelData.progress === undefined
+                            value: modelData.state === "done" ? 1
+                                  : (modelData.progress !== undefined ? modelData.progress : 0)
                         }
                         Label {
                             visible: text.length > 0
@@ -320,14 +344,31 @@ PageType {
                     }
                 }
             }
+            NotificationType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: !root.hasPair && root.matchesSavedUnfinishedPair()
+                text: qsTranslate("PageSetupWizardTwoHop", "This device has an unfinished saved chain for these servers. Continue it, or forget it to start over.")
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: !root.hasPair && root.matchesSavedUnfinishedPair()
+                enabled: !TwoHopInstallController.busy
+                text: qsTranslate("PageSetupWizardTwoHop", "Forget the saved chain and start over")
+                onClicked: {
+                    if (!TwoHopInstallController.forgetSavedPair())
+                        root.localError = qsTranslate("PageSetupWizardTwoHop", "Cannot clear the saved chain records right now (an action is running). Retry.")
+                }
+            }
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
                 // A selected pair without credentials always offers the login
-                // form (management unlock); a fresh wizard only offers resume
-                // for genuinely unfinished saved operations.
+                // form (management unlock); a fresh page only offers resume
+                // when the typed endpoints are the saved pair's servers.
                 visible: root.hasPair ? !TwoHopInstallController.hasCredentials
-                                      : TwoHopInstallController.resumablePairId.length > 0
+                                      : root.matchesSavedUnfinishedPair()
                 enabled: !TwoHopInstallController.busy
                 text: qsTranslate("PageSetupWizardTwoHop", "Resume saved pair with these SSH logins")
                 onClicked: {

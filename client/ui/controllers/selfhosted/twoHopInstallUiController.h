@@ -25,6 +25,10 @@ class TwoHopInstallUiController : public QObject
     // The last pair is offered for resume only while its operation is
     // genuinely unfinished; completed/removed pairs are managed elsewhere.
     Q_PROPERTY(QString resumablePairId READ resumablePairId NOTIFY changed)
+    // Reviewed endpoints {entry:{hostName,port,userName}, exit:{...}} of the
+    // saved unfinished pair, so the wizard can compare against the hosts the
+    // user is typing and only offer resume when they are the same servers.
+    Q_PROPERTY(QVariantMap resumableEndpoints READ resumableEndpoints NOTIFY changed)
     Q_PROPERTY(bool hasCredentials READ hasCredentials NOTIFY changed)
     Q_PROPERTY(QVariantList users READ users NOTIFY changed)
     Q_PROPERTY(bool usersPending READ usersPending NOTIFY changed)
@@ -48,6 +52,7 @@ public:
     QString error() const { return m_error; }
     QString resumePairId() const;
     QString resumablePairId() const;
+    QVariantMap resumableEndpoints() const;
     bool hasCredentials() const { return m_entry.isValid() && m_exit.isValid() && m_entryPin.valid() && m_exitPin.valid(); }
     QVariantList users() const { return m_users.value("users").toArray().toVariantList(); }
     QVariantList installProgress() const;
@@ -178,6 +183,10 @@ private:
     // device exports the current shared profile once the user list arrives.
     bool m_exportSharedAfterList = false;
     bool m_busy = false;
+    // Live staged-upload progress for the install UI (GUI thread only,
+    // updated via queued invocations from the advance worker).
+    int m_progressDone = 0;
+    int m_progressTotal = 0;
     bool m_usersRefreshPending = false;
     QJsonObject m_users;
     QString m_diagnostic = QStringLiteral("unknown");

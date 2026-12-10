@@ -216,3 +216,13 @@ the message gives no direction.
   show the active stage instead of silence.
 - Silent-false user-operation invokables (createUser/revokeUser/rotate…)
   and the PageShare stuck busy indicator.
+- Invisible stale records beyond the selected/last pair (measured
+  2026-12-10): an unfinished journal that is neither `twoHopLastPair` nor
+  `Complete` has no UI path — `resumablePairId()` only resolves the last
+  pair and `orphanPairIds()` filters `step != Complete`. Reachable today
+  only by a second unfinished pair existing (the duplicate-install path is
+  now blocked two ways: endpoint-matched button visibility + the C++
+  same-endpoint refusal) or by deleting the server entry mid-install.
+  A preflight-stage journal (no reviewed endpoints yet) additionally
+  cannot be endpoint-matched. Proper fix: a saved-chains list with
+  per-pair forget (and restore for complete ones).

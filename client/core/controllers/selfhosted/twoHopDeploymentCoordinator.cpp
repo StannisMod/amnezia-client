@@ -129,7 +129,8 @@ std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::
 }
 
 TwoHopWorkerResult TwoHopDeploymentCoordinator::advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,
-    SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer, bool retryPrerequisites)
+    SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer, bool retryPrerequisites,
+    const TwoHopProgressFn &progress)
 {
     const auto saved = loadInputs(journal, settings);
     if (!saved || saved->toJson() != inputs.toJson())
@@ -147,17 +148,17 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::advance(TwoHopDeploymentJournal 
         return preflight(journal, settings, sessions.entry(), sessions.exit());
     }
     case TwoHopOperation::Step::PrepareExit:
-        return prepareExit(journal, inputs.exitProtocolSpec, inputs.exitHealth, settings, sessions.exit());
+        return prepareExit(journal, inputs.exitProtocolSpec, inputs.exitHealth, settings, sessions.exit(), progress);
     case TwoHopOperation::Step::PrepareEntry:
         return prepareEntry(journal, inputs.entryProtocolSpec, inputs.entryNetwork, inputs.entryRuntime,
-            settings, sessions.entry(), sessions.exit());
+            settings, sessions.entry(), sessions.exit(), progress);
     case TwoHopOperation::Step::Verify:
         return verifyClosed(journal, settings, sessions.entry());
     case TwoHopOperation::Step::Activate:
         return activateAndImportDevice(journal, settings, sessions.entry(), importer);
     case TwoHopOperation::Step::RemoveEntry:
     case TwoHopOperation::Step::RemoveExit:
-        return removeNext(journal, settings, sessions.entry(), sessions.exit());
+        return removeNext(journal, settings, sessions.entry(), sessions.exit(), progress);
     case TwoHopOperation::Step::Complete:
         return {ErrorCode::NoError, true, {}};
     case TwoHopOperation::Step::Removed: {
@@ -378,7 +379,8 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::verifyClosed(TwoHopDeploymentJou
 
 TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJournal &journal,
     const QJsonObject &protocolSpec, const QJsonObject &network, const QJsonObject &runtime,
-    SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit)
+    SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit,
+    const TwoHopProgressFn &progress)
 {
     const auto failed = [] { return TwoHopWorkerResult {ErrorCode::SshInternalError, false, {}}; };
     auto operation = journal.operation();
@@ -413,13 +415,13 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJou
             // then fails without a fixed token and every retry would
             // deadlock on the pending record. Re-enter staging; it resumes
             // the interrupted transfer instead of restarting it.
-            built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, entry);
+            built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, entry, progress);
         }
     } else {
         image = TwoHopImagePlan::create(operation);
         if (!image)
             return failed();
-        built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, entry);
+        built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, entry, progress);
     }
     if (built.error != ErrorCode::NoError || !built.complete)
         return built;
@@ -455,7 +457,7 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJou
     if (!plan)
         return failed();
     if (!stillCurrent(operation, settings)) return failed();
-    const auto result = TwoHopSshWorker::installEntryServicePersisted(operation, *plan, settings, entry);
+    const auto result = TwoHopSshWorker::installEntryServicePersisted(operation, *plan, settings, entry, progress);
     if (result.error != ErrorCode::NoError || !result.complete)
         return result;
     const QJsonObject receipts {{"operation", operation.toJson()}, {"image", built.receipt},
@@ -477,7 +479,7 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJou
 
 TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareExit(TwoHopDeploymentJournal &journal,
     const QJsonObject &protocolSpec, const QJsonObject &health,
-    SecureQSettings &settings, TwoHopSshTransport &exit)
+    SecureQSettings &settings, TwoHopSshTransport &exit, const TwoHopProgressFn &progress)
 {
     const auto failed = [] { return TwoHopWorkerResult {ErrorCode::SshInternalError, false, {}}; };
     auto operation = journal.operation();
@@ -502,13 +504,13 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareExit(TwoHopDeploymentJour
             // then fails without a fixed token and every retry would
             // deadlock on the pending record. Re-enter staging; it resumes
             // the interrupted transfer instead of restarting it.
-            built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, exit);
+            built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, exit, progress);
         }
     } else {
         image = TwoHopImagePlan::create(operation);
         if (!image)
             return failed();
-        built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, exit);
+        built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, exit, progress);
     }
     if (built.error != ErrorCode::NoError || !built.complete)
         return built;
@@ -551,7 +553,8 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareExit(TwoHopDeploymentJour
 }
 
 TwoHopWorkerResult TwoHopDeploymentCoordinator::removeNext(TwoHopDeploymentJournal &journal,
-    SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit)
+    SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit,
+    const TwoHopProgressFn &progress)
 {
     const auto failed = [](const char *stage = "validation") {
         qWarning("Two-hop removal coordinator failed at %s", stage);
@@ -567,7 +570,7 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::removeNext(TwoHopDeploymentJourn
             if (!journal.begin(settings)) return failed("durable-rollback-transition");
             operation = journal.operation();
         }
-        auto result = TwoHopSshWorker::rollbackPartialRolePersisted(operation, settings, entryRole ? entry : exit);
+        auto result = TwoHopSshWorker::rollbackPartialRolePersisted(operation, settings, entryRole ? entry : exit, progress);
         if (result.error != ErrorCode::NoError || !result.complete) return result;
         const auto bundle = TwoHopWorkerBundle::packaged();
         if (!bundle) return failed();
