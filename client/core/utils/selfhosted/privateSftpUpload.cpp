@@ -35,7 +35,11 @@ static PrivateTransferResult openPrivateSftpPath(ssh_session session, const QStr
     }
     // Do not change existing session options: the independent transport
     // deadline bounds SFTP without changing subsequent ordinary operations.
-    const auto expired = [&] { return deadline.elapsed() >= 30000; };
+    // The budget is size-aware: a 30s flat cap aborts larger staged modules
+    // (the worker bundle reaches 64 KiB+) on slow proxied links where the
+    // measured throughput can drop to ~1 KiB/s mid-transfer.
+    const qint64 budget = 30000 + size;
+    const auto expired = [&] { return deadline.elapsed() >= budget; };
     sftp.value = sftp_new(session);
     if (!sftp.value || sftp_init(sftp.value) != SSH_OK || expired())
         return PrivateUploadResult::TransferFailed;
@@ -79,7 +83,8 @@ static PrivateUploadResult uploadPrivateSftpFileImpl(ssh_session session, const 
     const auto safety = openPrivateSftpPath(session, remotePath, payload.size(), sftp, deadline, owner);
     if (safety != PrivateTransferResult::Success)
         return safety;
-    const auto expired = [&] { return deadline.elapsed() >= 30000; };
+    // Size-aware budget, matching the path-open bound above.
+    const auto expired = [&] { return deadline.elapsed() >= 30000 + payload.size(); };
     const QByteArray path = remotePath.toUtf8();
     sftp_file file = sftp_open(sftp.value, path.constData(), O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (!file)

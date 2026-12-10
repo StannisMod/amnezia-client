@@ -291,6 +291,9 @@ private slots:
                  QStringLiteral("two_hop_exit_runtime_failed:child_failed"));
         QCOMPARE(twoHopPublicDiagnostic("two_hop_entry_material_failed:image_source_changed"),
                  QStringLiteral("two_hop_entry_material_failed:image_source_changed"));
+        // The one client-side emitter: an interrupted staged upload.
+        QCOMPARE(twoHopPublicDiagnostic("two_hop_transfer_failed:staged_upload"),
+                 QStringLiteral("two_hop_transfer_failed:staged_upload"));
         for (const auto &raw : {
                  QByteArray("prefix two_hop_host_job_failed"),                 // anchored start
                  QByteArray("two_hop_host_job_failed suffix"),                 // anchored end
@@ -2698,6 +2701,37 @@ private slots:
         unsafe.existing.append("foreign");
         QVERIFY(TwoHopSshWorker::prepareEntry(*plan, unsafe).error != ErrorCode::NoError);
         QVERIFY(unsafe.uploads.isEmpty());
+    }
+
+    void surfacesFixedTokenWhenStagedUploadInterrupts()
+    {
+        // A proxied link stalls mid-bundle: some modules land, the private
+        // channel then aborts before any server job ever ran. The failure
+        // must surface as the fixed client-side token, never raw transport
+        // text, and no bootstrap/import command may have executed.
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        Transport interrupted(*plan);
+        int uploaded = 0;
+        interrupted.onUpload = [&interrupted, &uploaded](const QString &) {
+            interrupted.uploadError = ++uploaded > 5 ? ErrorCode::SshInternalError
+                                                     : ErrorCode::NoError;
+        };
+        const auto result = TwoHopSshWorker::prepareEntry(*plan, interrupted);
+        QCOMPARE(result.error, ErrorCode::SshInternalError);
+        QCOMPARE(result.diagnostic, QStringLiteral("two_hop_transfer_failed:staged_upload"));
+        QCOMPARE(interrupted.uploads.size(), 5);
+        for (const auto &command : interrupted.commands)
+            QVERIFY(!command.contains("import_staged.py"));
+        // The same retry transport resumes from the acknowledged files
+        // instead of restarting the whole bundle.
+        Transport retry(*plan);
+        for (auto file = interrupted.uploads.cbegin(); file != interrupted.uploads.cend(); ++file)
+            retry.existing.append(file.key().section('/', -1));
+        const auto resumed = TwoHopSshWorker::prepareEntry(*plan, retry);
+        QCOMPARE(resumed.error, ErrorCode::NoError);
+        // 22 roster modules - 5 acknowledged + gateway.pending/request.pending.
+        QCOMPARE(retry.uploads.size(), 19);
     }
 
     void rejectsNonpendingWrongStepPairProtocolOrUnpinnedImage()

@@ -22,12 +22,15 @@ QString twoHopPublicDiagnostic(const QByteArray &raw)
     // Fixed failure tokens only. Job scripts emit a single
     // two_hop_<job>_failed[:category] token on stderr; arbitrary exception
     // text, tool output or secrets never reach the UI. The job vocabulary is
-    // the exact set of emitters in the worker scripts; categories are bounded
-    // lowercase identifiers, so a hostile host cannot push free-form text,
-    // URLs or hex-encoded secrets through this channel.
+    // the exact set of emitters in the worker scripts, plus the single
+    // client-side staged-upload failure set in twoHopWorkerBundle.cpp (no
+    // server job runs yet when a proxied upload aborts, so only the client
+    // can token it); categories are bounded lowercase identifiers, so a
+    // hostile host cannot push free-form text, URLs or hex-encoded secrets
+    // through this channel.
     static const QRegularExpression safe(QStringLiteral(
         "\\Atwo_hop_(?:image_job|exit_identity_job|exit_material_job|entry_material|"
-        "host_job|private_import|transfer_recovery|worker_bootstrap|exit_service|"
+        "host_job|private_import|transfer|transfer_recovery|worker_bootstrap|exit_service|"
         "entry_listener|exit_runtime|gateway_runtime|docker_command|systemd_command)"
         "_failed(?::[a-z0-9_]{1,64})?\\z"));
     const auto lines = QString::fromUtf8(raw).split(

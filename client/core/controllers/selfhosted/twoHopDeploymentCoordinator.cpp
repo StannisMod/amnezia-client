@@ -407,6 +407,14 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareEntry(TwoHopDeploymentJou
         if (savedImage.toJson() != operation.toJson())
             return failed();
         built = TwoHopSshWorker::pollImage(*image, entry);
+        if (built.error != ErrorCode::NoError && built.diagnostic.isEmpty()) {
+            // The pending image can predate a completed worker staging: an
+            // interrupted upload leaves image_job.py uninstalled, polling
+            // then fails without a fixed token and every retry would
+            // deadlock on the pending record. Re-enter staging; it resumes
+            // the interrupted transfer instead of restarting it.
+            built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, entry);
+        }
     } else {
         image = TwoHopImagePlan::create(operation);
         if (!image)
@@ -488,6 +496,14 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::prepareExit(TwoHopDeploymentJour
         if (saved.toJson() != operation.toJson())
             return failed();
         built = TwoHopSshWorker::pollImage(*image, exit);
+        if (built.error != ErrorCode::NoError && built.diagnostic.isEmpty()) {
+            // The pending image can predate a completed worker staging: an
+            // interrupted upload leaves image_job.py uninstalled, polling
+            // then fails without a fixed token and every retry would
+            // deadlock on the pending record. Re-enter staging; it resumes
+            // the interrupted transfer instead of restarting it.
+            built = TwoHopSshWorker::prepareImagePersisted(operation, *image, settings, exit);
+        }
     } else {
         image = TwoHopImagePlan::create(operation);
         if (!image)

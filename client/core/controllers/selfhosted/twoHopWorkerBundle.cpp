@@ -159,6 +159,11 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
             error = transport.uploadPrivate(result.directory + "/" + file.key(), file.value());
             if (error != ErrorCode::NoError) {
                 result.error = error;
+                // Fixed client-side category: an interrupted staged upload is
+                // the one failure no server job can token (nothing is running
+                // remotely yet). The literal is fixed, never remote text, and
+                // staging resumes on the next attempt from the complete list.
+                result.diagnostic = QStringLiteral("two_hop_transfer_failed:staged_upload");
                 return result;
             }
         }
@@ -207,6 +212,8 @@ TwoHopStagedTransfer TwoHopWorkerBundle::stage(const QString &pairId, const QStr
             error = transport.uploadPrivate(result.directory + "/" + file.key(), file.value());
             if (error != ErrorCode::NoError) {
                 result.error = error;
+                // Same fixed client-side category as the module uploads.
+                result.diagnostic = QStringLiteral("two_hop_transfer_failed:staged_upload");
                 return result;
             }
         }
