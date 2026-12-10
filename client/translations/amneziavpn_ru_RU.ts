@@ -8239,6 +8239,14 @@ Target: %2</source>
 <context>
     <name>PageSetupWizardTwoHop</name>
     <message>
+        <source>Change SSH logins</source>
+        <translation>Изменить SSH-доступы</translation>
+    </message>
+    <message>
+        <source>Cannot clear the saved chain records right now (an action is running). Retry.</source>
+        <translation>Не удалось очистить локальные записи цепочки прямо сейчас (выполняется действие). Повторите.</translation>
+    </message>
+    <message>
         <source>Fresh hop readiness confirmed. This is not the device VPN Connected check.</source>
         <translation>Получено свежее подтверждение готовности участка между узлами. Это не проверка статуса VPN «Подключено» на устройстве.</translation>
     </message>
@@ -8566,6 +8574,102 @@ Step: %2</source>
 </context>
 <context>
     <name>TwoHopInstallUiController</name>
+    <message>
+        <source>An action is still running. Wait for it to finish, then retry.</source>
+        <translation>Действие ещё выполняется. Дождитесь его завершения и повторите.</translation>
+    </message>
+    <message>
+        <source>The intermediate node form is incomplete: enter the SSH host and the password or private key.</source>
+        <translation>Заполните поля промежуточного узла: укажите SSH-хост и пароль или приватный ключ.</translation>
+    </message>
+    <message>
+        <source>The exit node form is incomplete: enter the SSH host and the password or private key.</source>
+        <translation>Заполните поля выходного узла: укажите SSH-хост и пароль или приватный ключ.</translation>
+    </message>
+    <message>
+        <source>No usable saved chain record exists on this device for pair %1. Use Install to deploy again or attach to an existing chain.</source>
+        <translation>На этом устройстве нет пригодной сохранённой записи цепочки для пары %1. Разверните цепочку заново или подключитесь к существующей.</translation>
+    </message>
+    <message>
+        <source>The saved installation settings for this chain are damaged on this device. The servers keep their state; remove the chain and install it again to rebuild the local record.</source>
+        <translation>Сохранённые параметры установки цепочки повреждены на этом устройстве. Состояние серверов сохранено; удалите цепочку и установите заново, чтобы восстановить локальную запись.</translation>
+    </message>
+    <message>
+        <source>The saved replacement plan is damaged. Remove the old chain (stop button) and queue the replacement again.</source>
+        <translation>Сохранённый план замены повреждён. Удалите старую цепочку (кнопка остановки) и поставьте замену в очередь заново.</translation>
+    </message>
+    <message>
+        <source>Cannot save the stop request for the saved replacement. Retry.</source>
+        <translation>Не удалось сохранить запрос остановки для сохранённой замены. Повторите.</translation>
+    </message>
+    <message>
+        <source>A chain is already selected on this device. Finish or remove it before attaching another.</source>
+        <translation>На этом устройстве уже выбрана цепочка. Завершите или удалите её, прежде чем подключать другую.</translation>
+    </message>
+    <message>
+        <source>No two-hop chain was found on the intermediate server. Nothing is attached. Use Install to deploy a new chain, or Resume to continue a saved installation.</source>
+        <translation>На промежуточном сервере не найдено цепочки двухузлового VPN. Подключение не выполнено. Используйте установку для развёртывания новой цепочки или возобновление сохранённой установки.</translation>
+    </message>
+    <message>
+        <source>More than one two-hop chain exists on the intermediate server. Import an admin share file to choose the exact chain.</source>
+        <translation>На промежуточном сервере существует более одной цепочки. Импортируйте файл полного доступа администратора, чтобы выбрать нужную цепочку.</translation>
+    </message>
+    <message>
+        <source>Cannot identify the SSH host key of %1: the host is unreachable or its key changed.</source>
+        <translation>Не удалось определить SSH-ключ хоста %1: сервер недоступен или его ключ изменился.</translation>
+    </message>
+    <message>
+        <source>Cannot open an SSH session to the intermediate server (%1). Check that the login and the password or key are correct.</source>
+        <translation>Не удалось открыть SSH-сессию к промежуточному серверу (%1). Проверьте логин и пароль или ключ.</translation>
+    </message>
+    <message>
+        <source>Cannot list the saved chains on the intermediate server %1: SSH failed. Retry, or check the server manually.</source>
+        <translation>Не удалось получить список цепочек на промежуточном сервере %1: ошибка SSH. Повторите или проверьте сервер вручную.</translation>
+    </message>
+    <message>
+        <source>The saved chain record on the intermediate server could not be read or restored (damaged record or incompatible version).</source>
+        <translation>Сохранённую запись цепочки на промежуточном сервере не удалось прочитать или восстановить (повреждённая запись или несовместимая версия).</translation>
+    </message>
+    <message>
+        <source>The removal is already running; it will finish on its own.</source>
+        <translation>Удаление уже выполняется и завершится самостоятельно.</translation>
+    </message>
+    <message>
+        <source>An action is still running. The stop request will be applied when it returns; retry then.</source>
+        <translation>Действие ещё выполняется. Запрос остановки будет применён по его завершении; повторите позже.</translation>
+    </message>
+    <message>
+        <source>No usable saved chain record exists on this device, so there is nothing to stop.</source>
+        <translation>На этом устройстве нет пригодной сохранённой записи цепочки — останавливать нечего.</translation>
+    </message>
+    <message>
+        <source>The saved chain record refused the stop request (it is already removing or removed). If the chain is gone from the servers, use the local forget action.</source>
+        <translation>Сохранённая запись цепочки отклонила запрос остановки (удаление уже идёт или завершено). Если цепочки на серверах уже нет, используйте локальное удаление записи.</translation>
+    </message>
+    <message>
+        <source>The saved chain record for this pair is damaged on this device. Use the local forget action to remove it, then install again.</source>
+        <translation>Сохранённая запись этой цепочки повреждена на этом устройстве. Удалите её локально и установите цепочку заново.</translation>
+    </message>
+    <message>
+        <source>Cannot select the saved chain right now. Retry.</source>
+        <translation>Не удалось выбрать сохранённую цепочку прямо сейчас. Повторите.</translation>
+    </message>
+    <message>
+        <source>The stored SSH logins for this chain are damaged or no longer match the saved endpoints. Enter both SSH logins below and use Resume.</source>
+        <translation>Сохранённые SSH-доступы цепочки повреждены или больше не соответствуют сохранённым адресам. Введите оба SSH-доступа ниже и используйте возобновление.</translation>
+    </message>
+    <message>
+        <source>The %1 node must be reached at %2 port %3 as user %4 — the saved chain was reviewed with that endpoint. Enter it in the matching node's form.</source>
+        <translation>Узел %1 должен быть доступен по адресу %2, порт %3, пользователь %4 — с этим адресом цепочка была проверена при установке. Введите его в поле соответствующего узла.</translation>
+    </message>
+    <message>
+        <source>intermediate</source>
+        <translation>промежуточный</translation>
+    </message>
+    <message>
+        <source>exit</source>
+        <translation>выходной</translation>
+    </message>
     <message>
         <source>Entry: %1
 %2

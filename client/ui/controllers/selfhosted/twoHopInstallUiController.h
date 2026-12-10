@@ -128,6 +128,12 @@ private:
     bool restorePairCredentials(const QString &pair);
     bool restorePairCredentialsProbe(const QString &pair) const;
     void publishAdminRecoveryIfNeeded();
+    // Refusals are user-visible text and are logged verbatim, so the exact
+    // cause is readable from the client log without screen sharing.
+    QString recoverInternal(const QString &pairId, const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
+    QString attachInternal(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
+    QString requestRemovalInternal();
+    QString restoreOrphanInternal(const QString &pairId);
 public:
     Q_INVOKABLE void refreshUsers();
     Q_INVOKABLE bool createUser(const QString &name);

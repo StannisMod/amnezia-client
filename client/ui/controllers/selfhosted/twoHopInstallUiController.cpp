@@ -263,6 +263,14 @@ bool TwoHopInstallUiController::importAdminShare(const QJsonObject &config)
 
 QString TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials)
 {
+    const auto refusal = attachInternal(entryCredentials, exitCredentials);
+    if (!refusal.isEmpty())
+        qInfo().noquote() << "Two-hop attach refused:" << refusal;
+    return refusal;
+}
+
+QString TwoHopInstallUiController::attachInternal(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials)
+{
     if (m_busy)
         return tr("An action is still running. Wait for it to finish, then retry.");
     if (!m_pairId.isEmpty() && phase() != "removed")
@@ -361,6 +369,7 @@ QString TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, c
                                  "read or restored (damaged record or incompatible version).");
                 // Pins are stored only on success: a failed attach must not
                 // lock the entry forms in the fresh wizard.
+                qInfo().noquote() << "Two-hop attach failed:" << refusal;
                 finish(refusal);
                 return;
             }
@@ -713,6 +722,15 @@ bool TwoHopInstallUiController::approve(const QJsonObject &topologyJson, const Q
 QString TwoHopInstallUiController::recover(const QString &pairId, const QJsonObject &entryCredentials,
     const QJsonObject &exitCredentials)
 {
+    const auto refusal = recoverInternal(pairId, entryCredentials, exitCredentials);
+    if (!refusal.isEmpty())
+        qInfo().noquote() << "Two-hop resume refused:" << refusal;
+    return refusal;
+}
+
+QString TwoHopInstallUiController::recoverInternal(const QString &pairId, const QJsonObject &entryCredentials,
+    const QJsonObject &exitCredentials)
+{
     if (m_busy)
         return tr("An action is still running. Wait for it to finish, then retry.");
     const auto entry = credentials(entryCredentials), exit = credentials(exitCredentials);
@@ -900,6 +918,14 @@ void TwoHopInstallUiController::advance()
 
 QString TwoHopInstallUiController::requestRemoval()
 {
+    const auto refusal = requestRemovalInternal();
+    if (!refusal.isEmpty())
+        qInfo().noquote() << "Two-hop removal request refused:" << refusal;
+    return refusal;
+}
+
+QString TwoHopInstallUiController::requestRemovalInternal()
+{
     auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
     // An in-flight installation remains owned by the single worker. Persist
     // cancellation now; teardown dispatch waits for that worker to return.
@@ -996,6 +1022,14 @@ bool TwoHopInstallUiController::restorePairCredentialsProbe(const QString &pair)
 }
 
 QString TwoHopInstallUiController::restoreOrphan(const QString &pairId)
+{
+    const auto refusal = restoreOrphanInternal(pairId);
+    if (!refusal.isEmpty())
+        qInfo().noquote() << "Two-hop orphan restore refused:" << refusal;
+    return refusal;
+}
+
+QString TwoHopInstallUiController::restoreOrphanInternal(const QString &pairId)
 {
     if (m_busy)
         return tr("An action is still running. Wait for it to finish, then retry.");
