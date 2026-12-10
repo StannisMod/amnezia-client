@@ -268,7 +268,7 @@ PageType {
                 // verification. Replaces the previously frozen-looking screen.
                 Layout.fillWidth: true
                 Layout.margins: 16
-                visible: TwoHopInstallController.installProgress.length > 0
+                visible: TwoHopInstallController.installProgress.length > 0 && !root.terminal
                 spacing: 12
                 Repeater {
                     model: TwoHopInstallController.installProgress

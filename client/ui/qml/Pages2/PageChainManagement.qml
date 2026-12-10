@@ -123,11 +123,6 @@ PageType {
                     ? qsTranslate("PageSetupWizardTwoHop", "Read-only summary of the installed chain. Sharing and users live on the Share page; destructive changes use the buttons below.")
                     : qsTranslate("PageSetupWizardTwoHop", "The server you entered on the previous screen is the exit node. Add the intermediate node and choose protocols for both legs.")
             }
-            NotificationType {
-                Layout.fillWidth: true
-                Layout.margins: 16
-                text: qsTranslate("PageSetupWizardTwoHop", "In development: two-hop deployment requires two Linux x86-64 servers. The full protocol, platform and Internet acceptance matrix is not yet complete. Do not use for production.")
-            }
             ColumnLayout {
                 // Orphaned pair: manageable journal exists but this device has
                 // no profile/server entry (e.g. the server entry was deleted).
@@ -178,12 +173,14 @@ PageType {
                 spacing: 8
                 visible: root.hasPair && TwoHopInstallController.hasCredentials
                 Label {
+                    Layout.fillWidth: true
                     font.bold: true
                     font.pixelSize: 16
                     color: AmneziaStyle.color.textPrimary
                     text: qsTranslate("PageSetupWizardTwoHop", "Installed chain")
                 }
                 Label {
+                    Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: AmneziaStyle.color.textSecondary
                     text: qsTranslate("PageSetupWizardTwoHop", "Intermediate node") + ": "
@@ -196,6 +193,7 @@ PageType {
                           + TwoHopInstallController.publicPair.entrySpec.port
                 }
                 Label {
+                    Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: AmneziaStyle.color.textSecondary
                     text: qsTranslate("PageSetupWizardTwoHop", "Exit node") + ": "
@@ -208,6 +206,7 @@ PageType {
                           + TwoHopInstallController.publicPair.exitSpec.port
                 }
                 Label {
+                    Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: AmneziaStyle.color.textSecondary
                     visible: TwoHopInstallController.publicPair.resolvers !== undefined
@@ -332,7 +331,7 @@ PageType {
                 // verification. Replaces the previously frozen-looking screen.
                 Layout.fillWidth: true
                 Layout.margins: 16
-                visible: TwoHopInstallController.installProgress.length > 0
+                visible: TwoHopInstallController.installProgress.length > 0 && !root.terminal
                 spacing: 12
                 Repeater {
                     model: TwoHopInstallController.installProgress
@@ -414,6 +413,7 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
+                variant: ButtonType.Secondary
                 // Escape hatch for the locked-fields state: saved logins that
                 // stopped working (rotated password, changed key) must always
                 // be re-enterable without leaving the page.
@@ -441,6 +441,7 @@ PageType {
                 Layout.fillWidth: true
                 Layout.margins: 16
                 visible: root.hasPair && TwoHopInstallController.hasCredentials
+                         && TwoHopInstallController.diagnostic !== "unknown"
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: AmneziaStyle.color.textPrimary
