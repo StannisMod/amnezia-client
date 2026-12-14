@@ -30,6 +30,12 @@ class TwoHopDeploymentCoordinator
 {
 public:
     static bool retireRemovedPrivateState(const TwoHopDeploymentJournal &journal, SecureQSettings &settings);
+    // Both removal acknowledgements are durable: retire the local private
+    // caches and delete the pair's leftover directory from both hosts
+    // (idempotent, recorded under Conf/twoHopPurged/<pairId>). A failed or
+    // interrupted purge keeps the step unfinished so a retry re-enters here.
+    static TwoHopWorkerResult finishRemoval(const TwoHopDeploymentJournal &journal, SecureQSettings &settings,
+        TwoHopSshTransport &entry, TwoHopSshTransport &exit);
     struct Inputs {
         QJsonObject entryProtocolSpec;
         QJsonObject exitProtocolSpec;

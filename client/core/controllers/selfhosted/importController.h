@@ -80,6 +80,10 @@ public:
     ErrorCode saveTwoHopDevice(const QByteArray &snapshot, const TwoHopConfig &topology,
         const TwoHopHealthEndpoint &exitHealth);
     QJsonObject twoHopDeviceSnapshot(const QString &pairId) const;
+    // The chain is destroyed on the servers: this device's connection
+    // profile for it is dead weight in the server list. No-op when this
+    // machine never saved a profile for the pair.
+    bool discardTwoHopDevice(const QString &pairId);
     static bool canRebaseTwoHopLocalSettings(QJsonObject expected, QJsonObject current);
     // After a pair DNS toggle, re-tag the saved local device profile so this
     // device resolves through the chain (or drops the stale resolver when

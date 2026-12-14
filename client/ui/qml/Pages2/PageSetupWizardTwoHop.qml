@@ -404,6 +404,22 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
+                // The removal is acknowledged but the servers still hold the
+                // pair's leftover files; Finish deletes them (idempotent).
+                // Without saved logins the controller asks for them first.
+                visible: root.hasPair && TwoHopInstallController.phase === "removed"
+                         && TwoHopInstallController.purgePending
+                enabled: !TwoHopInstallController.busy
+                         && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
+                text: qsTr("Finish the chain removal")
+                onClicked: {
+                    root.automatic = true
+                    TwoHopInstallController.advance()
+                }
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
                 visible: root.hasPair && !root.terminal
                 objectName: "twoHopStopPairButton"
                 enabled: TwoHopInstallController.phase !== "remove-entry"

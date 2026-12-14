@@ -34,6 +34,7 @@ class TwoHopInstallUiController : public QObject
     Q_PROPERTY(QVariantList users READ users NOTIFY changed)
     Q_PROPERTY(bool usersPending READ usersPending NOTIFY changed)
     Q_PROPERTY(bool userExportPending READ userExportPending NOTIFY changed)
+    Q_PROPERTY(bool purgePending READ purgePending NOTIFY changed)
     Q_PROPERTY(bool sharedUsers READ sharedUsers NOTIFY changed)
     Q_PROPERTY(bool sharedRotationLocalConflict READ sharedRotationLocalConflict NOTIFY changed)
     Q_PROPERTY(QJsonObject publicPair READ publicPair NOTIFY changed)
@@ -69,6 +70,9 @@ public:
     QVariantList installProgress() const;
     bool usersPending() const;
     bool userExportPending() const;
+    // A removed pair whose server-side leftover files are not yet deleted:
+    // the wizard offers "Finish the chain removal" for exactly this state.
+    bool purgePending() const;
     bool sharedUsers() const;
     bool sharedRotationLocalConflict() const;
     QJsonObject publicPair() const;

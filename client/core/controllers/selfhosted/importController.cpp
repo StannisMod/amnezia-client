@@ -577,6 +577,14 @@ QJsonObject ImportController::twoHopDeviceSnapshot(const QString &pairId) const
     return stored ? *stored : QJsonObject {};
 }
 
+bool ImportController::discardTwoHopDevice(const QString &pairId)
+{
+    if (!m_serversRepository->serverJsonById(pairId))
+        return true; // No device profile was saved on this machine.
+    m_serversRepository->removeServer(pairId);
+    return !m_serversRepository->serverJsonById(pairId).has_value();
+}
+
 bool ImportController::applyTwoHopDnsToSavedDevice(const QString &pairId, bool dnsEnabled)
 {
     const auto stored = m_serversRepository->serverJsonById(pairId);

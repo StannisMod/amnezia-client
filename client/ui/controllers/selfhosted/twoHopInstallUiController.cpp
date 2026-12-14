@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QCryptographicHash>
+#include <QCoreApplication>
 #include <condition_variable>
 #include <chrono>
 #include <mutex>
@@ -400,7 +401,9 @@ QString TwoHopInstallUiController::attachInternal(const QJsonObject &entryCreden
                                  "SSH failed. Retry, or check the server manually.").arg(detail);
                 else
                     refusal = tr("The saved chain record on the intermediate server could not be "
-                                 "read or restored (damaged record or incompatible version).");
+                                 "read or restored (damaged record or incompatible version). If "
+                                 "another device was removing this chain, finish that removal on "
+                                 "it — this cleans the servers.");
                 // Pins are stored only on success: a failed attach must not
                 // lock the entry forms in the fresh wizard.
                 qInfo().noquote() << "Two-hop attach failed:" << refusal;
@@ -689,6 +692,10 @@ bool TwoHopInstallUiController::startReplacementAfterRemoval()
     const auto source = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
     if (!plan || !source || !hasCredentials() || !sameDeployment(*source, plan->source)
         || source->operation().step != TwoHopOperation::Step::Removed || source->operation().pending
+        // The old pair's server residue must be purged before the
+        // replacement switches the selection to the new pair; otherwise the
+        // old leftovers are orphaned with no journal pointing at them.
+        || !m_settings->value("Conf/twoHopPurged/" + m_pairId).toBool()
         || !TwoHopDeploymentCoordinator::retireRemovedPrivateState(*source, *m_settings))
         return false;
     const auto targetId = plan->target.operation().topology.id;
@@ -730,6 +737,13 @@ void TwoHopInstallUiController::finish(const QString &error)
     m_busy = false;
     m_error = error;
     if (error.isEmpty() && phase() == "removed") {
+        // The chain is gone on the servers; this device's connection
+        // profile for it is dead weight in the server list (previously the
+        // user had to delete it by hand after every removal). The
+        // replacement flow re-saves the new pair's profile at activation.
+        if (!m_importer->discardTwoHopDevice(m_pairId))
+            m_error = tr("Cannot delete this chain's saved profile from the server list. "
+                         "Remove the server entry manually.");
         if (replacementQueued()) {
             if (!startReplacementAfterRemoval())
                 m_error = tr("The old pair is removed. Re-enter both reviewed SSH logins and retry the saved replacement.");
@@ -897,13 +911,19 @@ QString twoHopStepName(TwoHopOperation::Step step)
 
 // The saved journal keeps the failing step; the result carries the fixed
 // failure token collected from worker stderr (already regex-validated).
+// Explicit context: this is a free function, and QObject::tr would look the
+// strings up under "QObject", where the ru_RU catalog has none of them (the
+// translated lines sat unreachable next to the controller's own messages).
 QString twoHopStepError(const std::optional<TwoHopDeploymentJournal> &journal,
     const TwoHopWorkerResult &result)
 {
-    QString error = QObject::tr("Two-hop step failed. The saved operation can be retried.");
+    const auto tr = [](const char *source) {
+        return QCoreApplication::translate("TwoHopInstallUiController", source);
+    };
+    QString error = tr("Two-hop step failed. The saved operation can be retried.");
     const auto step = journal ? twoHopStepName(journal->operation().step) : QString();
     if (!step.isEmpty())
-        error += "\n" + QObject::tr("Step: %1").arg(step);
+        error += "\n" + tr("Step: %1").arg(step);
     if (!result.diagnostic.isEmpty())
         error += "\n" + result.diagnostic;
     // The one failure a server job can never token: nothing runs remotely
@@ -911,8 +931,11 @@ QString twoHopStepError(const std::optional<TwoHopDeploymentJournal> &journal,
     // fixed category (measured 2026-12-14: the bare token read as "error
     // without details" while the user's proxied link was the real cause).
     if (result.diagnostic == QStringLiteral("two_hop_transfer_failed:staged_upload"))
-        error += "\n" + QObject::tr("The worker upload stopped on a slow or dropped connection. "
-                                    "Retrying continues from the interrupted file.");
+        error += "\n" + tr("The worker upload stopped on a slow or dropped connection. "
+                           "Retrying continues from the interrupted file.");
+    if (result.diagnostic == QStringLiteral("two_hop_purge_failed"))
+        error += "\n" + tr("The chain is removed, but deleting its leftover files "
+                           "from the servers failed. Retry to finish the cleanup.");
     return error;
 }
 }
@@ -936,9 +959,25 @@ void TwoHopInstallUiController::advance()
         }
     }
     if (terminal && terminal->operation().step == TwoHopOperation::Step::Removed) {
-        finish(TwoHopDeploymentCoordinator::retireRemovedPrivateState(*terminal, *m_settings) ? QString()
-            : tr("Cannot finish clearing this pair's private transfer cache. Retry."));
-        return;
+        if (m_settings->value("Conf/twoHopPurged/" + m_pairId).toBool()) {
+            finish(TwoHopDeploymentCoordinator::retireRemovedPrivateState(*terminal, *m_settings) ? QString()
+                : tr("Cannot finish clearing this pair's private transfer cache. Retry."));
+            return;
+        }
+        if (!hasCredentials()) {
+            // The servers still hold the removed pair's leftover files and
+            // only reviewed SSH sessions can delete them. Say exactly that
+            // instead of silently succeeding: the login form plus Resume
+            // (or the Finish-removal button) is the way back in. The local
+            // retire is not skipped permanently - finishRemoval runs it once
+            // the purge completes with the re-entered logins.
+            finish(tr("Enter both nodes' SSH logins to finish deleting "
+                      "this chain's leftover files from the servers."));
+            return;
+        }
+        // Not yet purged and logins are available: fall through to the
+        // worker path; the coordinator's Removed step purges both hosts and
+        // records the durable purge marker.
     }
     const bool retryPrerequisites = !m_error.isEmpty();
     m_busy = true;
@@ -1195,14 +1234,21 @@ bool TwoHopInstallUiController::forgetSavedPair()
     if (m_busy) return false;
     const auto pair = m_pairId.isEmpty() ? resumePairId() : m_pairId;
     if (pair.isEmpty()) return false;
+    // A removed chain's connection profile is dead weight; forgetting a
+    // removed pair must take the profile with it. Complete (still deployed)
+    // pairs keep theirs: the profile keeps connecting after the local
+    // journal is forgotten.
+    const auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
+    if (journal && journal->operation().step == TwoHopOperation::Step::Removed)
+        m_importer->discardTwoHopDevice(pair);
     for (const auto &group : {"twoHopDeployment", "twoHopDeploymentInputs", "twoHopEntryPreparation",
                              "twoHopExitPreparation", "twoHopPendingEntry", "twoHopPendingEntryActivation",
                              "twoHopPendingEntryMaterial", "twoHopPendingExitIdentity",
                              "twoHopPendingExitMaterial", "twoHopPendingExitService", "twoHopPendingImage",
                              "twoHopPendingRemoval", "twoHopPendingVerification", "twoHopPrerequisites",
-                             "twoHopReplacements", "twoHopStagedTransfers", "twoHopStagedUserActions",
-                             "twoHopUserActions", "twoHopUserExportPending", "twoHopUserPending",
-                             "twoHopUserProfiles"}) {
+                             "twoHopPurged", "twoHopReplacements", "twoHopStagedTransfers",
+                             "twoHopStagedUserActions", "twoHopUserActions", "twoHopUserExportPending",
+                             "twoHopUserPending", "twoHopUserProfiles"}) {
         m_settings->remove("Conf/" + QString::fromLatin1(group) + "/" + pair);
     }
     m_settings->remove("Conf/twoHopCredentials/" + pair);
@@ -1410,6 +1456,15 @@ void TwoHopInstallUiController::resumeExportAfterIssue(bool membershipObserved)
 bool TwoHopInstallUiController::userExportPending() const
 {
     return m_settings->value("Conf/twoHopUserExportPending/" + m_pairId).isValid();
+}
+
+bool TwoHopInstallUiController::purgePending() const
+{
+    if (m_pairId.isEmpty())
+        return false;
+    const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    return journal && journal->operation().step == TwoHopOperation::Step::Removed
+        && !m_settings->value("Conf/twoHopPurged/" + m_pairId).toBool();
 }
 
 void TwoHopInstallUiController::cancelUserExport()

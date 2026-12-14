@@ -8259,6 +8259,10 @@ Target: %2</source>
         <translation>Забыть записи удалённой цепочки</translation>
     </message>
     <message>
+        <source>Finish the chain removal</source>
+        <translation>Завершить удаление цепочки</translation>
+    </message>
+    <message>
         <source>This device has an unfinished saved chain for these servers. Continue it, or forget it to start over.</source>
         <translation>На этом устройстве есть незавершённая сохранённая цепочка для этих серверов. Продолжите её или удалите запись, чтобы начать заново.</translation>
     </message>
@@ -8655,8 +8659,8 @@ Step: %2</source>
         <translation>Не удалось получить список цепочек на промежуточном сервере %1: ошибка SSH. Повторите или проверьте сервер вручную.</translation>
     </message>
     <message>
-        <source>The saved chain record on the intermediate server could not be read or restored (damaged record or incompatible version).</source>
-        <translation>Сохранённую запись цепочки на промежуточном сервере не удалось прочитать или восстановить (повреждённая запись или несовместимая версия).</translation>
+        <source>The saved chain record on the intermediate server could not be read or restored (damaged record or incompatible version). If another device was removing this chain, finish that removal on it — this cleans the servers.</source>
+        <translation>Сохранённую запись цепочки на промежуточном сервере не удалось прочитать или восстановить (повреждённая запись или несовместимая версия). Если цепочку удаляли с другого устройства, завершите удаление на нём — это очистит серверы.</translation>
     </message>
     <message>
         <source>The removal is already running; it will finish on its own.</source>
@@ -8781,6 +8785,18 @@ Exit: %3
     <message>
         <source>The worker upload stopped on a slow or dropped connection. Retrying continues from the interrupted file.</source>
         <translation>Загрузка файлов воркера прервалась из-за медленного или оборвавшегося соединения. Повтор продолжит с прерванного файла.</translation>
+    </message>
+    <message>
+        <source>The chain is removed, but deleting its leftover files from the servers failed. Retry to finish the cleanup.</source>
+        <translation>Цепочка удалена, но не удалось удалить её остатки с серверов. Повторите попытку, чтобы завершить очистку.</translation>
+    </message>
+    <message>
+        <source>Enter both nodes' SSH logins to finish deleting this chain's leftover files from the servers.</source>
+        <translation>Введите SSH-данные обоих узлов, чтобы завершить удаление остатков цепочки с серверов.</translation>
+    </message>
+    <message>
+        <source>Cannot delete this chain's saved profile from the server list. Remove the server entry manually.</source>
+        <translation>Не удалось удалить сохранённый профиль цепочки из списка серверов. Удалите запись сервера вручную.</translation>
     </message>
     <message>
         <source>Cannot attach to the saved pair on this server.</source>

@@ -32,6 +32,34 @@ bool TwoHopDeploymentCoordinator::retireRemovedPrivateState(const TwoHopDeployme
         settings.remove("Conf/" + QString::fromLatin1(group) + "/" + operation.topology.id);
     return settings.sync();
 }
+
+TwoHopWorkerResult TwoHopDeploymentCoordinator::finishRemoval(const TwoHopDeploymentJournal &journal,
+    SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit)
+{
+    const auto operation = journal.operation();
+    if (operation.step != TwoHopOperation::Step::Removed)
+        return {ErrorCode::SshInternalError, false, {}};
+    if (!retireRemovedPrivateState(journal, settings))
+        return {ErrorCode::SshInternalError, false, {}};
+    // The acknowledgements are collected, so the pair directory on each host
+    // is unreferenced residue (staged workers + already-read receipts).
+    // Leaving it made a fresh wizard detect a "deployed chain" that attach
+    // could not read (measured 2026-12-14: a cancelled install dead-ended
+    // the wizard on rollback residue). The durable marker makes completion
+    // crash-safe: a retry after a lost marker merely purges again.
+    const QString marker = "Conf/twoHopPurged/" + operation.topology.id;
+    if (!settings.value(marker).toBool()) {
+        for (auto *transport : {&entry, &exit}) {
+            const auto purged = TwoHopSshWorker::purgeRemovedPairState(operation.topology.id, *transport);
+            if (purged != ErrorCode::NoError)
+                return {purged, false, {}, QStringLiteral("two_hop_purge_failed")};
+        }
+        settings.setValue(marker, true);
+        if (!settings.sync() || !settings.value(marker).toBool())
+            return {ErrorCode::SshInternalError, false, {}};
+    }
+    return {ErrorCode::NoError, true, {}};
+}
 QJsonObject TwoHopDeploymentCoordinator::Inputs::toJson() const
 {
     return {{"entryProtocolSpec", entryProtocolSpec}, {"exitProtocolSpec", exitProtocolSpec},
@@ -157,14 +185,21 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::advance(TwoHopDeploymentJournal 
     case TwoHopOperation::Step::Activate:
         return activateAndImportDevice(journal, settings, sessions.entry(), importer);
     case TwoHopOperation::Step::RemoveEntry:
-    case TwoHopOperation::Step::RemoveExit:
-        return removeNext(journal, settings, sessions.entry(), sessions.exit(), progress);
+    case TwoHopOperation::Step::RemoveExit: {
+        const auto result = removeNext(journal, settings, sessions.entry(), sessions.exit(), progress);
+        if (result.error != ErrorCode::NoError || !result.complete)
+            return result;
+        // The last acknowledgement just transitioned the journal to Removed:
+        // finish the removal (local retire + server purge) in the same step
+        // so the wizard never stops at "removed but not cleaned".
+        if (journal.operation().step == TwoHopOperation::Step::Removed)
+            return finishRemoval(journal, settings, sessions.entry(), sessions.exit());
+        return result;
+    }
     case TwoHopOperation::Step::Complete:
         return {ErrorCode::NoError, true, {}};
-    case TwoHopOperation::Step::Removed: {
-        const auto cleaned = retireRemovedPrivateState(journal, settings);
-        return {cleaned ? ErrorCode::NoError : ErrorCode::SshInternalError, cleaned, {}};
-    }
+    case TwoHopOperation::Step::Removed:
+        return finishRemoval(journal, settings, sessions.entry(), sessions.exit());
     }
     return {ErrorCode::SshInternalError, false, {}};
 }

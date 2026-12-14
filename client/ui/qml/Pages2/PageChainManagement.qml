@@ -506,9 +506,27 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
-                // Removal finished on the servers: the only meaningful local
-                // action left is clearing the saved records. Never a dead end.
+                // The removal is acknowledged but the servers still hold the
+                // pair's leftover files; Finish deletes them (idempotent).
+                // Without saved logins the controller asks for them first.
                 visible: TwoHopInstallController.phase === "removed"
+                         && TwoHopInstallController.purgePending
+                enabled: !TwoHopInstallController.busy
+                text: qsTranslate("PageSetupWizardTwoHop", "Finish the chain removal")
+                onClicked: {
+                    root.automatic = true
+                    TwoHopInstallController.advance()
+                }
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                // Removal finished on the servers AND its leftovers are
+                // deleted: the only meaningful local action left is clearing
+                // the saved records. Never a dead end, and never an escape
+                // hatch that orphans server residue (Finish comes first).
+                visible: TwoHopInstallController.phase === "removed"
+                         && !TwoHopInstallController.purgePending
                 enabled: !TwoHopInstallController.busy
                 text: qsTranslate("PageSetupWizardTwoHop", "Forget the removed pair records")
                 onClicked: {

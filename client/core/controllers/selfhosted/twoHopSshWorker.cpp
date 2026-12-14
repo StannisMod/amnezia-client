@@ -1166,6 +1166,35 @@ TwoHopWorkerResult TwoHopSshWorker::verifyUnpreparedRoleAbsentPersisted(const Tw
     return {ErrorCode::NoError, true, receipt};
 }
 
+ErrorCode TwoHopSshWorker::purgeRemovedPairState(const QString &pairId, TwoHopSshTransport &transport)
+{
+    // Runs only after both roles' removal acknowledgements are collected: at
+    // that point the pair directory holds staged worker files and
+    // already-read receipts, and nothing references it. Left behind, a fresh
+    // wizard detects a "deployed chain" that attach cannot read (measured
+    // 2026-12-14: a cancelled install left rollback residue and dead-ended
+    // the wizard). Idempotent: an already absent directory succeeds.
+    if (QUuid::fromString(pairId).toString(QUuid::WithoutBraces) != pairId)
+        return ErrorCode::SshInternalError;
+    const QString script = QStringLiteral(
+        "# two_hop_purge_removed_pair_v1\n"
+        "import os,pathlib,shutil,stat,sys,uuid\n"
+        "assert os.geteuid()==0\n"
+        "pair=sys.argv[1]\n"
+        "assert str(uuid.UUID(pair))==pair and uuid.UUID(pair).int\n"
+        "base=pathlib.Path('/opt/amnezia/two-hop')/pair\n"
+        "assert base.resolve()==base\n"
+        "for p in base.parents:\n"
+        " if os.path.lexists(p):\n"
+        "  s=p.lstat();assert stat.S_ISDIR(s.st_mode) and s.st_uid==0 and s.st_mode&0o022==0\n"
+        "if os.path.lexists(base):\n"
+        " s=base.lstat();assert stat.S_ISDIR(s.st_mode) and s.st_uid==0 and s.st_mode&0o022==0\n"
+        " shutil.rmtree(base)\n"
+        "sys.exit(0 if not os.path.lexists(base) else 1)\n");
+    QByteArray output;
+    return transport.runPublicCommand("sudo -n " + publicPython(script) + " " + quote(pairId), output);
+}
+
 std::optional<TwoHopEntryActivationPlan> TwoHopEntryActivationPlan::create(
     const TwoHopOperation &operation, const TwoHopEntryPlan &preparedEntry)
 {

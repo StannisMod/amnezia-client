@@ -1518,6 +1518,8 @@ private slots:
             QString pair, role;
             bool present = true, durable = false;
             int calls = 0;
+            QStringList purgeCommands;
+            ErrorCode purgeError = ErrorCode::NoError;
             ErrorCode uploadPrivate(const QString &, const QByteArray &) override
             {
                 return ErrorCode::SshInternalError; // Absence proof must never upload.
@@ -1525,8 +1527,14 @@ private slots:
             ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
             {
                 ++calls;
-                if (command.contains('\n') || command.contains('\r')
-                    || !publicCommandSource(command).contains("two_hop_unprepared_role_absence_v1"))
+                if (command.contains('\n') || command.contains('\r'))
+                    return ErrorCode::SshInternalError;
+                if (publicCommandSource(command).contains("two_hop_purge_removed_pair_v1")) {
+                    purgeCommands.append(command);
+                    output.clear();
+                    return purgeError;
+                }
+                if (!publicCommandSource(command).contains("two_hop_unprepared_role_absence_v1"))
                     return ErrorCode::SshInternalError;
                 const auto saved = QJsonDocument::fromJson(settings->value(
                     "Conf/twoHopPendingRemoval/" + pair + "/" + role + "-absence").toByteArray()).object();
@@ -1581,6 +1589,59 @@ private slots:
         QCOMPARE(removed->operation().step, TwoHopOperation::Step::Removed);
         QVERIFY(!settings.value(privateKey).isValid());
         QCOMPARE(settings.value(otherKey).toByteArray(), QByteArray("preserve unrelated pair"));
+        // finishRemoval: both hosts purged, the durable marker recorded, and
+        // the command shape is the validated python purge with the pair id
+        // as argv (never baked into the script text).
+        QVERIFY(!settings.value("Conf/twoHopPurged/" + first.pair).isValid());
+        auto finished = TwoHopDeploymentCoordinator::finishRemoval(*journal, settings, first, second);
+        QCOMPARE(finished.error, ErrorCode::NoError);
+        QVERIFY(finished.complete);
+        QVERIFY(settings.value("Conf/twoHopPurged/" + first.pair).toBool());
+        QCOMPARE(first.purgeCommands.size(), 1);
+        QCOMPARE(second.purgeCommands.size(), 1);
+        for (const auto *transport : {&first, &second}) {
+            const auto &command = transport->purgeCommands.first();
+            QVERIFY(command.startsWith("sudo -n python3 -I -c "));
+            QVERIFY(command.endsWith("'" + transport->pair + "'"));
+            const auto source = publicCommandSource(command);
+            QVERIFY(source.contains("two_hop_purge_removed_pair_v1"));
+            QVERIFY(source.contains("shutil.rmtree"));
+            QVERIFY(!source.contains(transport->pair));
+        }
+        // A failed purge keeps the step unfinished: the error token surfaces,
+        // no marker is recorded, and the second host is not touched after
+        // the first one fails.
+        settings.remove("Conf/twoHopPurged/" + first.pair);
+        const auto secondPurges = second.purgeCommands.size();
+        first.purgeError = ErrorCode::SshRequestDeniedError;
+        finished = TwoHopDeploymentCoordinator::finishRemoval(*journal, settings, first, second);
+        QVERIFY(finished.error != ErrorCode::NoError);
+        QVERIFY(!finished.complete);
+        QCOMPARE(finished.diagnostic, QStringLiteral("two_hop_purge_failed"));
+        QVERIFY(!settings.value("Conf/twoHopPurged/" + first.pair).toBool());
+        QCOMPARE(second.purgeCommands.size(), secondPurges);
+        // Retry after the failure purges both again (the failed attempt is
+        // also recorded); the durable marker then makes finishRemoval an
+        // idempotent no-op.
+        first.purgeError = ErrorCode::NoError;
+        finished = TwoHopDeploymentCoordinator::finishRemoval(*journal, settings, first, second);
+        QCOMPARE(finished.error, ErrorCode::NoError);
+        QVERIFY(finished.complete);
+        QCOMPARE(first.purgeCommands.size(), 3);
+        QCOMPARE(second.purgeCommands.size(), secondPurges + 1);
+        finished = TwoHopDeploymentCoordinator::finishRemoval(*journal, settings, first, second);
+        QCOMPARE(finished.error, ErrorCode::NoError);
+        QVERIFY(finished.complete);
+        QCOMPARE(first.purgeCommands.size(), 3);
+        QCOMPARE(second.purgeCommands.size(), secondPurges + 1);
+        // Direct contract: an invalid pair id never reaches the wire.
+        const auto before = first.purgeCommands.size();
+        QVERIFY(TwoHopSshWorker::purgeRemovedPairState("'; rm -rf /", first) != ErrorCode::NoError);
+        QVERIFY(TwoHopSshWorker::purgeRemovedPairState(QString(), first) != ErrorCode::NoError);
+        QCOMPARE(first.purgeCommands.size(), before);
+        QCOMPARE(TwoHopSshWorker::purgeRemovedPairState(
+            QUuid::createUuid().toString(QUuid::WithoutBraces), first), ErrorCode::NoError);
+        QCOMPARE(first.purgeCommands.size(), before + 1);
         settings.setValue(privateKey, QByteArray("simulate cache left after crash"));
         settings.setValue("Conf/twoHopLastPair", first.pair);
         QVERIFY(settings.sync());
@@ -1695,6 +1756,10 @@ private slots:
         // inputs/last-selection: resume MUST reuse that exact target identity.
         auto targetCopy = *target;
         QVERIFY(targetCopy.persistInitial(settings));
+        // The new completion semantics: a finished removal includes the
+        // durable server-purge marker.
+        settings.setValue("Conf/twoHopPurged/" + sourceId, true);
+        QVERIFY(settings.sync());
         QVERIFY(wizard.startReplacementAfterRemoval());
         QCOMPARE(wizard.pairId(), targetId);
         QCOMPARE(wizard.resumePairId(), targetId);
