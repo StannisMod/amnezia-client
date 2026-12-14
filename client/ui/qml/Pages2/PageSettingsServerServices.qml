@@ -87,12 +87,24 @@ PageType {
                 Layout.leftMargin: 16
                 Layout.rightMargin: 16
 
-                text: TwoHopInstallController.dnsEnabled
-                      ? qsTr("Remove AmneziaDNS from the chain")
-                      : qsTr("Install AmneziaDNS on the chain")
+                text: TwoHopInstallController.dnsBusy
+                      ? (TwoHopInstallController.dnsEnabled
+                         ? qsTr("Removing AmneziaDNS…")
+                         : qsTr("Installing AmneziaDNS…"))
+                      : (TwoHopInstallController.dnsEnabled
+                         ? qsTr("Remove AmneziaDNS from the chain")
+                         : qsTr("Install AmneziaDNS on the chain"))
                 subtitle: qsTr("Resolver on the exit node and a caching forwarder on the transit node. DNS queries do not leave the chain.")
                 showSeparator: false
                 interactive: !TwoHopInstallController.dnsBusy
+
+                BusyIndicator {
+                    Layout.preferredWidth: 24
+                    Layout.preferredHeight: 24
+
+                    running: TwoHopInstallController.dnsBusy
+                    visible: TwoHopInstallController.dnsBusy
+                }
 
                 onClicked: {
                     // Pair logins live only in the pair credential store; a

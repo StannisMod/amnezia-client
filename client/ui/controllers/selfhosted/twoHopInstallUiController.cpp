@@ -622,13 +622,24 @@ bool TwoHopInstallUiController::disableDns()
 
 bool TwoHopInstallUiController::toggleDns(bool enable)
 {
-    if (m_busy || m_dnsBusy || m_pairId.isEmpty() || !m_entry.isValid() || !m_exit.isValid())
+    if (m_busy || m_dnsBusy || m_pairId.isEmpty() || !m_entry.isValid() || !m_exit.isValid()) {
+        // A user-invokable control must never no-op silently: the DNS install
+        // gave zero feedback and the user could not tell whether it had run
+        // (measured 2026-12-14 - the operation itself succeeded on both
+        // hosts in under a second).
+        m_dnsError = tr("DNS change is unavailable: the chain is not selected or another operation is in progress.");
+        emit changed();
         return false;
+    }
     const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
     const auto entryPlan = amnezia::TwoHopSshWorker::pendingEntry(m_pairId, *m_settings);
     const auto exitPlan = amnezia::TwoHopSshWorker::pendingExitService(m_pairId, *m_settings);
-    if (!journal || !entryPlan || !exitPlan)
+    if (!journal || !entryPlan || !exitPlan) {
+        m_dnsError = tr("DNS change is unavailable: this device lacks the chain state. "
+                        "Reopen this page or finish the chain removal first.");
+        emit changed();
         return false;
+    }
     m_dnsBusy = true;
     m_dnsError.clear();
     emit changed();

@@ -8854,6 +8854,14 @@ Exit: %3
         <source>DNS toggle failed (code %1)</source>
         <translation>Не удалось переключить DNS (код %1)</translation>
     </message>
+    <message>
+        <source>DNS change is unavailable: the chain is not selected or another operation is in progress.</source>
+        <translation>Изменение DNS недоступно: цепочка не выбрана или выполняется другая операция.</translation>
+    </message>
+    <message>
+        <source>DNS change is unavailable: this device lacks the chain state. Reopen this page or finish the chain removal first.</source>
+        <translation>Изменение DNS недоступно: на этом устройстве нет состояния цепочки. Заново откройте эту страницу или сначала завершите удаление цепочки.</translation>
+    </message>
 </context>
 <context>
     <name>PageSettingsServerServices</name>
@@ -8872,6 +8880,14 @@ Exit: %3
     <message>
         <source>Remove AmneziaDNS from the chain?</source>
         <translation>Удалить AmneziaDNS из цепочки?</translation>
+    </message>
+    <message>
+        <source>Installing AmneziaDNS…</source>
+        <translation>Установка AmneziaDNS…</translation>
+    </message>
+    <message>
+        <source>Removing AmneziaDNS…</source>
+        <translation>Удаление AmneziaDNS…</translation>
     </message>
 </context>
 </TS>
