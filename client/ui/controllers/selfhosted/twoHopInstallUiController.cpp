@@ -906,6 +906,13 @@ QString twoHopStepError(const std::optional<TwoHopDeploymentJournal> &journal,
         error += "\n" + QObject::tr("Step: %1").arg(step);
     if (!result.diagnostic.isEmpty())
         error += "\n" + result.diagnostic;
+    // The one failure a server job can never token: nothing runs remotely
+    // yet. Say what actually happened and that retry resumes, not just the
+    // fixed category (measured 2026-12-14: the bare token read as "error
+    // without details" while the user's proxied link was the real cause).
+    if (result.diagnostic == QStringLiteral("two_hop_transfer_failed:staged_upload"))
+        error += "\n" + QObject::tr("The worker upload stopped on a slow or dropped connection. "
+                                    "Retrying continues from the interrupted file.");
     return error;
 }
 }

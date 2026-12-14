@@ -190,7 +190,9 @@ PrivateUploadResult uploadPrivateSftpFile(ssh_session session, const QString &re
         return PrivateUploadResult::InvalidRequest;
     // Inner Session (including cleanup) finishes before we cancel/join the
     // timer. A timeout during cleanup must not return a successful upload.
-    TransportDeadline deadline(session);
+    // The outer guard uses the same size-aware budget as the inner one, so a
+    // slow link may take the full 30 s + size instead of being cut at 30 s.
+    TransportDeadline deadline(session, std::chrono::milliseconds(30000 + payload.size()));
     const auto result = uploadPrivateSftpFileImpl(session, remotePath, payload);
     return deadline.finish() ? PrivateUploadResult::TransferFailed : result;
 }

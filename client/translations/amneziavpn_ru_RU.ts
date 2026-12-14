@@ -8779,6 +8779,10 @@ Exit: %3
         <translation>Промежуточный узел слишком долго не отдаёт список пользователей. Проверьте узел и повторите попытку на странице пользователей.</translation>
     </message>
     <message>
+        <source>The worker upload stopped on a slow or dropped connection. Retrying continues from the interrupted file.</source>
+        <translation>Загрузка файлов воркера прервалась из-за медленного или оборвавшегося соединения. Повтор продолжит с прерванного файла.</translation>
+    </message>
+    <message>
         <source>Cannot attach to the saved pair on this server.</source>
         <translation>Не удалось присоединить сохранённую цепочку на этом сервере.</translation>
     </message>
