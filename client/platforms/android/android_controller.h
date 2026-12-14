@@ -58,6 +58,9 @@ public:
     bool requestAuthentication();
     void sendTouch(float x, float y);
     bool isPlay();
+    // Human-readable reason from the Android VPN service for the last
+    // serviceError; empty when the service reported nothing.
+    QString lastServiceError() const { return m_lastServiceError; }
     QJsonObject getSubscriptionPlans();
     QJsonObject purchaseSubscription(const QString &offerToken);
     QJsonObject upgradeSubscription(const QString &offerToken, const QString &oldPurchaseToken);
@@ -75,7 +78,7 @@ signals:
     void connectionStateChanged(Vpn::ConnectionState state);
     void status(ConnectionState state);
     void serviceDisconnected();
-    void serviceError();
+    void serviceError(QString message);
     void applicationPolicyResult(qint64 requestId, bool success, QString reason);
     void vpnPermissionRejected();
     void notificationStateChanged();
@@ -94,6 +97,7 @@ signals:
 
 private:
     bool isWaitingStatus = true;
+    QString m_lastServiceError;
 
     static jclass log;
     static jmethodID logDebug;
@@ -112,7 +116,7 @@ private:
     // JNI functions called by Android
     static void onStatus(JNIEnv *env, jobject thiz, jint stateCode);
     static void onServiceDisconnected(JNIEnv *env, jobject thiz);
-    static void onServiceError(JNIEnv *env, jobject thiz);
+    static void onServiceError(JNIEnv *env, jobject thiz, jstring message);
     static void onApplicationPolicyResult(JNIEnv *env, jobject thiz, jlong requestId, jboolean success, jstring reason);
     static void onVpnPermissionRejected(JNIEnv *env, jobject thiz);
     static void onNotificationStateChanged(JNIEnv *env, jobject thiz);

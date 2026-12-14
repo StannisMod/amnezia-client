@@ -41,6 +41,7 @@ public slots:
     bool isRevokeBlockedDuringActiveConnection(const QString &serverId, int containerIndex, const QString &clientId) const;
 
     ErrorCode getLastConnectionError();
+    QString getLastConnectionErrorDetail();
     void onConnectionStateChanged(Vpn::ConnectionState state);
 
     void onTranslationsUpdated();
@@ -48,7 +49,7 @@ public slots:
 signals:
     void connectionStateChanged();
 
-    void connectionErrorOccurred(ErrorCode errorCode);
+    void connectionErrorOccurred(ErrorCode errorCode, QString errorDescription);
 
     void connectButtonClicked();
     void preparingConfig();

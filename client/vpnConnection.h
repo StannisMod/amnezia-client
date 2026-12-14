@@ -38,6 +38,9 @@ public:
     static QString bytesPerSecToText(quint64 bytes);
 
     ErrorCode lastError() const;
+    // Human-readable failure detail from the platform VPN backend
+    // (Android service message); empty when nothing was reported.
+    QString lastErrorDetail() const { return m_serviceErrorDetail; }
     Vpn::ConnectionState connectionState() const;
 
     QSharedPointer<VpnProtocol> vpnProtocol() const;
@@ -100,6 +103,9 @@ private:
    bool m_twoHopRequired = false;
    bool m_twoHopStopRequested = false;
    ErrorCode m_twoHopError = ErrorCode::NoError;
+   // Last platform-backend failure text (Android VPN service message).
+   QString m_serviceErrorDetail;
+   QMetaObject::Connection m_serviceErrorConnection;
    // Backends without an in-tunnel probe (Android/iOS packet flow): the
    // connection stays up, the client-side health check is simply skipped.
    bool m_twoHopProbeSkipped = false;

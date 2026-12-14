@@ -615,8 +615,8 @@ open class AmneziaVpnService : VpnService() {
 
         val config = try {
             parseConfigToJson(vpnConfig)?.let { org.amnezia.vpn.util.net.AwgCorePolicy.prepare(it) }
-        } catch (_: Exception) {
-            onError("Invalid AWG routing policy")
+        } catch (e: Exception) {
+            onError("Invalid AWG routing policy: ${e.message}")
             null
         }
         saveServerData(config)

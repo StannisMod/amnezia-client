@@ -47,6 +47,8 @@ public:
     void onKillSwitchModeChanged(bool enabled);
 
     ErrorCode lastConnectionError() const;
+    // Human-readable detail from the platform VPN backend (Android service).
+    QString lastConnectionErrorDetail() const;
 
     bool isConnected() const;
     bool isDisconnected() const;

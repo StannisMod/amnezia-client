@@ -328,6 +328,11 @@ ErrorCode ConnectionController::lastConnectionError() const
     return m_vpnConnection->lastError();
 }
 
+QString ConnectionController::lastConnectionErrorDetail() const
+{
+    return m_vpnConnection->lastErrorDetail();
+}
+
 QJsonObject ConnectionController::createConnectionConfiguration(const QPair<QString, QString> &dns,
                                                               bool isApiConfig,
                                                               const QString &hostName,

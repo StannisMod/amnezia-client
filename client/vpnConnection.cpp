@@ -369,6 +369,7 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
         setConnectionState(Vpn::ConnectionState::Error);
         return;
     }
+    m_serviceErrorDetail.clear();
 
     qDebug() << QString("Trying to connect to VPN, server id is %1, container is %2, route mode is")
                         .arg(serverId)
@@ -677,7 +678,13 @@ void VpnConnection::createAndroidConnections()
 
     connect(AndroidController::instance(), &AndroidController::connectionStateChanged, androidVpnProtocol,
             &AndroidVpnProtocol::setConnectionState);
-    connect(AndroidController::instance(), &AndroidController::statisticsUpdated, androidVpnProtocol, &AndroidVpnProtocol::setBytesChanged);
+    connect(AndroidController::instance(), &AndroidController::statisticsUpdated, androidVpnProtocol,
+            &AndroidVpnProtocol::setBytesChanged);
+    // This function runs per connection attempt on a fresh protocol object,
+    // while this object persists: keep exactly one detail relay attached.
+    disconnect(m_serviceErrorConnection);
+    m_serviceErrorConnection = connect(AndroidController::instance(), &AndroidController::serviceError, this,
+            [this](const QString &message) { m_serviceErrorDetail = message; }, Qt::QueuedConnection);
 }
 
 AndroidVpnProtocol *VpnConnection::createDefaultAndroidVpnProtocol()

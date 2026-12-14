@@ -95,8 +95,10 @@ void CoreSignalHandlers::initAllHandlers()
 
 void CoreSignalHandlers::initErrorMessagesHandler()
 {
-    connect(m_coreController->m_connectionUiController, &ConnectionUiController::connectionErrorOccurred, this, [this](ErrorCode errorCode) {
-        emit m_coreController->m_pageController->showErrorMessage(errorCode);
+    connect(m_coreController->m_connectionUiController, &ConnectionUiController::connectionErrorOccurred, this,
+            [this](ErrorCode errorCode, const QString &errorDescription) {
+        emit m_coreController->m_pageController->showErrorMessage(
+                m_coreController->m_pageController->formatErrorMessage(errorCode, errorDescription));
         m_coreController->m_connectionController->setConnectionState(Vpn::ConnectionState::Disconnected);
     });
 

@@ -43,9 +43,9 @@ AndroidController::AndroidController() : QObject()
 
     connect(
         this, &AndroidController::serviceError, this,
-        [this]() {
-            qDebug() << "Android event: service error";
-            // todo: add error message
+        [this](const QString &message) {
+            qDebug() << "Android event: service error:" << message;
+            m_lastServiceError = message;
             emit connectionStateChanged(Vpn::ConnectionState::Error);
         },
         Qt::QueuedConnection);
@@ -91,7 +91,7 @@ bool AndroidController::initialize()
     const JNINativeMethod methods[] = {
         {"onStatus", "(I)V", reinterpret_cast<void *>(onStatus)},
         {"onServiceDisconnected", "()V", reinterpret_cast<void *>(onServiceDisconnected)},
-        {"onServiceError", "()V", reinterpret_cast<void *>(onServiceError)},
+        {"onServiceError", "(Ljava/lang/String;)V", reinterpret_cast<void *>(onServiceError)},
         {"onApplicationPolicyResult", "(JZLjava/lang/String;)V", reinterpret_cast<void *>(onApplicationPolicyResult)},
         {"onVpnPermissionRejected", "()V", reinterpret_cast<void *>(onVpnPermissionRejected)},
         {"onNotificationStateChanged", "()V", reinterpret_cast<void *>(onNotificationStateChanged)},
@@ -139,6 +139,7 @@ void AndroidController::callActivityMethod(const char *methodName, const char *s
 ErrorCode AndroidController::start(const QJsonObject &vpnConfig)
 {
     isWaitingStatus = false;
+    m_lastServiceError.clear();
     auto config = QJsonDocument(vpnConfig).toJson();
     callActivityMethod("start", "(Ljava/lang/String;)V",
                        QJniObject::fromString(config).object<jstring>());
@@ -596,12 +597,13 @@ void AndroidController::onApplicationPolicyResult(JNIEnv *env, jobject thiz, jlo
 }
 
 // static
-void AndroidController::onServiceError(JNIEnv *env, jobject thiz)
+void AndroidController::onServiceError(JNIEnv *env, jobject thiz, jstring message)
 {
     Q_UNUSED(env);
     Q_UNUSED(thiz);
 
-    emit AndroidController::instance()->serviceError();
+    emit AndroidController::instance()->serviceError(
+        message ? QJniObject(message).toString() : QString());
 }
 
 // static

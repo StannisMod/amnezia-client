@@ -51,6 +51,10 @@ public slots:
 
     void setSafeAreaMargins(const QMargins &margins);
 
+    // Full popup text for an error code, with optional platform-backend
+    // detail appended on its own line.
+    QString formatErrorMessage(amnezia::ErrorCode errorCode, const QString &errorDescription = QString());
+
 private slots:
     void onShowErrorMessage(amnezia::ErrorCode errorCode);
 

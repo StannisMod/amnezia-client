@@ -138,11 +138,10 @@ class AmneziaActivity : QtActivity() {
                     }
 
                     ServiceEvent.ERROR -> {
-                        msg.data?.getString(MSG_ERROR)?.let { error ->
-                            Log.e(TAG, "From VpnService: $error")
-                        }
-                        // todo: add error reporting to Qt
-                        QtAndroidController.onServiceError()
+                        val serviceError = msg.data?.getString(MSG_ERROR).orEmpty()
+                        if (serviceError.isNotBlank()) Log.e(TAG, "From VpnService: $serviceError")
+                        QtAndroidController.onServiceError(
+                            serviceError.ifBlank { "VPN service reported an error without details" })
                     }
                 }
             }
@@ -652,17 +651,21 @@ class AmneziaActivity : QtActivity() {
             isWaitingStatus = false
             startVpnService(vpnConfig, proto)
             doBindService()
-        } ?: QtAndroidController.onServiceError()
+        } ?: QtAndroidController.onServiceError(lastVpnProtoError ?: "Invalid VPN config")
     }
+
+    private var lastVpnProtoError: String? = null
 
     private fun getVpnProto(vpnConfig: String): VpnProto? = try {
         require(vpnConfig.isNotBlank()) { "Blank VPN config" }
         VpnProto.get(JSONObject(vpnConfig).getString("protocol"))
     } catch (e: JSONException) {
         Log.e(TAG, "Invalid VPN config json format: ${e.message}")
+        lastVpnProtoError = "Invalid VPN config json format: ${e.message}"
         null
     } catch (e: IllegalArgumentException) {
         Log.e(TAG, "Protocol not found: ${e.message}")
+        lastVpnProtoError = "VPN protocol is not supported on this device: ${e.message}"
         null
     }
 
@@ -684,7 +687,7 @@ class AmneziaActivity : QtActivity() {
                 ContextCompat.startForegroundService(this, it)
             } catch (e: SecurityException) {
                 Log.e(TAG, "Failed to start ${proto.serviceClass.simpleName}: $e")
-                QtAndroidController.onServiceError()
+                QtAndroidController.onServiceError("Failed to start ${proto.serviceClass.simpleName}: $e")
             }
         }
     }

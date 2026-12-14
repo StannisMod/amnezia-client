@@ -74,6 +74,11 @@ ErrorCode ConnectionUiController::getLastConnectionError()
     return m_connectionController->lastConnectionError();
 }
 
+QString ConnectionUiController::getLastConnectionErrorDetail()
+{
+    return m_connectionController->lastConnectionErrorDetail();
+}
+
 void ConnectionUiController::onConnectionStateChanged(Vpn::ConnectionState state)
 {
     m_state = state;
@@ -116,13 +121,13 @@ void ConnectionUiController::onConnectionStateChanged(Vpn::ConnectionState state
     case Vpn::ConnectionState::Error: {
         m_isConnectionInProgress = false;
         m_connectionStateText = tr("Connect");
-        emit connectionErrorOccurred(getLastConnectionError());
+        emit connectionErrorOccurred(getLastConnectionError(), getLastConnectionErrorDetail());
         break;
     }
     case Vpn::ConnectionState::Unknown: {
         m_isConnectionInProgress = false;
         m_connectionStateText = tr("Connect");
-        emit connectionErrorOccurred(getLastConnectionError());
+        emit connectionErrorOccurred(getLastConnectionError(), getLastConnectionErrorDetail());
         break;
     }
     }
@@ -184,7 +189,7 @@ void ConnectionUiController::notifyConnectionBlocked(ErrorCode errorCode)
         return;
     }
 
-    emit connectionErrorOccurred(errorCode);
+    emit connectionErrorOccurred(errorCode, QString());
 }
 
 bool ConnectionUiController::isConnectionInProgress() const
