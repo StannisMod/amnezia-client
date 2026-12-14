@@ -31,20 +31,33 @@ ConnectionController::ConnectionController(SecureServersRepository* serversRepos
       m_vpnConnection(vpnConnection)
 {
     connect(m_vpnConnection, &VpnConnection::connectionStateChanged, this, &ConnectionController::connectionStateChanged);
-    connect(this, &ConnectionController::openConnectionRequested, this,
+    // VpnConnection lives on its own thread (amneziaApplication moves it there
+    // before the UI exists). Open/restore requests must hop onto that thread:
+    // connectToVpn executed synchronously on the caller's thread created the
+    // protocol and its local-socket controller with the wrong affinity, and
+    // the vpn-thread entries (Ipc reconnects, the two-hop probe poll) then
+    // raced them - measured 2026-12-14 as cross-thread timer/socket warnings
+    // ending in a heap abort during the second connect cycle. The
+    // request-pending bookkeeping stays on the controller's thread and is
+    // cleared only after connectToVpn has returned.
+    connect(this, &ConnectionController::openConnectionRequested, m_vpnConnection,
             [this](const QString &serverId, DockerContainer container, const QJsonObject &configuration) {
                 m_vpnConnection->connectToVpn(serverId, container, configuration);
-                m_connectionRequestPending = false;
-                dispatchDeferredRestore();
+                QMetaObject::invokeMethod(this, [this] {
+                    m_connectionRequestPending = false;
+                    dispatchDeferredRestore();
+                }, Qt::QueuedConnection);
             }, Qt::QueuedConnection);
     connect(this, &ConnectionController::closeConnectionRequested, m_vpnConnection, &VpnConnection::disconnectFromVpn, Qt::QueuedConnection);
     connect(this, &ConnectionController::killSwitchModeChangedRequested, m_vpnConnection, &VpnConnection::onKillSwitchModeChanged, Qt::QueuedConnection);
-    connect(this, &ConnectionController::restoreConnectionRequested, this, [this] {
+    connect(this, &ConnectionController::restoreConnectionRequested, m_vpnConnection, [this] {
 #ifdef Q_OS_ANDROID
         m_vpnConnection->restoreConnection();
 #endif
-        m_connectionRequestPending = false;
-        dispatchDeferredRestore();
+        QMetaObject::invokeMethod(this, [this] {
+            m_connectionRequestPending = false;
+            dispatchDeferredRestore();
+        }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
 

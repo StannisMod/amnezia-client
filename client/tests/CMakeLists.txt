@@ -116,6 +116,10 @@ if(NOT ANDROID)
     target_link_libraries(test_connection_updates_controller PRIVATE Qt6::Test test_common)
     add_test(NAME ConnectionUpdatesControllerTest COMMAND test_connection_updates_controller)
 
+    add_executable(test_connection_controller testConnectionController.cpp)
+    target_link_libraries(test_connection_controller PRIVATE Qt6::Test test_common)
+    add_test(NAME ConnectionControllerTest COMMAND test_connection_controller)
+
     add_executable(test_multiple_imports
         testMultipleImports.cpp
     )
