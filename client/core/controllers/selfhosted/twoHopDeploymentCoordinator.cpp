@@ -218,7 +218,11 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::preflight(TwoHopDeploymentJourna
     }
     // Read-only prerequisite observation. Dependency installation must have a
     // separate durable bounded job; never hide package installs in a 30s RPC.
-    const QByteArray script = R"PY(import hashlib,json,os,pathlib,platform,shutil,stat,subprocess
+    // The foreign-pair refusal is synchronous and token'd: a second install
+    // over a live chain can never bind its ports (measured 2026-12-14: the
+    // exit container restart-looped on "port is already allocated" and the
+    // wizard spun on "node service" forever).
+    const QByteArray script = R"PY(import hashlib,json,os,pathlib,platform,shutil,stat,subprocess,sys,uuid
 assert os.geteuid()==0 and platform.system()=="Linux" and platform.machine()=="x86_64"
 identity=pathlib.Path("/etc/machine-id").read_text().strip()
 assert len(identity)==32 and all(c in "0123456789abcdef" for c in identity) and identity!="0"*32
@@ -226,6 +230,17 @@ assert pathlib.Path("/run/systemd/system").is_dir()
 assert stat.S_ISCHR(os.stat("/dev/net/tun").st_mode)
 assert all(shutil.which(tool) for tool in ("docker","systemctl","ip","iptables"))
 assert pathlib.Path("/sys/fs/cgroup/cgroup.controllers").is_file()
+def pairid(name):
+    try:
+        return len(name)==36 and str(uuid.UUID(name))==name and uuid.UUID(name).int
+    except ValueError:
+        return False
+base=pathlib.Path("/opt/amnezia/two-hop")
+foreign=[p.name for p in (base.iterdir() if base.is_dir() else []) if pairid(p.name)]
+listed=subprocess.run(["docker","container","ls","-aq","--filter","label=org.amnezia.two-hop.pair"],
+    stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10)
+if foreign or listed.returncode!=0 or listed.stdout.strip():
+    sys.stderr.write("two_hop_preflight_failed:foreign_pair\n");sys.exit(1)
 for command in (["docker","info"],["docker","buildx","version"]):
     subprocess.run(command,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
 print(json.dumps({"version":1,"machineDigest":hashlib.sha256(identity.encode()).hexdigest(),"ready":True},sort_keys=True,separators=(",",":")))
@@ -236,10 +251,10 @@ print(json.dumps({"version":1,"machineDigest":hashlib.sha256(identity.encode()).
     static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
     QJsonObject reports;
     for (const auto &role : {QStringLiteral("entry"), QStringLiteral("exit")}) {
-        QByteArray output;
-        const auto error = (role == "entry" ? entry : exit).runPublicCommand(command, output);
+        QByteArray output, diagnostics;
+        const auto error = (role == "entry" ? entry : exit).runPublicCommand(command, output, diagnostics);
         if (error != ErrorCode::NoError)
-            return {error, false, {}};
+            return {error, false, {}, TwoHopSshWorker::publicDiagnosticToken(diagnostics)};
         if (output.size() > 1024)
             return failed();
         const auto report = QJsonDocument::fromJson(output).object();

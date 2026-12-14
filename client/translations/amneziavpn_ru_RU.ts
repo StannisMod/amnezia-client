@@ -8791,6 +8791,10 @@ Exit: %3
         <translation>Цепочка удалена, но не удалось удалить её остатки с серверов. Повторите попытку, чтобы завершить очистку.</translation>
     </message>
     <message>
+        <source>Another two-hop chain is already deployed on these servers. Remove it, or attach to it, before installing a new one.</source>
+        <translation>На этих серверах уже развёрнута другая двухузловая цепочка. Удалите её или привяжитесь к ней, прежде чем ставить новую.</translation>
+    </message>
+    <message>
         <source>Enter both nodes' SSH logins to finish deleting this chain's leftover files from the servers.</source>
         <translation>Введите SSH-данные обоих узлов, чтобы завершить удаление остатков цепочки с серверов.</translation>
     </message>

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import PageEnum 1.0
 import Style 1.0
 import "../Controls2"
 import "../Components"

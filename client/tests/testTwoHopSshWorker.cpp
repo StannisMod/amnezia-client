@@ -1865,6 +1865,8 @@ private slots:
         struct PreflightTransport final : TwoHopSshTransport {
             QByteArray machine = QByteArray(64, 'a');
             int calls = 0;
+            ErrorCode commandError = ErrorCode::NoError;
+            QByteArray stderrTail;
             ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
             {
                 ++calls;
@@ -1874,12 +1876,36 @@ private slots:
                     {"machineDigest", QString::fromLatin1(machine)}}).toJson(QJsonDocument::Compact);
                 return ErrorCode::NoError;
             }
+            ErrorCode runPublicCommand(const QString &command, QByteArray &output,
+                QByteArray &diagnostic) override
+            {
+                diagnostic = stderrTail;
+                if (commandError != ErrorCode::NoError) {
+                    ++calls; // The refused command still reached the wire.
+                    output.clear();
+                    return commandError;
+                }
+                return runPublicCommand(command, output);
+            }
             ErrorCode uploadPrivate(const QString &, const QByteArray &) override { return ErrorCode::SshInternalError; }
         } preflightEntry, preflightExit;
         QVERIFY(TwoHopDeploymentCoordinator::preflight(preflightJournal, preflightSettings,
             preflightEntry, preflightExit).error != ErrorCode::NoError);
         QVERIFY(preflightJournal.operation().pending);
         QCOMPARE(preflightJournal.operation().step, TwoHopOperation::Step::Preflight);
+        // A foreign pair on the target servers is a synchronous, token'd
+        // refusal - never an unexplained spin at the preflight step.
+        preflightEntry.commandError = ErrorCode::SshRequestDeniedError;
+        preflightEntry.stderrTail = "two_hop_preflight_failed:foreign_pair\n";
+        const auto refused = TwoHopDeploymentCoordinator::preflight(
+            preflightJournal, preflightSettings, preflightEntry, preflightExit);
+        QVERIFY(refused.error != ErrorCode::NoError);
+        QVERIFY(!refused.complete);
+        QCOMPARE(refused.diagnostic, QStringLiteral("two_hop_preflight_failed:foreign_pair"));
+        QVERIFY(preflightJournal.operation().pending);
+        QCOMPARE(preflightExit.calls, 1); // The entry refusal stops before the exit host.
+        preflightEntry.commandError = ErrorCode::NoError;
+        preflightEntry.stderrTail.clear();
         preflightExit.machine = QByteArray(64, 'b');
         const auto preflight = TwoHopDeploymentCoordinator::preflight(
             preflightJournal, preflightSettings, preflightEntry, preflightExit);
@@ -1887,7 +1913,7 @@ private slots:
         QVERIFY(preflight.complete);
         QCOMPARE(preflightJournal.operation().step, TwoHopOperation::Step::PrepareExit);
         QVERIFY(!preflightJournal.operation().pending);
-        QCOMPARE(preflightEntry.calls, 2);
+        QCOMPARE(preflightEntry.calls, 3);
         QCOMPARE(preflightExit.calls, 2);
         auto stale = *journal;
         QVERIFY(journal->begin(settings));

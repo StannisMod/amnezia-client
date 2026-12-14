@@ -263,6 +263,8 @@ public:
     // Post-acknowledgement cleanup: delete the pair's now-unreferenced
     // /opt/amnezia/two-hop/<pairId> directory from one host. Idempotent.
     static ErrorCode purgeRemovedPairState(const QString &pairId, TwoHopSshTransport &transport);
+    // Validate a bounded stderr failure token (two_hop_<job>_failed[:category]).
+    static QString publicDiagnosticToken(const QByteArray &raw);
     static TwoHopWorkerResult activateEntryPersisted(const TwoHopOperation &operation,
         const TwoHopEntryActivationPlan &plan, SecureQSettings &settings, TwoHopSshTransport &transport);
     static std::optional<TwoHopEntryActivationPlan> pendingEntryActivation(const QString &pairId,

@@ -936,6 +936,9 @@ QString twoHopStepError(const std::optional<TwoHopDeploymentJournal> &journal,
     if (result.diagnostic == QStringLiteral("two_hop_purge_failed"))
         error += "\n" + tr("The chain is removed, but deleting its leftover files "
                            "from the servers failed. Retry to finish the cleanup.");
+    if (result.diagnostic == QStringLiteral("two_hop_preflight_failed:foreign_pair"))
+        error += "\n" + tr("Another two-hop chain is already deployed on these servers. "
+                           "Remove it, or attach to it, before installing a new one.");
     return error;
 }
 }
