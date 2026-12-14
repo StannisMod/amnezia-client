@@ -8775,6 +8775,10 @@ Exit: %3
         <translation>Ошибка операции с пользователем двухузловой цепочки. Повторите сохранённую операцию; резервный прямой выход не включается.</translation>
     </message>
     <message>
+        <source>The intermediate node keeps the user list pending. Check the node and retry from the users list.</source>
+        <translation>Промежуточный узел слишком долго не отдаёт список пользователей. Проверьте узел и повторите попытку на странице пользователей.</translation>
+    </message>
+    <message>
         <source>Cannot attach to the saved pair on this server.</source>
         <translation>Не удалось присоединить сохранённую цепочку на этом сервере.</translation>
     </message>

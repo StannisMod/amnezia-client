@@ -1078,8 +1078,17 @@ def main():
             stopping = True
         signal.signal(signal.SIGTERM, halt)
         signal.signal(signal.SIGINT, halt)
-        while not stopping and job.tick(request) is not False:
-            time.sleep(0.5)
+        while not stopping:
+            result = job.tick(request)
+            if result is False:
+                break
+            # Measured 2026-12-13: a wedged entry listener made each tick burn
+            # its full status timeout under the service lock at the old 0.5 s
+            # cadence (~80% lock duty), so every client user operation only
+            # ever saw "busy". Back off after a completed supervision pass;
+            # only lock contention (another owner is working) keeps the short
+            # cadence so supervision resumes immediately after it releases.
+            time.sleep(0.5 if result is None else 5.0)
         return
     try:
         if export:

@@ -182,7 +182,7 @@ class EntryRuntime:
     def create_gateway(self):
         ports = ("tcp", "udp") if self.protocol in ("amnezia-xray", "amnezia-ssxray") else (self.transport,)
         arguments = ["container", "create", "--name", self.gateway_name, "--restart", "no",
-                     "--log-driver", "none",
+                     "--log-driver", "journald",
                      *self.labels("gateway"), "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
                      "--sysctl", "net.ipv4.ip_forward=1",
                      "--sysctl", "net.ipv4.conf.all.rp_filter=0",
@@ -280,7 +280,7 @@ class EntryRuntime:
                 "foreign_or_unstaged_entry_volume")
         self.docker.call([
             "container", "create", "--name", self.entry_name, "--restart", "no",
-            "--log-driver", "none",
+            "--log-driver", "journald",
             *self.labels("entry"), "--network", "container:" + gateway["Id"],
             "--cap-add", "NET_ADMIN", "--device", "/dev/net/tun",
             "--mount", f"type=volume,source={self.volume},target={DATA_TARGETS[self.protocol]}",
@@ -584,7 +584,7 @@ class MaterialEntryRuntime(EntryRuntime):
         instance = str(uuid.uuid4())
         arguments = [
             "container", "create", "--name", self.gateway_name, "--restart", "no",
-            "--log-driver", "none",
+            "--log-driver", "journald",
             *self.labels("gateway"), "--label", self.GATEWAY_CONFIG_LABEL + "=" + self.gateway_digest,
             "--label", self.GATEWAY_INSTANCE_LABEL + "=" + instance,
             "--env", "AMNEZIA_TWO_HOP_NAMESPACE=" + self.pair_id,
@@ -698,7 +698,7 @@ class MaterialEntryRuntime(EntryRuntime):
         instance = str(uuid.uuid4())
         arguments = [
             "container", "create", "--name", self.entry_name, "--restart", "no",
-            "--log-driver", "none",
+            "--log-driver", "journald",
             *self.labels("entry"), "--label", self.CONFIG_LABEL + "=" + self.listener_digest,
             "--label", self.INSTANCE_LABEL + "=" + instance,
             "--env", "AMNEZIA_TWO_HOP_ENTRY_NAMESPACE=" + self.pair_id,
@@ -1002,18 +1002,23 @@ class ExitRuntime:
                 legacy_status.unlink()
             crash = self.work / "crash.json"
             if os.path.lexists(crash):
-                # Fatal category recorded by the previous runtime instance:
-                # its stderr is discarded by --log-driver none, so this
-                # bounded one-time record is the only surviving evidence.
+                # Fatal category recorded by the previous runtime instance.
+                # Preserve the evidence (bounded, latest five) instead of
+                # destroying it: the container stderr is gone, and consuming
+                # the only surviving record made the 2026-12-13 entry-side
+                # deaths undiagnosable after the fact.
                 record = private_record(crash)
                 require(record.get("version") == 1 and isinstance(record.get("category"), str)
                         and re.fullmatch(r"two_hop_exit_runtime_failed(?::[a-z_]+)?", record["category"]),
                         "foreign_exit_runtime_crash_record")
-                crash.unlink()
+                keep = self.work / ("crash-%s.json" % time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+                os.replace(crash, keep)
+                for stale in sorted(self.work.glob("crash-*.json"))[:-5]:
+                    stale.unlink(missing_ok=True)
             instance = str(uuid.uuid4())
             arguments = [
                 "container", "create", "--name", self.name, "--restart", "no",
-                "--log-driver", "none",
+                "--log-driver", "journald",
                 "--label", PAIR_LABEL + "=" + self.pair_id, "--label", ROLE_LABEL + "=exit",
                 "--label", self.CONFIG_LABEL + "=" + self.config_digest,
                 "--label", self.INSTANCE_LABEL + "=" + instance,

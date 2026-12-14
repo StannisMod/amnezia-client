@@ -5,6 +5,7 @@
 #include <QPointer>
 #include <QElapsedTimer>
 #include <QThreadPool>
+#include <QTimer>
 #include <QVariantList>
 #include <QJsonArray>
 #include <atomic>
@@ -186,6 +187,11 @@ private:
     bool startReplacementAfterRemoval();
     void runUserOperation(const QString &kind, const QJsonObject &action = {});
     void resumeExportAfterIssue(bool membershipObserved);
+    // Controller-owned retry of a parked user operation (busy list/mutation).
+    // The Share page's QML timer died with the page and stranded the pending
+    // state (measured 2026-12-13); these survive page changes.
+    void scheduleUsersRetry();
+    void autoRetryUsers();
     bool toggleDns(bool enable);
     SecureQSettings *m_settings;
     ImportController *m_importer;
@@ -210,6 +216,11 @@ private:
     int m_progressTotal = 0;
     bool m_usersRefreshPending = false;
     QJsonObject m_users;
+    // Retry state for a parked users operation; attempts are consecutive
+    // automatic retries only (manual user actions reset the counter).
+    QTimer m_usersRetryTimer;
+    int m_usersRetryAttempts = 0;
+    bool m_usersRetryAutomatic = false;
     QString m_diagnostic = QStringLiteral("unknown");
     QString m_diagnosticPair;
     QElapsedTimer m_diagnosticAge;

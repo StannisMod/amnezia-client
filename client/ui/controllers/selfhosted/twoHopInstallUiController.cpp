@@ -58,6 +58,12 @@ TwoHopInstallUiController::TwoHopInstallUiController(SecureQSettings *settings, 
     m_connections = connections;
     m_requireDisconnected = connections != nullptr;
     m_pool.setMaxThreadCount(1);
+    // The controller, not the Share page, owns the parked-users retry: a
+    // page-local timer died with the page and left the spinner pending
+    // forever while every list reply returned busy (measured 2026-12-13).
+    m_usersRetryTimer.setSingleShot(true);
+    m_usersRetryTimer.setTimerType(Qt::CoarseTimer);
+    connect(&m_usersRetryTimer, &QTimer::timeout, this, [this] { autoRetryUsers(); });
     const auto previous = TwoHopDeploymentJournal::load(resumePairId(), *m_settings);
     if (previous && previous->operation().step == TwoHopOperation::Step::Removed)
         TwoHopDeploymentCoordinator::retireRemovedPrivateState(*previous, *m_settings);
@@ -1303,6 +1309,10 @@ bool TwoHopInstallUiController::retrySharedRotationWithCurrentSettings()
 
 void TwoHopInstallUiController::retryUserAction()
 {
+    // A manual retry (page button, test driver) is a fresh user decision and
+    // restarts the bounded automatic-retry budget; timer-driven retries keep it.
+    if (!m_usersRetryAutomatic)
+        m_usersRetryAttempts = 0;
     const auto action = QJsonDocument::fromJson(
         m_settings->value("Conf/twoHopUserPending/" + m_pairId).toByteArray()).object();
     if (!action.isEmpty()) runUserOperation("mutate", action);
@@ -1314,6 +1324,38 @@ void TwoHopInstallUiController::retryUserAction()
                 ? "cancel-export" : "export", pending);
         else if (m_usersRefreshPending) runUserOperation("list");
     }
+}
+
+void TwoHopInstallUiController::scheduleUsersRetry()
+{
+    if (m_usersRetryTimer.isActive() || m_busy || m_stopping->load() || phase() != "complete"
+        || !usersPending() || !m_error.isEmpty() || !hasCredentials() || sharedRotationLocalConflict())
+        return;
+    int delay = 1500;
+    for (int grown = 0; grown < m_usersRetryAttempts && delay < 10000; ++grown)
+        delay = delay * 3 / 2;
+    m_usersRetryTimer.start(delay);
+}
+
+void TwoHopInstallUiController::autoRetryUsers()
+{
+    if (m_busy || m_stopping->load() || phase() != "complete" || !usersPending()
+        || !m_error.isEmpty() || !hasCredentials() || sharedRotationLocalConflict())
+        return;
+    if (++m_usersRetryAttempts > 20) {
+        // Measured 2026-12-13: an entry supervisor tick storm held the service
+        // lock long enough that every list reply returned busy, the page-local
+        // retry timer died with the page, and the users spinner stayed pending
+        // forever. The controller owns the retry now, and after bounded
+        // attempts it must fail loudly instead of spinning silently.
+        m_usersRetryAttempts = 0;
+        finish(tr("The intermediate node keeps the user list pending. Check the node "
+                  "and retry from the users list."));
+        return;
+    }
+    m_usersRetryAutomatic = true;
+    retryUserAction();
+    m_usersRetryAutomatic = false;
 }
 
 bool TwoHopInstallUiController::exportUser(const QString &id)
@@ -1562,6 +1604,9 @@ void TwoHopInstallUiController::runUserOperation(const QString &kind, const QJso
                     m_issueAfterList.clear();
                     issueAndExport(issueName);
                 }
+                // Re-arm the controller-owned retry whenever an operation
+                // settles still parked (busy list/mutation) with no error.
+                scheduleUsersRetry();
             }, Qt::QueuedConnection);
     }));
 }

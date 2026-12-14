@@ -166,8 +166,16 @@ class StatusServer:
             pass
 
 
-def query(path, key, timeout=2.0):
-    """Return the fresh status record, or None on any doubt (fail closed)."""
+def query(path, key, timeout=0.75):
+    """Return the fresh status record, or None on any doubt (fail closed).
+
+    The default must stay well under a second: reconcile and supervision
+    callers run under the entry service job lock, and a wedged listener
+    leaves a connectable-but-silent socket whose full timeout is burned
+    while holding that lock (measured 2026-12-13: 2 s at a 0.5 s tick
+    cadence starved every user operation into "busy"). Healthy replies
+    are in-memory and answer in milliseconds; the freshness window is 5 s.
+    """
     if not isinstance(key, bytes) or len(key) != 32:
         return None
     nonce = secrets.token_bytes(NONCE_SIZE)

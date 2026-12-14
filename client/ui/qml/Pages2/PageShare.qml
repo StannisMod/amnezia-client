@@ -288,18 +288,9 @@ PageType {
         }
     }
 
-    Timer {
-        // Auto-retry of interrupted two-hop user operations; the Share page
-        // owns two-hop users now (the chain pages are install/management
-        // surfaces).
-        interval: 1500
-        running: TwoHopInstallController.usersPending && !TwoHopInstallController.busy
-                 && !TwoHopInstallController.sharedRotationLocalConflict
-                 && TwoHopInstallController.error.length === 0
-                 && TwoHopInstallController.hasCredentials
-        repeat: true
-        onTriggered: TwoHopInstallController.retryUserAction()
-    }
+    // Auto-retry of interrupted two-hop user operations is owned by
+    // TwoHopInstallUiController (it must survive page changes; the old
+    // page-local timer died with the page, measured 2026-12-13).
 
     FlickableType {
         id: flickable
@@ -873,6 +864,7 @@ PageType {
                 ButtonType {
                     Layout.fillWidth: true
                     visible: TwoHopInstallController.usersPending
+                    enabled: !TwoHopInstallController.busy
                     text: qsTranslate("PageSetupWizardTwoHop", "Retry saved user operation")
                     onClicked: TwoHopInstallController.retryUserAction()
                 }
