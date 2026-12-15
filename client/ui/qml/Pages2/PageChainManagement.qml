@@ -331,6 +331,7 @@ PageType {
                 }
             }
             ColumnLayout {
+                id: progressStages
                 // Live installation progress: exit node, intermediate node,
                 // verification. Replaces the previously frozen-looking screen.
                 Layout.fillWidth: true
@@ -351,6 +352,10 @@ PageType {
                         }
                         ProgressBarType {
                             Layout.fillWidth: true
+                            // See PageSetupWizardTwoHop: the bar's own visible
+                            // tracks the column so a hidden column stops the
+                            // indeterminate sweep animation for good.
+                            visible: progressStages.visible
                             indeterminate: modelData.state === "active" && modelData.progress === undefined
                             value: modelData.state === "done" ? 1
                                   : (modelData.progress !== undefined ? modelData.progress : 0)

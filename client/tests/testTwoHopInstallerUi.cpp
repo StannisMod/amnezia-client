@@ -22,6 +22,7 @@
 #include "core/controllers/connectionController.h"
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
 #include "ui/controllers/connectionUiController.h"
+#include "ui/controllers/qml/pageController.h"
 
 class TwoHopInstallerUiTest : public QObject
 {
@@ -773,6 +774,91 @@ private slots:
         settings.clearSettings();
         QVERIFY(settings.sync());
         QVERIFY(!controller->hasSharablePair());
+    }
+
+    // Measured 2026-12-15: after a completed install the wizard page stays
+    // alive under the navigation stack with automatic=true, and EVERY
+    // changed() emission (diagnostic expiry, user-operation finish, the
+    // management page's own periodic timers) pushed ANOTHER management page
+    // onto the stack. The unbounded push storm saturated the GUI thread and
+    // froze the app ("answers once every two seconds"). Completion
+    // navigation must be one-shot regardless of how many changed() or
+    // operationCompleted emissions arrive after completion.
+    void completionChangedStormNavigatesToManagementOnce()
+    {
+        SecureQSettings settings("TwoHopStorm-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        engine.addImportPath("qrc:/ui/qml/Modules");
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        auto controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr);
+        engine.rootContext()->setContextProperty("TwoHopInstallController", controller.get());
+        QQmlComponent connectionComponent(&engine);
+        connectionComponent.setData("import QtQml\nQtObject { property bool isConnected: false;"
+                                    " property bool isConnectionInProgress: false }", QUrl());
+        QScopedPointer<QObject> connection(connectionComponent.create());
+        QVERIFY2(connection, qPrintable(connectionComponent.errorString()));
+        engine.rootContext()->setContextProperty("ConnectionController", connection.data());
+
+        const QString pair = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto review = [](const QString &host, const QString &fingerprint) {
+            return QJsonObject {{"address", host}, {"algorithm", "ssh-ed25519"},
+                {"fingerprint", fingerprint}, {"hostName", host}, {"port", 22}, {"userName", "root"}};
+        };
+        const QJsonObject topology {{"dnsPath", "exit"}, {"entryProtocol", "amnezia-awg2"},
+            {"entryServerId", pair + "-entry"}, {"exitProtocol", "amnezia-awg2"},
+            {"exitServerId", pair + "-exit"}, {"failClosed", true}, {"id", pair},
+            {"ipv6Policy", "block"}, {"version", 1}};
+        const auto ack = [](const char *step, int revision) {
+            return QJsonObject {{"receiptDigest", QString(64, QChar('1'))},
+                {"requestDigest", QString(64, QChar('2'))},
+                {"revision", QString::number(revision)}, {"step", step}};
+        };
+        const QJsonArray history {ack("preflight", 1), ack("prepare-exit", 2),
+            ack("prepare-entry", 3), ack("verify", 4), ack("activate", 5)};
+        const QJsonObject journal {
+            {"entryReview", review("127.0.0.11", "SHA256:" + QString(43, QChar('A')))},
+            {"exitReview", review("127.0.0.12", "SHA256:" + QString(43, QChar('B')))},
+            {"history", history},
+            {"operation", QJsonObject {{"id", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                {"pending", false}, {"revision", QString::number(5)}, {"step", "complete"},
+                {"topology", topology}, {"version", 1}}},
+            {"version", 1}};
+        const auto credential = [](const QString &host) {
+            return QJsonObject {{"hostName", host}, {"port", 22},
+                {"secretData", "test-secret"}, {"userName", "root"}};
+        };
+        settings.setValue("Conf/twoHopDeployment/" + pair,
+            QJsonDocument(journal).toJson(QJsonDocument::Compact));
+        settings.setValue("Conf/twoHopCredentials/" + pair,
+            QJsonDocument(QJsonObject {{"version", 1}, {"entry", credential("127.0.0.11")},
+                {"exit", credential("127.0.0.12")}}).toJson(QJsonDocument::Compact));
+        QVERIFY(settings.sync());
+
+        QVERIFY(controller->selectPair(pair));
+        QCOMPARE(controller->phase(), QString("complete"));
+        QVERIFY(controller->hasCredentials());
+
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+        QScopedPointer<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        QVERIFY(page->property("hasPair").toBool());
+        auto *pageController = core.findChild<PageController *>();
+        QVERIFY(pageController);
+        QSignalSpy navigation(pageController, &PageController::goToPage);
+        // The Install button leaves automatic=true set for the whole life of
+        // the page (never reset after completion) - the storm precondition.
+        page->setProperty("automatic", true);
+        for (int i = 0; i < 10; ++i)
+            emit controller->changed();
+        for (int i = 0; i < 3; ++i)
+            emit controller->operationCompleted();
+        QTRY_COMPARE_WITH_TIMEOUT(navigation.count(), 1, 5000);
+        // Let any queued re-entrant emissions land: the count must not grow.
+        QTest::qWait(200);
+        QCOMPARE(navigation.count(), 1);
+        QVERIFY(page->property("completionNavigated").toBool());
+        settings.clearSettings();
     }
 
     // Pages reachable from the pair flows must load with the full context

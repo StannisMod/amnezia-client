@@ -84,6 +84,14 @@ PageType {
         function onGoToPage(page, slide) {
             var pagePath = PageController.getPagePath(page)
 
+            // Never stack a second copy of the page that is already on top:
+            // every copy keeps its own timers, bindings and transitions alive
+            // (measured 2026-12-15: repeated pushes of the same management
+            // page froze the UI to death on a software-rendered system).
+            if (tabBarStackView.currentItem && tabBarStackView.currentItem.objectName === pagePath) {
+                return
+            }
+
             if (slide) {
                 tabBarStackView.push(pagePath, { "objectName" : pagePath }, StackView.PushTransition)
             } else {

@@ -1654,6 +1654,110 @@ private slots:
         settings.clearSettings();
     }
 
+    void staleBundleRolePlansAreRetiredIntoTheAbsencePath()
+    {
+        // Measured 2026-12-14: a role record written by an older client build
+        // matches the removal in every field except the worker-bundle digest,
+        // which can never match again. The removal must retire such records
+        // locally and continue through the reviewed absence proof instead of
+        // dead-ending both removal buttons with a bare internal error.
+        SecureQSettings settings("TwoHopWorkerTest", "stale-role-plans", nullptr, false);
+        settings.clearSettings();
+        const ServerCredentials entry {"entry.test", "root", "SYNTHETIC-SSH-SECRET", 22};
+        const ServerCredentials exit {"exit.test", "root", "SYNTHETIC-SSH-SECRET", 22};
+        const SshIdentity entryPin {"192.0.2.2",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        const SshIdentity exitPin {"192.0.2.100",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'b').toBase64(QByteArray::OmitTrailingEquals)), "ssh-ed25519", {}};
+        class AbsenceTransport : public TwoHopSshTransport {
+        public:
+            SecureQSettings *settings;
+            QString pair, role;
+            bool present = false, durable = false;
+            int calls = 0;
+            ErrorCode uploadPrivate(const QString &, const QByteArray &) override
+            {
+                return ErrorCode::SshInternalError; // Absence proof must never upload.
+            }
+            ErrorCode runPublicCommand(const QString &command, QByteArray &output) override
+            {
+                ++calls;
+                if (command.contains('\n') || command.contains('\r'))
+                    return ErrorCode::SshInternalError;
+                if (!publicCommandSource(command).contains("two_hop_unprepared_role_absence_v1"))
+                    return ErrorCode::SshInternalError;
+                const auto saved = QJsonDocument::fromJson(settings->value(
+                    "Conf/twoHopPendingRemoval/" + pair + "/" + role + "-absence").toByteArray()).object();
+                const auto request = saved.value("request").toObject();
+                durable = !request.isEmpty() && settings->sync();
+                if (present) return ErrorCode::SshInternalError;
+                QJsonObject receipt;
+                for (const auto &key : {"version", "pairId", "operationId", "revision", "step"})
+                    receipt.insert(key, request.value(key));
+                receipt.insert("requestDigest", digest(QJsonDocument(request).toJson(QJsonDocument::Compact)));
+                receipt.insert("complete", true);
+                receipt.insert("absent", true);
+                output = QJsonDocument(receipt).toJson();
+                return ErrorCode::NoError;
+            }
+        } first, second;
+        auto prepareInterruptedJournal = [&](std::optional<TwoHopDeploymentJournal> &out, TwoHopOperation &interrupted) {
+            out = TwoHopDeploymentJournal::create(operation().topology, entry, entryPin, exit, exitPin);
+            QVERIFY(out);
+            QVERIFY(out->persistInitial(settings));
+            QVERIFY(out->begin(settings));
+            QVERIFY(out->acknowledge(out->operation(), QString(64, 'a'), QString(64, 'b'), settings));
+            QVERIFY(out->begin(settings));
+            QVERIFY(out->acknowledge(out->operation(), QString(64, 'a'), QString(64, 'b'), settings));
+            QVERIFY(out->begin(settings)); // PrepareEntry pending: the in-flight prepare.
+            interrupted = out->operation();
+        };
+        TwoHopOperation interrupted;
+        std::optional<TwoHopDeploymentJournal> journal;
+        prepareInterruptedJournal(journal, interrupted);
+        const auto pair = interrupted.topology.id;
+        const auto imageKey = "Conf/twoHopPendingImage/" + pair + "/entry";
+        auto persistStaleImage = [&](const QString &bundle) {
+            const auto image = TwoHopImagePlan::create(interrupted);
+            QVERIFY(image);
+            auto request = image->request();
+            request.insert("workerBundle", bundle);
+            settings.setValue(imageKey, QJsonDocument(QJsonObject {{"version", 1},
+                {"operation", interrupted.toJson()}, {"request", request}}).toJson(QJsonDocument::Compact));
+            QVERIFY(settings.sync());
+        };
+        first.settings = second.settings = &settings;
+        first.pair = second.pair = pair;
+        first.role = "entry";
+        second.role = "exit";
+
+        // Negative control first: a genuinely invalid plan (malformed digest)
+        // fails closed - the record is NOT retired and no host is contacted.
+        persistStaleImage(QStringLiteral("not-a-digest"));
+        QVERIFY(journal->requestRemoval(settings));
+        auto denied = TwoHopDeploymentCoordinator::removeNext(*journal, settings, first, second);
+        QVERIFY(denied.error != ErrorCode::NoError);
+        QVERIFY(settings.value(imageKey).isValid());
+        QCOMPARE(first.calls, 0);
+        QCOMPARE(second.calls, 0);
+
+        // The stale case: well-formed record, older build's bundle digest.
+        settings.clearSettings();
+        prepareInterruptedJournal(journal, interrupted);
+        persistStaleImage(QString(64, 'c'));
+        QVERIFY(journal->requestRemoval(settings));
+        const auto retired = TwoHopDeploymentCoordinator::removeNext(*journal, settings, first, second);
+        QCOMPARE(retired.error, ErrorCode::NoError);
+        QVERIFY(retired.complete);
+        QVERIFY(!settings.value(imageKey).isValid()); // retired locally, not silently kept
+        QVERIFY(first.durable);
+        QCOMPARE(first.calls, 1); // only the absence proof: rollback never reached the wire
+        QCOMPARE(second.calls, 0);
+        QCOMPARE(journal->operation().step, TwoHopOperation::Step::RemoveExit);
+        QVERIFY(!journal->operation().pending);
+        settings.clearSettings();
+    }
+
     void replacementKeepsOriginalInputsAndRequiresBothRemovalAcknowledgements()
     {
         QTemporaryDir directory;

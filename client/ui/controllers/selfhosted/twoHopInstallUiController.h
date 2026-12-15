@@ -165,6 +165,12 @@ public:
     Q_INVOKABLE bool revokeUser(const QString &id);
     Q_INVOKABLE bool rotateSharedIdentity();
     Q_INVOKABLE void retryUserAction();
+    // Timer-driven retry entry point: identical to retryUserAction() but the
+    // automatic budget is preserved (a manual retry is a fresh user decision
+    // and resets it). The QML retry timers must call THIS one - the raw
+    // action reset the counter on every tick and an empty membership list
+    // retried forever (measured 2026-12-15).
+    Q_INVOKABLE void autoRetryUsers();
     Q_INVOKABLE bool retrySharedRotationWithCurrentSettings();
     // Returns true only when the export actually started (a pending record
     // was saved and the worker launched); callers use false to keep or fail
@@ -195,7 +201,6 @@ private:
     // The Share page's QML timer died with the page and stranded the pending
     // state (measured 2026-12-13); these survive page changes.
     void scheduleUsersRetry();
-    void autoRetryUsers();
     bool toggleDns(bool enable);
     SecureQSettings *m_settings;
     ImportController *m_importer;

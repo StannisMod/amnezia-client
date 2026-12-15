@@ -8501,6 +8501,10 @@ Step: %2</source>
         <translation>Привязаться к существующей цепочке на этих серверах</translation>
     </message>
     <message>
+        <source>Search these servers for an existing chain and attach to it</source>
+        <translation>Найти на этих серверах существующую цепочку и привязаться к ней</translation>
+    </message>
+    <message>
         <source>Intermediate node SSH control channel is unreachable. Transit and exit state are unknown.</source>
         <translation>Контрольный SSH-канал промежуточного узла недоступен. Состояние транзита и выходного узла неизвестно.</translation>
     </message>
@@ -8841,6 +8845,26 @@ Exit: %3
     <message>
         <source>Verification</source>
         <translation>Проверка</translation>
+    </message>
+    <message>
+        <source>Removing from the exit node</source>
+        <translation>Удаление на выходном узле</translation>
+    </message>
+    <message>
+        <source>Removing from the intermediate node</source>
+        <translation>Удаление на промежуточном узле</translation>
+    </message>
+    <message>
+        <source>Finishing the removal</source>
+        <translation>Завершение удаления</translation>
+    </message>
+    <message>
+        <source>This chain is already removed. Use Install to deploy a new one, or Forget to clear its saved record from this device.</source>
+        <translation>Эта цепочка уже удалена. Нажмите «Установить», чтобы развернуть новую, или «Забыть», чтобы стереть её сохранённую запись на этом устройстве.</translation>
+    </message>
+    <message>
+        <source>You can also forget this chain on this device and start over: use the Forget action on the installation page.</source>
+        <translation>Можно также забыть эту цепочку на этом устройстве и начать заново: используйте действие «Забыть» на странице установки.</translation>
     </message>
     <message>
         <source>Connecting to servers</source>

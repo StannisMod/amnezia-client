@@ -215,11 +215,16 @@ QVariantList TwoHopInstallUiController::installProgress() const
         if (phase == "prepare-entry") return 1;
         return 2; // verify, activate, complete
     };
-    const int active = rank(current);
+    // Removal steps get honest stage titles: the fixed install titles made
+    // an in-flight removal read as "Checking" while rollback files uploaded
+    // (measured 2026-12-15: remove-* mapped to rank 2 and the verification
+    // title covered the actual server cleanup work).
+    const bool removing = current == "remove-exit" || current == "remove-entry";
+    const int active = removing ? (current == "remove-exit" ? 0 : 1) : rank(current);
     const bool done = current == "complete";
     const bool failed = !m_error.isEmpty();
     QString detail;
-    if (!done && !failed) {
+    if (!done && !failed && !removing) {
         if (!m_settings->value("Conf/twoHopPendingImage/" + m_pairId + "/exit").toByteArray().isEmpty()
             || !m_settings->value("Conf/twoHopPendingImage/" + m_pairId + "/entry").toByteArray().isEmpty())
             detail = tr("runtime image");
@@ -238,7 +243,10 @@ QVariantList TwoHopInstallUiController::installProgress() const
         }
     }
     QVariantList stages;
-    const QStringList titles {tr("Exit node setup"), tr("Intermediate node setup"), tr("Verification")};
+    const QStringList titles = removing
+        ? QStringList {tr("Removing from the exit node"), tr("Removing from the intermediate node"),
+                       tr("Finishing the removal")}
+        : QStringList {tr("Exit node setup"), tr("Intermediate node setup"), tr("Verification")};
     for (int i = 0; i < 3; ++i) {
         QString state = i < active || done ? "done" : i == active ? "active" : "pending";
         if (i == active && failed) state = "failed";
@@ -767,6 +775,12 @@ void TwoHopInstallUiController::finish(const QString &error)
         m_exitPin = {};
         m_users = {};
         m_usersRefreshPending = false;
+        // A finished removal must deselect the pair: the wizard kept the
+        // removed pair selected and hid Install/Attach behind "hasPair",
+        // leaving a dead page with a silent Continue button (measured
+        // 2026-12-15). The replacement flow above still needs the selection,
+        // so only this branch clears it.
+        m_pairId.clear();
     }
     emit changed();
 }
@@ -899,6 +913,13 @@ QString TwoHopInstallUiController::recoverInternal(const QString &pairId, const 
         finish(QString());
         return m_error;
     }
+    if (journal->operation().step == TwoHopOperation::Step::Removed) {
+        // A removed pair cannot be resumed: there is nothing on the servers
+        // to manage. Previously recover() re-selected it silently and the
+        // wizard showed management controls over a dead pair.
+        return tr("This chain is already removed. Use Install to deploy a new one, "
+                  "or Forget to clear its saved record from this device.");
+    }
     emit changed();
     return QString();
 }
@@ -950,6 +971,13 @@ QString twoHopStepError(const std::optional<TwoHopDeploymentJournal> &journal,
     if (result.diagnostic == QStringLiteral("two_hop_preflight_failed:foreign_pair"))
         error += "\n" + tr("Another two-hop chain is already deployed on these servers. "
                            "Remove it, or attach to it, before installing a new one.");
+    // A stuck install must never trap the user: the local escape hatch is
+    // always named (measured 2026-12-15: a dead-ended step left no visible
+    // way out of the wizard).
+    if (journal && journal->operation().step != TwoHopOperation::Step::Complete
+        && journal->operation().step != TwoHopOperation::Step::Removed)
+        error += "\n" + tr("You can also forget this chain on this device and start over: "
+                           "use the Forget action on the installation page.");
     return error;
 }
 }

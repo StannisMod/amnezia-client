@@ -24,6 +24,12 @@ PageType {
     readonly property bool hasPair: TwoHopInstallController.pairId.length > 0
     readonly property bool terminal: TwoHopInstallController.phase === "complete"
                                      || TwoHopInstallController.phase === "removed"
+    // One-shot guard for the completion navigation (measured 2026-12-15:
+    // onChanged fired again after completion - diagnostic observation,
+    // user-operation finish - and every emission pushed ANOTHER management
+    // page onto the stack; the wizard page below never dies, so the pushes
+    // accumulated unboundedly and froze the UI to death).
+    property bool completionNavigated: false
     function restorePublicPair() {
         if (root.hasPair && !TwoHopInstallController.hasCredentials) {
             const saved = TwoHopInstallController.publicPair
@@ -83,22 +89,35 @@ PageType {
                  && TwoHopInstallController.error.length === 0
                  && TwoHopInstallController.hasCredentials
         repeat: true
-        onTriggered: TwoHopInstallController.retryUserAction()
+        // The bounded controller-owned retry, never the raw action: the raw
+        // path resets the automatic budget on every tick, so an empty
+        // membership list retried forever (measured 2026-12-15).
+        onTriggered: TwoHopInstallController.autoRetryUsers()
     }
     Connections {
         target: TwoHopInstallController
         function onChanged() {
             root.restorePublicPair()
-            if (root.automatic && TwoHopInstallController.phase === "complete")
+            const phase = TwoHopInstallController.phase
+            // Re-arm for the next operation: a second install from this same
+            // (still alive) wizard page must navigate on completion too.
+            if (phase !== "complete" && phase !== "removed")
+                root.completionNavigated = false
+            if (root.automatic && phase === "complete" && !root.completionNavigated) {
+                root.completionNavigated = true
                 PageController.goToPage(PageEnum.PageChainManagement)
+            }
         }
         // Mirror the standard installer (goToPageHome + notification): the
         // completed chain is announced instead of a silently finished
         // progress screen.
         function onOperationCompleted() {
             PageController.showNotificationMessage(qsTr("The two-hop chain is installed. Connect to the entry server to use it."))
-            if (root.automatic || TwoHopInstallController.phase === "complete")
+            if ((root.automatic || TwoHopInstallController.phase === "complete")
+                    && !root.completionNavigated) {
+                root.completionNavigated = true
                 PageController.goToPage(PageEnum.PageChainManagement)
+            }
         }
     }
     FlickableType {
@@ -214,8 +233,10 @@ PageType {
                 // An unfinished saved chain for these same servers exists: the only
                 // correct action is Resume (or an explicit forget). Install
                 // and Attach would create a duplicate pair over the same
-                // endpoints, so they are not offered at all.
-                visible: !root.hasPair && !root.matchesSavedUnfinishedPair()
+                // endpoints, so they are not offered at all. A removed pair
+                // no longer blocks a fresh install.
+                visible: (!root.hasPair || TwoHopInstallController.phase === "removed")
+                         && !root.matchesSavedUnfinishedPair()
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Install")
                 onClicked: {
@@ -246,12 +267,13 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
-                // Re-attach to a pair that is already deployed on these servers
-                // (fresh app install, another admin device). Read-only on the
-                // servers; restores the local journal from the public record.
-                visible: !root.hasPair && !root.matchesSavedUnfinishedPair()
+                // Search, not a claim: the app cannot know what these servers
+                // hold until it connects. The chain may exist (installed from
+                // another device) or not; a miss gives a clear "not found".
+                visible: (!root.hasPair || TwoHopInstallController.phase === "removed")
+                         && !root.matchesSavedUnfinishedPair()
                 enabled: !TwoHopInstallController.busy
-                text: qsTr("Attach to an existing pair on these servers")
+                text: qsTr("Search these servers for an existing chain and attach to it")
                 onClicked: {
                     const refusal = TwoHopInstallController.attach(entry.credentials(), exit.credentials())
                     if (refusal.length > 0) {
@@ -265,6 +287,7 @@ PageType {
                 }
             }
             ColumnLayout {
+                id: progressStages
                 // Live installation progress: exit node, intermediate node,
                 // verification. Replaces the previously frozen-looking screen.
                 Layout.fillWidth: true
@@ -285,6 +308,13 @@ PageType {
                         }
                         ProgressBarType {
                             Layout.fillWidth: true
+                            // The bar's own visible must track the column's:
+                            // Item.visible does not inherit, so a bar inside a
+                            // hidden column kept its indeterminate sweep
+                            // animation running forever on the GUI thread
+                            // (measured 2026-12-15 as a permanent UI freeze
+                            // on software-rendered systems).
+                            visible: progressStages.visible
                             // Determinate while worker files upload (live
                             // fraction from the staging transfer); indeterminate
                             // for an active step without measurable progress.
@@ -327,8 +357,10 @@ PageType {
                 Layout.margins: 16
                 // A selected pair without credentials always offers the login
                 // form (management unlock); a fresh wizard only offers resume
-                // when the typed endpoints are the saved pair's servers.
+                // when the typed endpoints are the saved pair's servers. A
+                // removed pair cannot be resumed - it no longer exists.
                 visible: root.hasPair ? !TwoHopInstallController.hasCredentials
+                                      && TwoHopInstallController.phase !== "removed"
                                       : root.matchesSavedUnfinishedPair()
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Resume saved pair with these SSH logins")
@@ -357,8 +389,11 @@ PageType {
                 Layout.margins: 16
                 // Escape hatch for the locked-fields state: saved logins that
                 // stopped working (rotated password, changed key) must always
-                // be re-enterable without leaving the page.
+                // be re-enterable without leaving the page. Hidden, not
+                // disabled, while an operation runs: a disabled button that
+                // cannot apply in the current state reads as a dead control.
                 visible: root.hasPair && TwoHopInstallController.hasCredentials
+                         && !TwoHopInstallController.busy
                 enabled: !TwoHopInstallController.busy
                 text: qsTr("Change SSH logins")
                 onClicked: {
@@ -393,7 +428,12 @@ PageType {
             ButtonType {
                 Layout.fillWidth: true
                 Layout.margins: 16
+                // Retry applies only after a failed step; while the wizard is
+                // installing there is nothing to retry yet (measured
+                // 2026-12-15: the button sat disabled through the whole
+                // install looking like a dead control).
                 visible: root.hasPair && !root.terminal
+                         && TwoHopInstallController.error.length > 0
                 enabled: !TwoHopInstallController.busy
                          && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
                 text: qsTr("Retry current step")

@@ -1041,6 +1041,12 @@ TwoHopWorkerResult TwoHopSshWorker::rollbackPartialRolePersisted(const TwoHopOpe
     if (!bundle) return failed();
     const QString pair = operation.topology.id, role = entry ? "entry" : "exit";
     QJsonObject plans;
+    // A role record that matches this removal in every field except the
+    // worker-bundle digest was written by an older client build: the digest
+    // can never match again. The removal must not dead-end on it (measured
+    // 2026-12-14: a Dec-9 relic record refused every removal retry with a
+    // bare internal error); the coordinator retires such records instead.
+    bool stalePlans = false;
     const auto add = [&](const QString &kind, const QString &key, const auto &load) {
         if (!settings.value(key).isValid()) return true;
         TwoHopOperation original;
@@ -1048,28 +1054,37 @@ TwoHopWorkerResult TwoHopSshWorker::rollbackPartialRolePersisted(const TwoHopOpe
         if (!plan || !original.pending || original.id != operation.id
             || original.topology.toJson() != operation.topology.toJson()
             || original.step != (entry ? TwoHopOperation::Step::PrepareEntry : TwoHopOperation::Step::PrepareExit)
-            || original.revision >= operation.revision || plan->bundleDigest() != bundle->digest())
+            || original.revision >= operation.revision)
             return false;
+        if (plan->bundleDigest() != bundle->digest()) {
+            stalePlans = true;
+            return false;
+        }
         plans.insert(kind, plan->request());
         return true;
     };
+    const auto addFailed = [&] {
+        return stalePlans
+            ? failed(ErrorCode::SshInternalError, QStringLiteral("two_hop_rollback_plans_stale"))
+            : failed();
+    };
     if (!add("image", "Conf/twoHopPendingImage/" + pair + "/" + role,
              [&](TwoHopOperation *op) { return pendingImage(pair, role, settings, op); }))
-        return failed();
+        return addFailed();
     if (entry) {
         // The entry material type deliberately cannot export an exit client.
         if (!add("material", "Conf/twoHopPendingEntryMaterial/" + pair,
                  [&](TwoHopOperation *op) { return pendingEntryMaterial(pair, settings, op); })
             || !add("service", "Conf/twoHopPendingEntry/" + pair,
                  [&](TwoHopOperation *op) { return pendingEntry(pair, settings, op); }))
-            return failed();
+            return addFailed();
     } else if (!add("material", "Conf/twoHopPendingExitMaterial/" + pair,
                    [&](TwoHopOperation *op) { return pendingExitMaterial(pair, settings, op); })
                || !add("identity", "Conf/twoHopPendingExitIdentity/" + pair,
                    [&](TwoHopOperation *op) { return pendingExitIdentity(pair, settings, op); })
                || !add("service", "Conf/twoHopPendingExitService/" + pair,
                    [&](TwoHopOperation *op) { return pendingExitService(pair, settings, op); })) {
-        return failed();
+        return addFailed();
     }
     const QJsonObject request {{"version", 1}, {"pairId", pair}, {"operationId", operation.id},
         {"revision", QString::number(operation.revision)}, {"step", TwoHopOperation::stepName(operation.step)},

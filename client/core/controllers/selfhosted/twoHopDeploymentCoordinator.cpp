@@ -17,6 +17,34 @@ bool stillCurrent(const TwoHopOperation &operation, SecureQSettings &settings)
     const auto saved = TwoHopDeploymentJournal::load(operation.topology.id, settings);
     return saved && saved->operation().toJson() == operation.toJson();
 }
+
+// Retire role records written by an older client build: their worker-bundle
+// digest can never match the current bundle, so every rollback attempt on
+// them fails closed forever (measured 2026-12-14: a Dec-9 relic record
+// dead-ended both removal buttons before any server contact). The records
+// are local-only stage hints; dropping them routes the removal through the
+// reviewed absence proof on the host instead.
+bool retireStaleRoleRecords(const QString &pairId, const QString &role, SecureQSettings &settings)
+{
+    if (role != "entry" && role != "exit")
+        return false;
+    QStringList keys {"Conf/twoHopPendingImage/" + pairId + "/" + role,
+                      "Conf/twoHopPendingRemoval/" + pairId + "/" + role + "-rollback"};
+    if (role == "entry")
+        keys << "Conf/twoHopPendingEntryMaterial/" + pairId << "Conf/twoHopPendingEntry/" + pairId;
+    else
+        keys << "Conf/twoHopPendingExitMaterial/" + pairId << "Conf/twoHopPendingExitIdentity/" + pairId
+             << "Conf/twoHopPendingExitService/" + pairId;
+    for (const auto &key : keys)
+        settings.remove(key);
+    settings.sync();
+    for (const auto &key : keys)
+        if (settings.value(key).isValid())
+            return false;
+    qInfo("Two-hop removal retired stale role records for pair %s (%s)",
+          qPrintable(pairId), qPrintable(role));
+    return true;
+}
 }
 bool TwoHopDeploymentCoordinator::retireRemovedPrivateState(const TwoHopDeploymentJournal &journal, SecureQSettings &settings)
 {
@@ -621,23 +649,31 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::removeNext(TwoHopDeploymentJourn
             operation = journal.operation();
         }
         auto result = TwoHopSshWorker::rollbackPartialRolePersisted(operation, settings, entryRole ? entry : exit, progress);
-        if (result.error != ErrorCode::NoError || !result.complete) return result;
-        const auto bundle = TwoHopWorkerBundle::packaged();
-        if (!bundle) return failed();
-        const auto cleanup = bundle->cleanRoleTransfers(operation.topology.id,
-            entryRole ? "entry" : "exit", settings, entryRole ? entry : exit);
-        if (cleanup != ErrorCode::NoError) return {cleanup, false, {}};
-        if (entryRole) {
-            const auto users = TwoHopSshWorker::cleanEntryUserTransfersPersisted(operation.topology.id, settings, entry);
-            if (users != ErrorCode::NoError) return {users, false, {}};
+        if (result.error == ErrorCode::NoError && result.complete) {
+            const auto bundle = TwoHopWorkerBundle::packaged();
+            if (!bundle) return failed();
+            const auto cleanup = bundle->cleanRoleTransfers(operation.topology.id,
+                entryRole ? "entry" : "exit", settings, entryRole ? entry : exit);
+            if (cleanup != ErrorCode::NoError) return {cleanup, false, {}};
+            if (entryRole) {
+                const auto users = TwoHopSshWorker::cleanEntryUserTransfersPersisted(operation.topology.id, settings, entry);
+                if (users != ErrorCode::NoError) return {users, false, {}};
+            }
+            const auto digest = QString::fromLatin1(QCryptographicHash::hash(
+                QJsonDocument(result.receipt).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+            if (!journal.acknowledge(operation, result.receipt.value("requestDigest").toString(), digest, settings))
+                return failed("rollback-acknowledgement");
+            if (journal.operation().step == TwoHopOperation::Step::Removed && !retireRemovedPrivateState(journal, settings))
+                return failed();
+            return result;
         }
-        const auto digest = QString::fromLatin1(QCryptographicHash::hash(
-            QJsonDocument(result.receipt).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
-        if (!journal.acknowledge(operation, result.receipt.value("requestDigest").toString(), digest, settings))
-            return failed("rollback-acknowledgement");
-        if (journal.operation().step == TwoHopOperation::Step::Removed && !retireRemovedPrivateState(journal, settings))
-            return failed();
-        return result;
+        if (result.diagnostic != QStringLiteral("two_hop_rollback_plans_stale"))
+            return result;
+        // Stale role plans from an older build: retire them locally and fall
+        // through to the absence path below - with no parent plans left it
+        // verifies the reviewed host directly instead of dead-ending.
+        if (!retireStaleRoleRecords(operation.topology.id, entryRole ? "entry" : "exit", settings))
+            return failed("stale-role-retire");
     }
     const auto parentKey = (entryRole ? "Conf/twoHopPendingEntry/" : "Conf/twoHopPendingExitService/")
         + operation.topology.id;
