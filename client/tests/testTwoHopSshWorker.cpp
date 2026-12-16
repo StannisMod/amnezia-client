@@ -283,6 +283,23 @@ private slots:
         QCOMPARE(pinnedSshAuthOutcomeCategory(SSH_AUTH_ERROR), QStringLiteral("connection_failed"));
     }
 
+    void reviewedSshRetryScheduleIsBoundedPerPhase()
+    {
+        // Connect-phase failures ride longer reachability waves than mid-auth
+        // drops (measured 2026-12-16: exit-host SYN blackholes came in 30-90s
+        // waves), but both phases share one budget: exactly two retries with
+        // phase-specific backoff, never a third attempt, never a negative
+        // attempt index.
+        QCOMPARE(reviewedSshRetryDelayMs(true, 0), 5000);
+        QCOMPARE(reviewedSshRetryDelayMs(true, 1), 15000);
+        QCOMPARE(reviewedSshRetryDelayMs(false, 0), 2000);
+        QCOMPARE(reviewedSshRetryDelayMs(false, 1), 6000);
+        QCOMPARE(reviewedSshRetryDelayMs(true, 2), -1);
+        QCOMPARE(reviewedSshRetryDelayMs(false, 2), -1);
+        QCOMPARE(reviewedSshRetryDelayMs(true, -1), -1);
+        QCOMPARE(reviewedSshRetryDelayMs(false, 99), -1);
+    }
+
     void sharedRotationBusyMembershipRemainsPendingWithoutExportAuthority()
     {
         ErrorCode error = ErrorCode::SshInternalError;

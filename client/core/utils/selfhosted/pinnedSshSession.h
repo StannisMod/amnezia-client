@@ -32,6 +32,15 @@ struct SshCommandResult {
 // connection during the exchange) and must surface as connection_failed, not
 // as a credential rejection: the server never denied the login.
 QString pinnedSshAuthOutcomeCategory(int status);
+// Bounded retry schedule for reviewed-session transport failures, shared by
+// the connect and auth phases. Returns the delay before the next attempt, or
+// -1 once the budget is exhausted (exactly two retries, never a third).
+// Connect-phase failures (SYN blackhole, timeout, reset) ride longer
+// reachability waves than mid-auth drops: measured 2026-12-16, an exit host
+// flapped new-connection reachability in 30-90s waves while the deployment
+// needed only one clean window to finish; one 15s attempt dead-ended the
+// chain. Credential refusals and host-key changes are never retried.
+int reviewedSshRetryDelayMs(bool connectPhase, int attempt);
 class PinnedSshSession {
 public:
     PinnedSshSession();

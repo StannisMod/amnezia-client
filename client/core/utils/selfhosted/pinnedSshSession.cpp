@@ -99,6 +99,12 @@ QString pinnedSshAuthOutcomeCategory(int status)
     return QStringLiteral("authentication_failed");
 }
 
+int reviewedSshRetryDelayMs(bool connectPhase, int attempt)
+{
+    if (attempt < 0 || attempt >= 2) return -1;
+    return connectPhase ? (attempt == 0 ? 5000 : 15000) : (attempt == 0 ? 2000 : 6000);
+}
+
 QString PinnedSshSession::connect(const ServerCredentials &credentials, const SshIdentity &approved)
 {
     m_state->session.reset();
@@ -112,7 +118,20 @@ QString PinnedSshSession::connect(const ServerCredentials &credentials, const Ss
         ssh_key_free(probe);
     }
     for (int attempt = 0; ; ++attempt) {
-        auto session = transport(approved.address, credentials.port); if (!session) return "connection_failed";
+        auto session = transport(approved.address, credentials.port);
+        if (!session) {
+            // A connect-phase failure (SYN blackhole, timeout, reset) is as
+            // transient during a deployment as an auth-phase drop: measured
+            // 2026-12-16, the exit host flapped new-connection reachability
+            // in 30-90s waves while the deployment only needed one clean
+            // window to finish. Ride the wave with the same bounded budget
+            // instead of dead-ending the chain.
+            const auto delay = reviewedSshRetryDelayMs(true, attempt);
+            if (delay < 0) return "connection_failed";
+            qWarning("Reviewed SSH connect-phase failure, bounded retry %d", attempt + 1);
+            QThread::msleep(delay);
+            continue;
+        }
         const auto actual = identity(session.get());
         if (!actual.valid() || actual.address != approved.address || actual.fingerprint != approved.fingerprint) return "host_key_changed";
         // Authenticate only after the reviewed server key has matched.
@@ -124,13 +143,14 @@ QString PinnedSshSession::connect(const ServerCredentials &credentials, const Ss
         } else status = ssh_userauth_password(session.get(), user.constData(), secret.constData());
         const auto outcome = pinnedSshAuthOutcomeCategory(status);
         if (outcome.isEmpty()) { m_state->session = std::move(session); return {}; }
-        if (outcome != QLatin1String("connection_failed") || attempt >= 2) return outcome;
+        const auto delay = reviewedSshRetryDelayMs(false, attempt);
+        if (outcome != QLatin1String("connection_failed") || delay < 0) return outcome;
         // An auth-phase transport failure is transient in the middle of a
         // deployment - the same reviewed host answered a minute ago. Reconnect
         // and retry the bounded exchange instead of dead-ending the chain.
         // Credential refusals and host-key changes are never retried.
         qWarning("Reviewed SSH auth transport failure, bounded retry %d", attempt + 1);
-        QThread::msleep(attempt == 0 ? 2000 : 6000);
+        QThread::msleep(delay);
     }
 }
 SshCommandResult PinnedSshSession::execute(const QString &command, int timeoutMs, qsizetype outputLimit, const std::atomic_bool *cancel)
