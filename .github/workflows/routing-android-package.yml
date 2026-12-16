@@ -105,10 +105,6 @@ jobs:
       - run: |
           pip install conan==2.28.0
           conan profile detect --force
-      - name: Install the committed debug keystore as the runner debug key
-        run: |
-          mkdir -p "$HOME/.android"
-          cp deploy/keystores/debug.keystore "$HOME/.android/debug.keystore"
       - name: Build debug-signed APK with existing script
         id: build
         shell: bash
@@ -117,21 +113,29 @@ jobs:
           CMAKE_BUILD_TYPE: Debug
           ABI: ${{ matrix.abi }}
           ANDROID_NDK_VERSION: '27.0.12077973'
-          # Debug builds sign through the Gradle debug config: ~/.android/debug.keystore,
-          # alias androiddebugkey, password android. A fresh runner auto-generates a
-          # NEW key on every run, which made every APK from this lane "incompatible"
-          # with the previous one and forced a full uninstall before each update
-          # (measured 2026-12-16: the debug.9 and debug.10 APK certificates differ,
-          # both CN=Android Debug). The step above installs the committed keystore -
-          # built exactly to the debug config triple - so every APK shares one
-          # signature and update-over-install keeps working.
-          QT_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/deploy/keystores/debug.keystore
-          QT_ANDROID_KEYSTORE_ALIAS: androiddebugkey
-          QT_ANDROID_KEYSTORE_STORE_PASS: android
-          QT_ANDROID_KEYSTORE_KEY_PASS: android
         run: |
           set -o pipefail
           deploy/build.sh -t android --abi "$ABI" --apk 2>&1 | tee client-build.log
+      - name: Sign the APK with the committed debug keystore
+        # Debug builds sign through Gradle's debug config, and the runner's
+        # keystore resolution ignored a pre-seeded ~/.android/debug.keystore
+        # (measured 2026-12-16: the APK still carried a fresh CN=Android Debug
+        # cert generated at build time, notBefore == build timestamp). Sign
+        # the finished APK with the committed keystore instead: every APK from
+        # this lane then shares one signature and update-over-install keeps
+        # working instead of demanding a full uninstall each release
+        # (measured: debug.9 and debug.10 APK certificates differ, both
+        # ephemeral runner debug keys).
+        run: |
+          set -euo pipefail
+          APK=deploy/build/client/android-build/AmneziaVPN.apk
+          test -s "$APK"
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$apksigner" sign --ks deploy/keystores/debug.keystore \
+            --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+            --out "$APK.signed" "$APK"
+          mv "$APK.signed" "$APK"
+          "$apksigner" verify --print-certs "$APK"
       - name: Android network callback lifecycle unit tests
         if: matrix.abi == 'x86_64'
         run: |
