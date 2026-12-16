@@ -27,6 +27,11 @@ struct SshCommandResult {
     QByteArray diagnostic;
     bool succeeded() const { return error.isEmpty() && exitCode == 0; }
 };
+// Classifies a libssh ssh_userauth_* return value into the reviewed-session
+// error tokens. SSH_AUTH_ERROR is a transport-level failure (timeout, dropped
+// connection during the exchange) and must surface as connection_failed, not
+// as a credential rejection: the server never denied the login.
+QString pinnedSshAuthOutcomeCategory(int status);
 class PinnedSshSession {
 public:
     PinnedSshSession();

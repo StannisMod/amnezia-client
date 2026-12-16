@@ -9,6 +9,7 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include <functional>
+#include <libssh/libssh.h>
 #include "secureQSettings.h"
 #include "core/controllers/selfhosted/twoHopSshWorker.h"
 #include "core/controllers/selfhosted/twoHopDeploymentJournal.h"
@@ -265,6 +266,23 @@ class TwoHopSshWorkerTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void pinnedSshAuthOutcomeSeparatesTransportFailureFromRefusal()
+    {
+        // libssh 0.11 ssh_auth_states_e: SUCCESS=0 DENIED=1 PARTIAL=2
+        // INFO=3 AGAIN=4 ERROR=-1. A server-side refusal keeps the
+        // authentication_failed token; a transport-level failure during the
+        // auth exchange is not a credential rejection. Measured 2026-12-16:
+        // the exit host stalled ~15s mid-auth during a deployment, the client
+        // classified it as authentication_failed and the whole chain
+        // dead-ended with a misleading "wrong login" error.
+        QCOMPARE(pinnedSshAuthOutcomeCategory(SSH_AUTH_SUCCESS), QString());
+        QCOMPARE(pinnedSshAuthOutcomeCategory(SSH_AUTH_DENIED), QStringLiteral("authentication_failed"));
+        QCOMPARE(pinnedSshAuthOutcomeCategory(SSH_AUTH_PARTIAL), QStringLiteral("authentication_failed"));
+        QCOMPARE(pinnedSshAuthOutcomeCategory(SSH_AUTH_INFO), QStringLiteral("authentication_failed"));
+        QCOMPARE(pinnedSshAuthOutcomeCategory(SSH_AUTH_AGAIN), QStringLiteral("authentication_failed"));
+        QCOMPARE(pinnedSshAuthOutcomeCategory(SSH_AUTH_ERROR), QStringLiteral("connection_failed"));
+    }
+
     void sharedRotationBusyMembershipRemainsPendingWithoutExportAuthority()
     {
         ErrorCode error = ErrorCode::SshInternalError;

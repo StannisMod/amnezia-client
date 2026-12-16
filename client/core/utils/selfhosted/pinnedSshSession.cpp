@@ -85,23 +85,53 @@ SshIdentity PinnedSshSession::discover(const QString &host, int port)
     // No username, password, private key or authentication attempt is sent here.
     return identity(session.get());
 }
+QString pinnedSshAuthOutcomeCategory(int status)
+{
+    if (status == SSH_AUTH_SUCCESS) return {};
+    // libssh reports a server-side refusal (DENIED/PARTIAL/INFO/AGAIN) and a
+    // transport-level failure (ERROR: the exchange timed out or the
+    // connection dropped mid-auth) through the same call. Collapsing both
+    // into authentication_failed showed "wrong login" for a transient
+    // network blip: measured 2026-12-16, the exit host stopped answering the
+    // auth request for ~15 seconds mid-deployment, the client reported an
+    // authentication failure and the whole chain dead-ended.
+    if (status == SSH_AUTH_ERROR) return QStringLiteral("connection_failed");
+    return QStringLiteral("authentication_failed");
+}
+
 QString PinnedSshSession::connect(const ServerCredentials &credentials, const SshIdentity &approved)
 {
     m_state->session.reset();
     if (!credentials.isValid() || !approved.valid() || QHostAddress(approved.address).isNull()) return "invalid_approved_identity";
-    auto session = transport(approved.address, credentials.port); if (!session) return "connection_failed";
-    const auto actual = identity(session.get());
-    if (!actual.valid() || actual.address != approved.address || actual.fingerprint != approved.fingerprint) return "host_key_changed";
-    // Authenticate only after the reviewed server key has matched.
     const auto user = credentials.userName.toUtf8(); const auto secret = credentials.secretData.toUtf8();
-    int status = SSH_ERROR;
-    if (secret.contains("BEGIN") && secret.contains("PRIVATE KEY")) {
-        ssh_key key = nullptr;
-        if (ssh_pki_import_privkey_base64(secret.constData(), nullptr, nullptr, nullptr, &key) != SSH_OK) return "private_key_needs_decryption";
-        status = ssh_userauth_publickey(session.get(), user.constData(), key); ssh_key_free(key);
-    } else status = ssh_userauth_password(session.get(), user.constData(), secret.constData());
-    if (status != SSH_AUTH_SUCCESS) return "authentication_failed";
-    m_state->session = std::move(session); return {};
+    const bool keyAuth = secret.contains("BEGIN") && secret.contains("PRIVATE KEY");
+    if (keyAuth) {
+        // Fail fast on an unreadable key, before any network activity.
+        ssh_key probe = nullptr;
+        if (ssh_pki_import_privkey_base64(secret.constData(), nullptr, nullptr, nullptr, &probe) != SSH_OK) return "private_key_needs_decryption";
+        ssh_key_free(probe);
+    }
+    for (int attempt = 0; ; ++attempt) {
+        auto session = transport(approved.address, credentials.port); if (!session) return "connection_failed";
+        const auto actual = identity(session.get());
+        if (!actual.valid() || actual.address != approved.address || actual.fingerprint != approved.fingerprint) return "host_key_changed";
+        // Authenticate only after the reviewed server key has matched.
+        int status = SSH_ERROR;
+        if (keyAuth) {
+            ssh_key key = nullptr;
+            if (ssh_pki_import_privkey_base64(secret.constData(), nullptr, nullptr, nullptr, &key) != SSH_OK) return "private_key_needs_decryption";
+            status = ssh_userauth_publickey(session.get(), user.constData(), key); ssh_key_free(key);
+        } else status = ssh_userauth_password(session.get(), user.constData(), secret.constData());
+        const auto outcome = pinnedSshAuthOutcomeCategory(status);
+        if (outcome.isEmpty()) { m_state->session = std::move(session); return {}; }
+        if (outcome != QLatin1String("connection_failed") || attempt >= 2) return outcome;
+        // An auth-phase transport failure is transient in the middle of a
+        // deployment - the same reviewed host answered a minute ago. Reconnect
+        // and retry the bounded exchange instead of dead-ending the chain.
+        // Credential refusals and host-key changes are never retried.
+        qWarning("Reviewed SSH auth transport failure, bounded retry %d", attempt + 1);
+        QThread::msleep(attempt == 0 ? 2000 : 6000);
+    }
 }
 SshCommandResult PinnedSshSession::execute(const QString &command, int timeoutMs, qsizetype outputLimit, const std::atomic_bool *cancel)
 {
