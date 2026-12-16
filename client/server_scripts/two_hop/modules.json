@@ -21,6 +21,7 @@
     "import_staged.py",
     "network_policy.py",
     "openvpn_material.py",
+    "ssh_port_job.py",
     "status_rpc.py",
     "xray_material.py"
   ],
@@ -48,6 +49,7 @@
     "import_staged.py",
     "network_policy.py",
     "openvpn_material.py",
+    "ssh_port_job.py",
     "status_rpc.py",
     "xray_material.py"
   ]
