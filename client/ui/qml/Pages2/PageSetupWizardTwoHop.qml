@@ -191,6 +191,21 @@ PageType {
                 protocolSettingsLocked: TwoHopInstallController.busy || root.hasPair
                 locked: TwoHopInstallController.busy || (root.hasPair && TwoHopInstallController.hasCredentials)
                         || (!root.hasPair && TwoHopInstallController.review.length > 0)
+                offerPortMove: portMoveOffer.checked
+            }
+            CheckBoxType {
+                id: portMoveOffer
+                objectName: "twoHopPortMoveOffer"
+                Layout.fillWidth: true
+                Layout.margins: 16
+                // Contextual validity: offered only while some node still
+                // sits on the scanner-exposed port 22; a user-chosen
+                // non-standard port is respected and never re-moved.
+                visible: !root.hasPair
+                         && (entry.endpointPort === 22 || exit.endpointPort === 22)
+                enabled: !TwoHopInstallController.busy
+                checked: true
+                text: qsTr("Move SSH off port 22 after setup (recommended)")
             }
             TwoHopHostFields {
                 id: exit
@@ -201,6 +216,7 @@ PageType {
                 protocolLocked: root.hasPair
                 protocolSettingsLocked: entry.protocolSettingsLocked
                 locked: entry.locked
+                offerPortMove: portMoveOffer.checked
             }
             TextFieldType {
                 id: exitReadiness
@@ -247,10 +263,19 @@ PageType {
                         root.localError = qsTr("Enter one to four exit readiness DNS IPv4 addresses.")
                         return
                     }
+                    // A checked port move with a bad target must be a visible
+                    // error, never a silent skip of the feature.
+                    const entryTarget = entry.sshPortMoveTarget()
+                    const exitTarget = exit.sshPortMoveTarget()
+                    if (entryTarget < 0 || exitTarget < 0) {
+                        root.localError = qsTr("Enter a valid new SSH port (1024–65535), or uncheck the port move.")
+                        return
+                    }
                     if (TwoHopInstallController.installWithCredentials(entry.credentials(), exit.credentials(),
                               entry.protocol, exit.protocol, entry.vpnPort, exit.vpnPort, "eth0",
                               entry.openVpnTransport, exit.openVpnTransport,
-                              entry.headerProtection, exit.headerProtection, resolvers)) {
+                              entry.headerProtection, exit.headerProtection, resolvers,
+                              entryTarget, exitTarget)) {
                         root.localError = ""
                         root.automatic = true
                         entry.clearSecret()

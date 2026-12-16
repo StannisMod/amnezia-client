@@ -35,6 +35,7 @@ set(HEADERS ${HEADERS}
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopDeploymentJournal.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopDeploymentCoordinator.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopPrerequisites.h
+    ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopSshPortMove.h
     ${CLIENT_ROOT_DIR}/ui/controllers/selfhosted/twoHopInstallUiController.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopWorkerBundle.h
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/exportController.h
@@ -137,6 +138,7 @@ set(SOURCES ${SOURCES}
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopDeploymentJournal.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopDeploymentCoordinator.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopPrerequisites.cpp
+    ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopSshPortMove.cpp
     ${CLIENT_ROOT_DIR}/ui/controllers/selfhosted/twoHopInstallUiController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopWorkerBundle.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/exportController.cpp

@@ -53,6 +53,12 @@ class TwoHopInstallUiController : public QObject
     // Three visible installation stages (exit node, intermediate node, verify)
     // with per-stage state and a live detail line for the progress UI.
     Q_PROPERTY(QVariantList installProgress READ installProgress NOTIFY changed)
+    // Post-completion SSH listener port move (see TwoHopSshPortMove). The
+    // wizard plans it with the install; the management page shows status and
+    // retries. Running never blocks chain use - a failure is honest, fixed
+    // token text and the chain keeps working on the old port.
+    Q_PROPERTY(bool sshPortMoveRunning READ sshPortMoveRunning NOTIFY changed)
+    Q_PROPERTY(QVariantMap sshPortMoveStatus READ sshPortMoveStatus NOTIFY changed)
 public:
     TwoHopInstallUiController(SecureQSettings *settings, ImportController *importer, QObject *parent = nullptr,
                              ConnectionController *connections = nullptr);
@@ -80,6 +86,8 @@ public:
     QString diagnostic() const;
     bool diagnosticPending() const { return m_diagnosticPending; }
     bool hasSharablePair() const;
+    bool sshPortMoveRunning() const { return m_sshPortMoveRunning; }
+    QVariantMap sshPortMoveStatus() const;
     bool dnsEnabled() const;
     bool dnsBusy() const { return m_dnsBusy; }
     QString dnsError() const { return m_dnsError; }
@@ -144,12 +152,27 @@ public:
     Q_INVOKABLE bool installWithCredentials(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials,
         const QString &entryProtocol, const QString &exitProtocol, int entryPort, int exitPort,
         const QString &wan, const QString &entryOpenVpnTransport, const QString &exitOpenVpnTransport,
-        bool entryHeaderProtection, bool exitHeaderProtection, const QJsonArray &exitResolvers);
+        bool entryHeaderProtection, bool exitHeaderProtection, const QJsonArray &exitResolvers,
+        int entrySshPortTarget = 0, int exitSshPortTarget = 0);
+    // Start (or retry) the saved pair's SSH port move from the management
+    // page. Zero targets mean "pick a random high port for every node still
+    // listening on its reviewed port". Returns false with error set when
+    // there is nothing to move or the pair is not complete on this device.
+    Q_INVOKABLE bool requestSshPortMove(int entryTarget, int exitTarget);
+    // Russian display text for a fixed ssh port-move failure token.
+    Q_INVOKABLE QString sshPortMoveErrorText(const QString &token) const;
 private:
     void savePairCredentials();
     bool restorePairCredentials(const QString &pair);
     bool restorePairCredentialsProbe(const QString &pair) const;
     void publishAdminRecoveryIfNeeded();
+    // Auto-trigger of the saved port-move plan: only pending nodes, never a
+    // failed one (a failure retries through the explicit management action).
+    void applySshPortMoveIfNeeded(bool retryFailed = false);
+    // Worker-thread half of the port move: updates the stored credentials
+    // and the journal's reviewed endpoint port, then marshals the in-memory
+    // credentials to the GUI thread. Empty return means persisted.
+    bool persistSshPortRole(const QString &pair, bool exitNode, int port);
     // Refusals are user-visible text and are logged verbatim, so the exact
     // cause is readable from the client log without screen sharing.
     QString recoverInternal(const QString &pairId, const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
@@ -237,5 +260,8 @@ private:
     // Pair-wide AmneziaDNS toggle state (Services tab).
     bool m_dnsBusy = false;
     QString m_dnsError;
+    // SSH port-move worker is in flight (GUI thread flag; the runnable
+    // itself runs on the serialized m_pool like every other SSH action).
+    bool m_sshPortMoveRunning = false;
 };
 #endif

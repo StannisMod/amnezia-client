@@ -32,6 +32,12 @@ public:
     bool begin(SecureQSettings &settings);
     bool acknowledge(const TwoHopOperation &expected, const QString &requestDigest,
         const QString &receiptDigest, SecureQSettings &settings);
+    // Rewrites one reviewed endpoint's SSH port after the verified port move
+    // (dual -> finalize) of a completed pair. Full fromJson round-trip and
+    // the same compare-before-write discipline as every other journal write;
+    // refuses out-of-range ports and records that changed since this
+    // instance was loaded. Idempotent when the port already matches.
+    bool updateReviewedPort(bool exitNode, int port, SecureQSettings &settings);
     bool requestRemoval(SecureQSettings &settings);
     bool persistInitial(SecureQSettings &settings);
 private:

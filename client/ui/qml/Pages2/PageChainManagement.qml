@@ -23,6 +23,35 @@ PageType {
     readonly property bool hasPair: TwoHopInstallController.pairId.length > 0
     readonly property bool terminal: TwoHopInstallController.phase === "complete"
                                      || TwoHopInstallController.phase === "removed"
+    // Live port-move state from the controller (re-read on every changed()).
+    readonly property var sshPortMove: TwoHopInstallController.sshPortMoveStatus
+    function sshPortMoveLineText() {
+        const status = root.sshPortMove
+        if (!status || status.pairId === undefined)
+            return ""
+        if (status.running === true)
+            return qsTranslate("PageSetupWizardTwoHop", "Moving the nodes' SSH ports to high ports…")
+        if (status.allFinalized === true)
+            return qsTranslate("PageSetupWizardTwoHop", "SSH ports moved off 22: intermediate node %1, exit node %2.")
+                .arg(status.entry.to).arg(status.exit.to)
+        const describe = function(node, role) {
+            if (!node || !node.enabled)
+                return ""
+            if (node.state === "failed")
+                return qsTranslate("PageSetupWizardTwoHop", "%1: %2").arg(role)
+                    .arg(TwoHopInstallController.sshPortMoveErrorText(node.failure))
+            if (node.state === "finalized")
+                return qsTranslate("PageSetupWizardTwoHop", "%1 moved to port %2.").arg(role).arg(node.to)
+            return qsTranslate("PageSetupWizardTwoHop", "%1 will move to port %2 after the chain completes.")
+                .arg(role).arg(node.to)
+        }
+        const parts = []
+        const entryText = describe(status.entry, qsTranslate("PageSetupWizardTwoHop", "Intermediate node"))
+        const exitText = describe(status.exit, qsTranslate("PageSetupWizardTwoHop", "Exit node"))
+        if (entryText.length > 0) parts.push(entryText)
+        if (exitText.length > 0) parts.push(exitText)
+        return parts.join("\n")
+    }
     function restorePublicPair() {
         if (root.hasPair && !TwoHopInstallController.hasCredentials) {
             const saved = TwoHopInstallController.publicPair
@@ -463,6 +492,37 @@ PageType {
                 enabled: !TwoHopInstallController.busy && !TwoHopInstallController.diagnosticPending
                 text: qsTranslate("PageSetupWizardTwoHop", "Refresh intermediate node and hop diagnostics")
                 onClicked: TwoHopInstallController.refreshDiagnostic()
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                visible: root.hasPair && TwoHopInstallController.hasCredentials
+                         && root.sshPortMoveLineText().length > 0
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: AmneziaStyle.color.textPrimary
+                text: root.sshPortMoveLineText()
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                objectName: "twoHopPortMoveButton"
+                // Offered exactly while a reviewed port is still the
+                // scanner-exposed 22 and no finalized plan covers it; a
+                // failed move stays retryable here (never a dead end).
+                visible: root.hasPair && TwoHopInstallController.hasCredentials
+                         && (root.sshPortMove.offered === true || root.sshPortMove.running === true)
+                enabled: !TwoHopInstallController.busy && !TwoHopInstallController.sshPortMoveRunning
+                text: root.sshPortMove.running === true
+                      ? qsTranslate("PageSetupWizardTwoHop", "Moving SSH ports…")
+                      : (root.sshPortMove.entry !== undefined
+                         ? qsTranslate("PageSetupWizardTwoHop", "Retry the SSH port move")
+                         : qsTranslate("PageSetupWizardTwoHop", "Move SSH ports off 22"))
+                onClicked: {
+                    if (!TwoHopInstallController.requestSshPortMove(0, 0))
+                        root.localError = TwoHopInstallController.error.length > 0
+                                          ? "" : qsTranslate("PageSetupWizardTwoHop", "Cannot start the SSH port move now. Retry.")
+                }
             }
             NotificationType {
                 Layout.fillWidth: true

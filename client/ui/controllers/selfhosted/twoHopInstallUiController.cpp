@@ -8,10 +8,12 @@
 #include <QJsonDocument>
 #include <QCryptographicHash>
 #include <QCoreApplication>
+#include <QRandomGenerator>
 #include <condition_variable>
 #include <chrono>
 #include <mutex>
 #include "core/controllers/selfhosted/importController.h"
+#include "core/controllers/selfhosted/twoHopSshPortMove.h"
 #include "core/utils/constants/protocolConstants.h"
 #include "secureQSettings.h"
 
@@ -130,7 +132,8 @@ bool TwoHopInstallUiController::restorePairCredentials(const QString &pair)
 bool TwoHopInstallUiController::installWithCredentials(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials,
     const QString &entryProtocol, const QString &exitProtocol, int entryPort, int exitPort,
     const QString &wan, const QString &entryOpenVpnTransport, const QString &exitOpenVpnTransport,
-    bool entryHeaderProtection, bool exitHeaderProtection, const QJsonArray &exitResolvers)
+    bool entryHeaderProtection, bool exitHeaderProtection, const QJsonArray &exitResolvers,
+    int entrySshPortTarget, int exitSshPortTarget)
 {
     if (m_busy || replacementQueued() || (!m_pairId.isEmpty() && phase() != "removed"))
         return false;
@@ -171,7 +174,8 @@ bool TwoHopInstallUiController::installWithCredentials(const QJsonObject &entryC
     emit changed();
     m_pool.start(QRunnable::create([this, entry = *entry, exit = *exit, entryProtocol, exitProtocol,
                                     entryPort, exitPort, wan, entryOpenVpnTransport, exitOpenVpnTransport,
-                                    entryHeaderProtection, exitHeaderProtection, exitResolvers] {
+                                    entryHeaderProtection, exitHeaderProtection, exitResolvers,
+                                    entrySshPortTarget, exitSshPortTarget] {
         // Trust on first use: identities are pinned here and verified on every
         // subsequent connection; the user never reviews fingerprints manually.
         const auto first = PinnedSshSession::discover(entry.hostName, entry.port);
@@ -179,7 +183,8 @@ bool TwoHopInstallUiController::installWithCredentials(const QJsonObject &entryC
         if (m_stopping->load()) return;
         QMetaObject::invokeMethod(this, [this, first, second, entryProtocol, exitProtocol,
                                          entryPort, exitPort, wan, entryOpenVpnTransport, exitOpenVpnTransport,
-                                         entryHeaderProtection, exitHeaderProtection, exitResolvers] {
+                                         entryHeaderProtection, exitHeaderProtection, exitResolvers,
+                                         entrySshPortTarget, exitSshPortTarget] {
             m_busy = false;
             if (!first.valid() || !second.valid()) {
                 finish(tr("Cannot discover both SSH identities."));
@@ -191,6 +196,19 @@ bool TwoHopInstallUiController::installWithCredentials(const QJsonObject &entryC
                                entryOpenVpnTransport, exitOpenVpnTransport,
                                entryHeaderProtection, exitHeaderProtection, exitResolvers))
                 finish(tr("Cannot save this installation. Check the selected settings."));
+            else if (entrySshPortTarget > 0 || exitSshPortTarget > 0) {
+                // Durable port-move plan for the pair just created: it runs
+                // automatically once the chain completes. A refused plan
+                // (bad target port) is honest and non-fatal - the install
+                // itself never depends on the move.
+                const auto plan = TwoHopSshPortMove::create(m_pairId,
+                    entrySshPortTarget > 0 ? std::optional<int>(m_entry.port) : std::optional<int>(),
+                    entrySshPortTarget,
+                    exitSshPortTarget > 0 ? std::optional<int>(m_exit.port) : std::optional<int>(),
+                    exitSshPortTarget);
+                if (!plan || !TwoHopSshPortMove::save(*plan, *m_settings))
+                    qWarning("Two-hop SSH port move plan refused: invalid target port");
+            }
             emit changed();
         }, Qt::QueuedConnection);
     }));
@@ -294,6 +312,227 @@ QJsonObject TwoHopInstallUiController::adminShareConfig() const
         return {};
     return {{"type", "amnezia_two_hop_admin"}, {"version", 1}, {"pairId", m_pairId},
             {"entry", credentialsJson(m_entry)}, {"exit", credentialsJson(m_exit)}};
+}
+
+bool TwoHopInstallUiController::persistSshPortRole(const QString &pair, bool exitNode, int port)
+{
+    // Worker-thread half of the port move. The stored pair credentials and
+    // the journal's reviewed endpoint are the durable truth every future
+    // session open compares against; the in-memory copy follows via a
+    // queued invocation. Both writes are compare-before-write and
+    // idempotent, so a replay after an interrupted move converges.
+    const auto key = "Conf/twoHopCredentials/" + pair;
+    const auto stored = QJsonDocument::fromJson(m_settings->value(key).toByteArray()).object();
+    if (stored.value("version").toInt() != 1)
+        return false;
+    auto entry = stored.value("entry").toObject(), exit = stored.value("exit").toObject();
+    auto &node = exitNode ? exit : entry;
+    node.insert("port", port);
+    const QJsonObject updated {{"version", 1}, {"entry", entry}, {"exit", exit}};
+    if (!credentials(updated.value("entry").toObject()) || !credentials(updated.value("exit").toObject()))
+        return false;
+    const auto bytes = QJsonDocument(updated).toJson(QJsonDocument::Compact);
+    m_settings->setValue(key, bytes);
+    if (!m_settings->sync() || m_settings->value(key).toByteArray() != bytes)
+        return false;
+    auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
+    if (!journal || !journal->updateReviewedPort(exitNode, port, *m_settings))
+        return false;
+    QMetaObject::invokeMethod(this, [this, pair, exitNode, port] {
+        if (pair != m_pairId)
+            return;
+        auto &creds = exitNode ? m_exit : m_entry;
+        if (creds.isValid() && creds.port != port) {
+            creds.port = port;
+            emit changed();
+        }
+    }, Qt::QueuedConnection);
+    return true;
+}
+
+void TwoHopInstallUiController::applySshPortMoveIfNeeded(bool retryFailed)
+{
+    if (m_busy || m_sshPortMoveRunning || m_pairId.isEmpty() || !hasCredentials())
+        return;
+    if (phase() != "complete")
+        return;
+    const auto plan = TwoHopSshPortMove::load(m_pairId, *m_settings);
+    if (!plan || plan->allFinalized() || !plan->anyWork())
+        return;
+    m_sshPortMoveRunning = true;
+    emit changed();
+    const auto pair = m_pairId;
+    m_pool.start(QRunnable::create([this, pair, plan = *plan, retryFailed,
+                                    entryCreds = m_entry, exitCreds = m_exit,
+                                    entryPin = m_entryPin, exitPin = m_exitPin] {
+        auto live = plan;
+        std::unique_ptr<PinnedSshSession> sessions[2];
+        for (bool exitNode : {false, true}) {
+            auto &node = exitNode ? live.exit : live.entry;
+            if (!node.enabled || node.state == QStringLiteral("finalized"))
+                continue;
+            if (!retryFailed && node.state == QStringLiteral("failed"))
+                continue;
+            if (m_stopping->load())
+                break;
+            const auto &creds = exitNode ? exitCreds : entryCreds;
+            const auto &pin = exitNode ? exitPin : entryPin;
+            auto session = std::make_unique<PinnedSshSession>();
+            auto openError = session->connect(creds, pin);
+            if (!openError.isEmpty() && openError == QLatin1String("connection_failed")
+                && node.from != creds.port) {
+                // Heal a half-finished move: the stored port may point at the
+                // target while the listener rolled back to the original. With
+                // both ports of this operation known, probe the other one and
+                // make the stored port follow the port that actually answers.
+                auto alternate = creds;
+                alternate.port = node.from;
+                if (session->connect(alternate, pin).isEmpty()) {
+                    openError.clear();
+                    persistSshPortRole(pair, exitNode, node.from);
+                }
+            }
+            if (!openError.isEmpty()) {
+                node.state = QStringLiteral("failed");
+                node.failure = TwoHopSshPortMove::connectFailureToken(openError);
+                continue;
+            }
+            TwoHopPinnedTransport transport(*session);
+            const auto failure = TwoHopSshPortMove::runNode(live, exitNode, *m_settings, transport,
+                [&](int port) { return persistSshPortRole(pair, exitNode, port); },
+                [&](int port) {
+                    auto target = creds;
+                    target.port = port;
+                    PinnedSshSession probe;
+                    return probe.connect(target, pin);
+                });
+            sessions[exitNode ? 1 : 0] = std::move(session);
+            if (failure.isEmpty()) {
+                node.state = QStringLiteral("finalized");
+                node.failure.clear();
+            } else {
+                node.state = QStringLiteral("failed");
+                node.failure = failure;
+                qWarning().noquote() << "Two-hop SSH port move failed:"
+                                     << (exitNode ? "exit" : "entry") << node.failure;
+            }
+        }
+        TwoHopSshPortMove::save(live, *m_settings);
+        // Hygiene only: with every enabled node finalized, the staged worker
+        // transfers of this operation have no future replay to serve.
+        if (live.allFinalized()) {
+            const auto bundle = TwoHopWorkerBundle::packaged();
+            for (bool exitNode : {false, true}) {
+                auto &session = sessions[exitNode ? 1 : 0];
+                if (!bundle || !session)
+                    continue;
+                TwoHopPinnedTransport transport(*session);
+                bundle->cleanRoleTransfers(pair, exitNode ? "exit" : "entry", *m_settings, transport);
+            }
+        }
+        if (m_stopping->load())
+            return;
+        QMetaObject::invokeMethod(this, [this, pair] {
+            if (pair == m_pairId) {
+                m_sshPortMoveRunning = false;
+                emit changed();
+            }
+        }, Qt::QueuedConnection);
+    }));
+}
+
+bool TwoHopInstallUiController::requestSshPortMove(int entryTarget, int exitTarget)
+{
+    if (m_busy || m_sshPortMoveRunning || m_pairId.isEmpty() || !hasCredentials()) {
+        finish(tr("The SSH port move needs a completed chain with saved logins on this device."));
+        return false;
+    }
+    if (phase() != "complete") {
+        finish(tr("The SSH port move is available only for a completed chain."));
+        return false;
+    }
+    auto plan = TwoHopSshPortMove::load(m_pairId, *m_settings);
+    if (!plan) {
+        // No saved plan (chain installed by an older build, or the wizard
+        // move was declined): pick a random high port for every node still
+        // listening on the scanner-exposed reviewed port. A user-chosen
+        // non-standard port is respected as-is - nothing to move there.
+        const auto random = [] { return QRandomGenerator::global()->bounded(20000, 60001); };
+        const auto pick = [&](const ServerCredentials &creds, int target) {
+            if (target > 0)
+                return target;
+            return creds.port == 22 ? random() : 0;
+        };
+        const auto entry = pick(m_entry, entryTarget), exit = pick(m_exit, exitTarget);
+        plan = TwoHopSshPortMove::create(m_pairId,
+            entry > 0 ? std::optional<int>(m_entry.port) : std::optional<int>(), entry,
+            exit > 0 ? std::optional<int>(m_exit.port) : std::optional<int>(), exit);
+        if (!plan) {
+            finish(tr("Both nodes already use a non-standard SSH port; there is nothing to move."));
+            return false;
+        }
+        if (!TwoHopSshPortMove::save(*plan, *m_settings)) {
+            finish(tr("Cannot save the SSH port move plan for this chain. Retry."));
+            return false;
+        }
+    }
+    applySshPortMoveIfNeeded(true);
+    return true;
+}
+
+QVariantMap TwoHopInstallUiController::sshPortMoveStatus() const
+{
+    QVariantMap status {{QStringLiteral("running"), m_sshPortMoveRunning},
+        {QStringLiteral("pairId"), m_pairId}};
+    const auto node = [](const TwoHopSshPortNode &value) {
+        return QVariantMap {{QStringLiteral("enabled"), value.enabled},
+            {QStringLiteral("from"), value.from}, {QStringLiteral("to"), value.to},
+            {QStringLiteral("state"), value.state}, {QStringLiteral("failure"), value.failure}};
+    };
+    const auto plan = m_pairId.isEmpty() ? std::nullopt : TwoHopSshPortMove::load(m_pairId, *m_settings);
+    if (plan) {
+        status.insert(QStringLiteral("entry"), node(plan->entry));
+        status.insert(QStringLiteral("exit"), node(plan->exit));
+        status.insert(QStringLiteral("allFinalized"), plan->allFinalized());
+    }
+    // The management page offers the move exactly when a reviewed port is
+    // still the scanner-exposed 22 and no finalized plan covers it.
+    const bool offered = plan ? !plan->allFinalized()
+        : (m_entry.isValid() && m_exit.isValid() && (m_entry.port == 22 || m_exit.port == 22));
+    status.insert(QStringLiteral("offered"), offered && phase() == "complete" && !m_sshPortMoveRunning);
+    return status;
+}
+
+QString TwoHopInstallUiController::sshPortMoveErrorText(const QString &token) const
+{
+    // Fixed tokens only - never remote text, never libssh strings.
+    if (token == QLatin1String("connect"))
+        return tr("Cannot connect to the node over SSH. Check the network and retry.");
+    if (token == QLatin1String("connect-auth"))
+        return tr("The node refused the SSH login. Check the saved logins and retry.");
+    if (token == QLatin1String("connect-host-key"))
+        return tr("The node's SSH host key changed. Connect manually and check the server before retrying.");
+    if (token == QLatin1String("target-unreachable"))
+        return tr("The new SSH port does not answer from your provider. The move was cancelled; "
+                  "the chain keeps working on the current port.");
+    if (token == QLatin1String("target-host-key-changed"))
+        return tr("A different host key answers on the new port. The move was cancelled; "
+                  "the chain keeps working on the current port.");
+    if (token == QLatin1String("target-authentication-failed"))
+        return tr("The login was refused on the new port. The move was cancelled; "
+                  "the chain keeps working on the current port.");
+    if (token == QLatin1String("target-key-decryption"))
+        return tr("The saved SSH key cannot be decrypted for the new port. The move was cancelled; "
+                  "the chain keeps working on the current port.");
+    if (token == QLatin1String("target-identity"))
+        return tr("The reviewed node identity does not match the new port. The move was cancelled.");
+    if (token == QLatin1String("persist"))
+        return tr("Cannot save the new SSH port on this device. Retry; the retry is safe.");
+    if (token == QLatin1String("record"))
+        return tr("Cannot record the finished port move. Retry; the retry is safe.");
+    // staging, transport, worker: the server-side phase failed after the
+    // worker restored the previous listener.
+    return tr("The port move failed on the server; the previous port still works. Retry later.");
 }
 
 bool TwoHopInstallUiController::importAdminShare(const QJsonObject &config)
@@ -428,6 +667,7 @@ QString TwoHopInstallUiController::attachInternal(const QJsonObject &entryCreden
             m_error.clear();
             emit changed();
             publishAdminRecoveryIfNeeded();
+            applySshPortMoveIfNeeded();
             // Every attached administrator gets a working connection: issue
             // and import this device's profile automatically when none exists.
             if (m_importer->twoHopDeviceSnapshot(pair).isEmpty()) {
@@ -984,8 +1224,15 @@ QString twoHopStepError(const std::optional<TwoHopDeploymentJournal> &journal,
 
 void TwoHopInstallUiController::advance()
 {
-    if (m_busy || m_pairId.isEmpty())
+    if (m_busy || m_pairId.isEmpty()) {
+        // Unreachable through the visible controls (buttons are disabled
+        // while busy and hidden without a pair); only automation timers or
+        // a click race can land here. Refusing is correct for them, but
+        // never as a fully silent no-op: the cause stays readable in logs.
+        qWarning("Two-hop advance refused: busy=%d, pair-empty=%d",
+                 int(m_busy), int(m_pairId.isEmpty()));
         return;
+    }
     // Every UI route (timer, retry, direct invocation) meets the same guard.
     // A destroyed production connection owner must not turn this into fail-open.
     if (m_requireDisconnected && (!m_connections || !m_connections->reserveDeployment(this))) {
@@ -1093,8 +1340,11 @@ void TwoHopInstallUiController::advance()
                 finish(result.error == ErrorCode::NoError || removing ? QString()
                     : twoHopStepError(current, result));
                 // The pair just became (or already is) complete: make sure the
-                // public admin-recovery record exists on the entry host.
+                // public admin-recovery record exists on the entry host, and
+                // run the saved SSH port-move plan (pending nodes only; a
+                // failure retries through the management action).
                 publishAdminRecoveryIfNeeded();
+                applySshPortMoveIfNeeded();
                 // Mirror the standard installer: completion is announced
                 // (notification + exit), never a silent progress screen.
                 if (!wasComplete && current && current->operation().step == TwoHopOperation::Step::Complete)
@@ -1249,6 +1499,9 @@ bool TwoHopInstallUiController::selectPair(const QString &pair)
     m_pairId = pair;
     restorePairCredentials(pair);
     emit changed();
+    // Opening the management page resumes a port move interrupted mid-way
+    // (pending nodes only - failures retry through the explicit action).
+    applySshPortMoveIfNeeded();
     return true;
 }
 

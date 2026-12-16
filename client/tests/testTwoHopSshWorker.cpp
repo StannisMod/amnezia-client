@@ -15,6 +15,7 @@
 #include "core/controllers/selfhosted/twoHopDeploymentJournal.h"
 #include "core/controllers/selfhosted/twoHopDeploymentCoordinator.h"
 #include "core/controllers/selfhosted/twoHopPrerequisites.h"
+#include "core/controllers/selfhosted/twoHopSshPortMove.h"
 #include <QElapsedTimer>
 #include "core/controllers/selfhosted/importController.h"
 #include "core/controllers/selfhosted/exportController.h"
@@ -35,6 +36,18 @@ namespace {
 QString digest(const QByteArray &bytes)
 {
     return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+
+// Worker roster size, derived from the packaged manifest so adding a module
+// updates the expectations instead of failing four hardcoded counts.
+int bundleRosterSize()
+{
+    QFile manifest(QStringLiteral(":/server_scripts/two_hop/modules.json"));
+    if (!manifest.open(QIODevice::ReadOnly))
+        return -1;
+    const auto roster = QJsonDocument::fromJson(manifest.readAll()).object()
+                            .value(QStringLiteral("bundle")).toArray();
+    return roster.size();
 }
 
 QString publicCommandSource(const QString &command)
@@ -104,6 +117,11 @@ public:
     QByteArray stderrTail;
     bool complete = false;
     bool buildFailed = false;
+    // ssh_port_job behaviour: converged phases report complete with the
+    // listener set implied by the request; toggling these off simulates a
+    // phase that cannot converge (the worker then self-heals server-side).
+    bool portDualConverges = true;
+    bool portFinalizeConverges = true;
     std::function<void()> onCommand;
     std::function<void(const QString &)> onUpload;
     ErrorCode uploadError = ErrorCode::NoError;
@@ -156,9 +174,41 @@ public:
         } else if (command.contains("--clean-transfer")) {
             receipt = {{"version", 1}, {"directory", directory()}, {"cleaned", true}};
         } else if (command.contains("--request-digest")) {
-            receipt = {{"version", 1}, {"directory", directory()}, {"uid", 1000}, {"complete", existing}};
+            // Echo the digest the caller actually staged with: flows built
+            // around this plan pass plan.requestDigest(), the port-move flow
+            // passes its own phaseless operation digest.
+            const QString passed = command.section("--request-digest ", 1).section(' ', 0, 0).trimmed();
+            receipt = {{"version", 1},
+                       {"directory", "/tmp/amnezia-two-hop-1000-" + passed}, {"uid", 1000}, {"complete", existing}};
             if (corrupt == "path")
                 receipt.insert("directory", "/tmp/unsafe';echo injected");
+        } else if (command.contains("ssh_port_job.py")) {
+            const auto encoded = command.section("--request-base64 ", 1).trimmed();
+            auto token = encoded;
+            token.remove('\'');
+            const auto raw = QByteArray::fromBase64(token.toLatin1());
+            const auto request = QJsonDocument::fromJson(raw).object();
+            for (const auto &field : {"version", "pairId", "operationId", "revision", "step", "phase"})
+                receipt.insert(field, request.value(field));
+            receipt.insert("requestDigest", corrupt == "port-digest" ? QString(64, '0') : digest(raw));
+            const auto phase = request.value("phase").toString();
+            const bool converged = phase == "dual" ? portDualConverges
+                : phase == "finalize" ? portFinalizeConverges : true;
+            QJsonArray ports;
+            if (converged) {
+                if (phase == "dual") {
+                    ports.append(request.value("currentPort"));
+                    ports.append(request.value("targetPort"));
+                } else if (phase == "finalize") {
+                    ports.append(request.value("targetPort"));
+                } else {
+                    ports.append(request.value("currentPort"));
+                }
+            } else {
+                ports.append(request.value("currentPort"));
+            }
+            receipt.insert("complete", converged);
+            receipt.insert("ports", ports);
         } else if (command.contains("--manifest-base64")) {
             const QString base = "/opt/amnezia/two-hop/" + plan.pairId();
             receipt = {{"version", 1}, {"pairId", plan.pairId()}, {"bundleDigest", plan.bundleDigest()},
@@ -298,6 +348,217 @@ private slots:
         QCOMPARE(reviewedSshRetryDelayMs(false, 2), -1);
         QCOMPARE(reviewedSshRetryDelayMs(true, -1), -1);
         QCOMPARE(reviewedSshRetryDelayMs(false, 99), -1);
+    }
+
+    void sshPortMovePlanIsStrictlyValidatedAndDurable()
+    {
+        // Measured 2026-12-16: scanner noise on port 22 correlated with
+        // hour-long new-flow blackholes, so completed pairs move their SSH
+        // listener to a high port. The plan record is the durable contract:
+        // strict shapes in, strict shapes out - a hostile or damaged
+        // settings blob must never load, and save() must never write a
+        // record load() would reject.
+        SecureQSettings settings("TwoHopWorkerTest", "ssh-port-plan", nullptr, false);
+        const QString pair = operation().topology.id;
+        QVERIFY(!TwoHopSshPortMove::create(pair, {}, 0, {}, 0)); // nothing to do
+        QVERIFY(!TwoHopSshPortMove::create(pair, 22, 22, {}, 0)); // target == reviewed port
+        QVERIFY(!TwoHopSshPortMove::create(pair, 22, 1023, {}, 0)); // privileged target
+        QVERIFY(!TwoHopSshPortMove::create(pair, 22, 70000, {}, 0));
+        QVERIFY(!TwoHopSshPortMove::create(pair, 0, 41963, {}, 0)); // bad reviewed port
+        QVERIFY(!TwoHopSshPortMove::create("not-a-uuid", 22, 41963, {}, 0));
+        const auto plan = TwoHopSshPortMove::create(pair, 22, 41963, 22, 51000);
+        QVERIFY(plan);
+        QVERIFY(plan->entry.enabled && plan->exit.enabled);
+        QVERIFY(!plan->allFinalized());
+        QCOMPARE(plan->entry.from, 22);
+        QCOMPARE(plan->entry.to, 41963);
+        QCOMPARE(plan->exit.to, 51000);
+        QVERIFY(!plan->operationId.isEmpty());
+        QVERIFY(TwoHopSshPortMove::save(*plan, settings));
+        const auto loaded = TwoHopSshPortMove::load(pair, settings);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->operationId, plan->operationId);
+        QCOMPARE(loaded->entry.to, 41963);
+        QVERIFY(!TwoHopSshPortMove::load("11223344-5566-7788-9900-aabbccddffff", settings));
+        // An unknown failure token is refused on load and on save.
+        {
+            auto damaged = *plan;
+            damaged.entry.state = QStringLiteral("failed");
+            damaged.entry.failure = QStringLiteral("free-text-from-a-hostile-settings-blob");
+            QVERIFY(!TwoHopSshPortMove::save(damaged, settings));
+        }
+        {
+            auto finalized = *plan;
+            finalized.entry.state = QStringLiteral("finalized");
+            finalized.exit.state = QStringLiteral("finalized");
+            QVERIFY(TwoHopSshPortMove::save(finalized, settings));
+            const auto done = TwoHopSshPortMove::load(pair, settings);
+            QVERIFY(done);
+            QVERIFY(done->allFinalized());
+        }
+    }
+
+    void sshPortMoveRunNodePersistsOnlyAfterVerifiedDual()
+    {
+        // The only safe order, measured on a live flapping host: dual-listen,
+        // verify the target from the client, persist the new port while both
+        // ports still answer, then drop the scanner-exposed port. A lost
+        // reply or an interrupted run at any point must leave the stored
+        // port pointing at a listening port.
+        SecureQSettings settings("TwoHopWorkerTest", "ssh-port-run", nullptr, false);
+        const auto plan = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(plan);
+        const QString pair = plan->pairId();
+        auto move = TwoHopSshPortMove::create(pair, 22, 41963, {}, 0);
+        QVERIFY(move);
+        QVERIFY(TwoHopSshPortMove::save(*move, settings));
+        Transport<TwoHopEntryPlan> transport(*plan);
+        QStringList persisted;
+        int verifiedTarget = 0;
+        const auto persist = [&](int port) {
+            persisted.append(QString::number(port));
+            return true;
+        };
+        const auto verify = [&](int port) {
+            verifiedTarget = port;
+            return QString();
+        };
+        QCOMPARE(TwoHopSshPortMove::runNode(*move, false, settings, transport, persist, verify), QString());
+        // The staged bundle carries the worker, the listener moved in exactly
+        // two worker phases, and the new port was persisted once - between
+        // dual and finalize, never before the outside verification.
+        bool workerUploaded = false;
+        for (auto it = transport.uploads.cbegin(); it != transport.uploads.cend(); ++it)
+            if (it.key().endsWith(QStringLiteral("/ssh_port_job.py")))
+                workerUploaded = true;
+        QVERIFY(workerUploaded);
+        int jobInvocations = 0;
+        for (const auto &command : transport.commands)
+            if (command.contains("ssh_port_job.py"))
+                ++jobInvocations;
+        QCOMPARE(jobInvocations, 2);
+        QCOMPARE(verifiedTarget, 41963);
+        QVERIFY(persisted == QStringList {QStringLiteral("41963")});
+        const auto stored = TwoHopSshPortMove::load(pair, settings);
+        QVERIFY(stored);
+        QCOMPARE(stored->entry.state, QStringLiteral("finalized"));
+        QVERIFY(stored->entry.failure.isEmpty());
+        // A finalized node is a no-op on retry: no worker runs again.
+        const int commandsBefore = transport.commands.size();
+        QCOMPARE(TwoHopSshPortMove::runNode(*stored, false, settings, transport, persist, verify), QString());
+        QCOMPARE(transport.commands.size(), commandsBefore);
+        QVERIFY(persisted == QStringList {QStringLiteral("41963")});
+    }
+
+    void sshPortMoveFailuresRevertPersistAndStayNonFatal()
+    {
+        // Every failure path must end with the stored port pointing at a
+        // listening port and the node still recoverable: the worker
+        // self-heals the listener, runNode reverts any persisted port, and
+        // the chain itself never depended on the move.
+        SecureQSettings settings("TwoHopWorkerTest", "ssh-port-failures", nullptr, false);
+        const auto entry = TwoHopEntryPlan::create(operation(), gateway(), runtime());
+        QVERIFY(entry);
+        const QString pair = entry->pairId();
+        QStringList persisted;
+        const auto scenario = [&](bool finalizeConverges, const std::function<QString(int)> &verify,
+            const std::function<bool(int)> &persist, const QString &expected,
+            const QStringList &expectedPersisted, int expectedJobs) {
+            auto move = TwoHopSshPortMove::create(pair, 22, 41963, {}, 0);
+            QVERIFY(move);
+            QVERIFY(TwoHopSshPortMove::save(*move, settings));
+            Transport<TwoHopEntryPlan> transport(*entry);
+            transport.portFinalizeConverges = finalizeConverges;
+            persisted.clear();
+            QCOMPARE(TwoHopSshPortMove::runNode(*move, false, settings, transport, persist, verify), expected);
+            QCOMPARE(persisted, expectedPersisted);
+            int jobInvocations = 0;
+            for (const auto &command : transport.commands)
+                if (command.contains("ssh_port_job.py"))
+                    ++jobInvocations;
+            QCOMPARE(jobInvocations, expectedJobs);
+            const auto stored = TwoHopSshPortMove::load(pair, settings);
+            QVERIFY(stored);
+            QVERIFY(stored->entry.state != QStringLiteral("finalized"));
+        };
+        const auto recording = [&](int port) {
+            persisted.append(QString::number(port));
+            return true;
+        };
+        const auto refusing = [&](int) { return false; };
+        const auto reachable = [](int) { return QString(); };
+
+        // 1. The target port does not answer from the client: rollback, and
+        // nothing was ever persisted.
+        scenario(true, [](int) { return QStringLiteral("connection_failed"); }, recording,
+            QStringLiteral("target-unreachable"), {}, 2);
+        // Host-key mismatch on the new port is its own fixed token.
+        scenario(true, [](int) { return QStringLiteral("host_key_changed"); }, recording,
+            QStringLiteral("target-host-key-changed"), {}, 2);
+        // 2. The finalize does not converge: the worker restored the old
+        // port, so the persisted target is reverted to it.
+        scenario(false, reachable, recording, QStringLiteral("worker"),
+            QStringList {QStringLiteral("41963"), QStringLiteral("22")}, 3);
+        // 3. The local persist refuses: rollback, nothing stuck.
+        scenario(true, reachable, refusing, QStringLiteral("persist"), {}, 2);
+        // 4. A corrupt worker receipt: fixed worker token, rollback attempted.
+        {
+            auto move = TwoHopSshPortMove::create(pair, 22, 41963, {}, 0);
+            QVERIFY(move);
+            QVERIFY(TwoHopSshPortMove::save(*move, settings));
+            Transport<TwoHopEntryPlan> transport(*entry);
+            transport.corrupt = QStringLiteral("port-digest");
+            persisted.clear();
+            QCOMPARE(TwoHopSshPortMove::runNode(*move, false, settings, transport, recording, reachable),
+                QStringLiteral("worker"));
+            QVERIFY(persisted.isEmpty());
+            int jobInvocations = 0;
+            for (const auto &command : transport.commands)
+                if (command.contains("ssh_port_job.py"))
+                    ++jobInvocations;
+            QCOMPARE(jobInvocations, 2);
+        }
+    }
+
+    void journalReviewedPortUpdateRoundTripsStrictly()
+    {
+        // The journal's reviewed endpoint is what every resume attempt and
+        // refusal message compares against; the port move must update it
+        // with the same compare-before-write discipline as every other
+        // journal write, or the next resume would refuse the moved port as
+        // an endpoint change.
+        SecureQSettings settings("TwoHopWorkerTest", "journal-port", nullptr, false);
+        const ServerCredentials entry {"entry.test", "root", "SYNTHETIC-ENTRY-SSH-SECRET", 22};
+        const ServerCredentials exitNode {"exit.test", "root", "SYNTHETIC-EXIT-SSH-SECRET", 22};
+        const SshIdentity entryPin {"192.0.2.2",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'a').toBase64(QByteArray::OmitTrailingEquals)),
+            "ssh-ed25519", {}};
+        const SshIdentity exitPin {"192.0.2.100",
+            "SHA256:" + QString::fromLatin1(QByteArray(32, 'b').toBase64(QByteArray::OmitTrailingEquals)),
+            "ssh-ed25519", {}};
+        auto journal = TwoHopDeploymentJournal::create(operation().topology, entry, entryPin, exitNode, exitPin);
+        QVERIFY(journal);
+        QVERIFY(journal->persistInitial(settings));
+        QVERIFY(!journal->updateReviewedPort(false, 0, settings));
+        QVERIFY(!journal->updateReviewedPort(false, 70000, settings));
+        QVERIFY(journal->updateReviewedPort(false, 41963, settings));
+        auto reloaded = TwoHopDeploymentJournal::load(operation().topology.id, settings);
+        QVERIFY(reloaded);
+        QCOMPARE(reloaded->reviewedEndpoint(false).value("port").toInt(), 41963);
+        QCOMPARE(reloaded->reviewedEndpoint(true).value("port").toInt(), 22);
+        // Every other reviewed field is untouched.
+        QCOMPARE(reloaded->reviewedEndpoint(false).value("hostName").toString(), QStringLiteral("entry.test"));
+        QCOMPARE(reloaded->reviewedEndpoint(false).value("userName").toString(), QStringLiteral("root"));
+        // Idempotent when the port already matches; a stale instance that
+        // missed a concurrent write refuses instead of clobbering it.
+        QVERIFY(journal->updateReviewedPort(false, 41963, settings));
+        auto stale = TwoHopDeploymentJournal::load(operation().topology.id, settings);
+        QVERIFY(stale);
+        QVERIFY(reloaded->updateReviewedPort(true, 51000, settings));
+        QVERIFY(!stale->updateReviewedPort(true, 60000, settings));
+        const auto current = TwoHopDeploymentJournal::load(operation().topology.id, settings);
+        QVERIFY(current);
+        QCOMPARE(current->reviewedEndpoint(true).value("port").toInt(), 51000);
     }
 
     void sharedRotationBusyMembershipRemainsPendingWithoutExportAuthority()
@@ -2867,7 +3128,7 @@ private slots:
             QCOMPARE(result.error, ErrorCode::NoError);
             QVERIFY(!result.complete);
             // Worker roster (modules.json "bundle") + runtime-context.pending.
-            QCOMPARE(transport.uploads.size(), 23);
+            QCOMPARE(transport.uploads.size(), bundleRosterSize() + 1);
             QVERIFY(transport.uploads.contains(transport.directory() + "/xray_material.py"));
             QVERIFY(transport.uploads.contains(transport.directory() + "/openvpn_material.py"));
             QVERIFY(transport.uploads.value(transport.directory() + "/runtime-context.pending")
@@ -3006,7 +3267,7 @@ private slots:
                 retry.existing.append(file.key().section('/', -1));
         }
         // Worker roster (modules.json "bundle") module count.
-        QCOMPARE(retry.existing.size(), 22);
+        QCOMPARE(retry.existing.size(), bundleRosterSize());
         QVERIFY(retry.existing.contains("xray_material.py"));
         QVERIFY(retry.existing.contains("openvpn_material.py"));
         QCOMPARE(TwoHopSshWorker::prepareEntry(*plan, retry).error, ErrorCode::NoError);
@@ -3045,8 +3306,8 @@ private slots:
             retry.existing.append(file.key().section('/', -1));
         const auto resumed = TwoHopSshWorker::prepareEntry(*plan, retry);
         QCOMPARE(resumed.error, ErrorCode::NoError);
-        // 22 roster modules - 5 acknowledged + gateway.pending/request.pending.
-        QCOMPARE(retry.uploads.size(), 19);
+        // Roster modules - 5 acknowledged + gateway.pending/request.pending.
+        QCOMPARE(retry.uploads.size(), bundleRosterSize() - 5 + 2);
     }
 
     void rejectsNonpendingWrongStepPairProtocolOrUnpinnedImage()
@@ -3081,7 +3342,7 @@ private slots:
         QCOMPARE(result.error, ErrorCode::NoError);
         QVERIFY(!result.complete);
         // Worker roster (modules.json "bundle") + gateway.pending/request.pending.
-        QCOMPARE(transport.uploads.size(), 24);
+        QCOMPARE(transport.uploads.size(), bundleRosterSize() + 2);
         QVERIFY(transport.uploads.contains(transport.directory() + "/xray_material.py"));
         QVERIFY(transport.uploads.contains(transport.directory() + "/openvpn_material.py"));
         QVERIFY(transport.uploads.value(transport.directory() + "/gateway.pending").contains("SYNTHETIC-ADMIN-KEY"));

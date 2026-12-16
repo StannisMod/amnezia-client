@@ -209,6 +209,19 @@ bool TwoHopDeploymentJournal::requestRemoval(SecureQSettings &settings)
     return replace(next, settings);
 }
 
+bool TwoHopDeploymentJournal::updateReviewedPort(bool exitNode, int port, SecureQSettings &settings)
+{
+    if (port < 1 || port > 65535) return false;
+    auto next = *this;
+    auto &endpoint = exitNode ? next.m_exit : next.m_entry;
+    if (endpoint.value("port").toInt() == port) return true;
+    // Only the port field moves; every other reviewed value (hostName,
+    // userName, address, fingerprint, algorithm) stays exactly as reviewed,
+    // and the full fromJson replay still has to accept the record.
+    endpoint.insert("port", port);
+    return replace(next, settings);
+}
+
 SshIdentity TwoHopDeploymentJournal::reviewedIdentity(bool exit, const ServerCredentials &credentials) const
 {
     const auto &value = exit ? m_exit : m_entry;

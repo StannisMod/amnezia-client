@@ -39,6 +39,24 @@ ColumnLayout {
     }
     property int vpnPort: Number(vpnPortField.textField.text)
 
+    // The wizard offers to move this node's SSH listener off the scanner-
+    // exposed port 22 once the chain completes (measured 2026-12-16: scanner
+    // noise correlated with hour-long new-flow blackholes). The target is
+    // user-editable and prefilled with a random suggestion; a node already
+    // on a non-standard port is respected and never offered a move.
+    property bool offerPortMove: false
+    readonly property bool portMoveApplies: root.offerPortMove && root.endpointPort === 22
+
+    // 0 = no move for this node, -1 = invalid target (the wizard must show
+    // an error instead of silently skipping a checked feature), otherwise
+    // the target port.
+    function sshPortMoveTarget() {
+        if (!root.portMoveApplies)
+            return 0
+        var port = Number(portMoveTargetField.textField.text.trim())
+        return (port >= 1024 && port <= 65535) ? port : -1
+    }
+
     function credentials() {
         var hostText = host.textField.text.trim()
         var userText = user.textField.text.trim()
@@ -116,6 +134,17 @@ ColumnLayout {
         headerText: qsTr("SSH port")
         textField.text: "22"
         textField.validator: IntValidator { bottom: 1; top: 65535 }
+    }
+    TextFieldType {
+        id: portMoveTargetField
+        objectName: "twoHopPortMoveTarget"
+        Layout.fillWidth: true
+        visible: root.portMoveApplies
+        enabled: !root.locked
+        headerText: qsTr("New SSH port (after setup)")
+        helperText: qsTr("SSH moves to this port once the chain is installed, so scanners on port 22 stop mattering.")
+        textField.validator: IntValidator { bottom: 1024; top: 65535 }
+        Component.onCompleted: textField.text = String(20000 + Math.floor(Math.random() * 40000))
     }
     TextFieldType {
         id: secret

@@ -8576,6 +8576,50 @@ Step: %2</source>
         <source>Forget the saved chain</source>
         <translation>Забыть сохранённую цепочку</translation>
     </message>
+    <message>
+        <source>Move SSH off port 22 after setup (recommended)</source>
+        <translation>После установки убрать SSH с порта 22 (рекомендуется)</translation>
+    </message>
+    <message>
+        <source>Enter a valid new SSH port (1024–65535), or uncheck the port move.</source>
+        <translation>Введите корректный новый SSH-порт (1024–65535) или снимите галочку переноса порта.</translation>
+    </message>
+    <message>
+        <source>Moving the nodes' SSH ports to high ports…</source>
+        <translation>Переносим SSH-порты узлов на высокие порты…</translation>
+    </message>
+    <message>
+        <source>SSH ports moved off 22: intermediate node %1, exit node %2.</source>
+        <translation>SSH-порты убраны с 22: промежуточный узел — %1, выходной — %2.</translation>
+    </message>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>%1 moved to port %2.</source>
+        <translation>%1 перенесён на порт %2.</translation>
+    </message>
+    <message>
+        <source>%1 will move to port %2 after the chain completes.</source>
+        <translation>%1 перейдёт на порт %2 после завершения цепочки.</translation>
+    </message>
+    <message>
+        <source>Moving SSH ports…</source>
+        <translation>Переносим SSH-порты…</translation>
+    </message>
+    <message>
+        <source>Retry the SSH port move</source>
+        <translation>Повторить перенос SSH-порта</translation>
+    </message>
+    <message>
+        <source>Move SSH ports off 22</source>
+        <translation>Убрать SSH-порты с 22</translation>
+    </message>
+    <message>
+        <source>Cannot start the SSH port move now. Retry.</source>
+        <translation>Не удалось запустить перенос SSH-порта. Повторите.</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -8606,6 +8650,14 @@ Step: %2</source>
     <message>
         <source>VPN port</source>
         <translation>Порт VPN</translation>
+    </message>
+    <message>
+        <source>New SSH port (after setup)</source>
+        <translation>Новый порт SSH (после установки)</translation>
+    </message>
+    <message>
+        <source>SSH moves to this port once the chain is installed, so scanners on port 22 stop mattering.</source>
+        <translation>После установки цепочки SSH перейдёт на этот порт, и сканеры порта 22 перестанут иметь значение.</translation>
     </message>
 </context>
 <context>
@@ -8885,6 +8937,66 @@ Exit: %3
     <message>
         <source>DNS change is unavailable: this device lacks the chain state. Reopen this page or finish the chain removal first.</source>
         <translation>Изменение DNS недоступно: на этом устройстве нет состояния цепочки. Заново откройте эту страницу или сначала завершите удаление цепочки.</translation>
+    </message>
+    <message>
+        <source>The SSH port move needs a completed chain with saved logins on this device.</source>
+        <translation>Для переноса SSH-порта нужна завершённая цепочка с сохранёнными логинами на этом устройстве.</translation>
+    </message>
+    <message>
+        <source>The SSH port move is available only for a completed chain.</source>
+        <translation>Перенос SSH-порта доступен только для завершённой цепочки.</translation>
+    </message>
+    <message>
+        <source>Both nodes already use a non-standard SSH port; there is nothing to move.</source>
+        <translation>Оба узла уже используют нестандартный SSH-порт — переносить нечего.</translation>
+    </message>
+    <message>
+        <source>Cannot save the SSH port move plan for this chain. Retry.</source>
+        <translation>Не удалось сохранить план переноса SSH-порта для этой цепочки. Повторите.</translation>
+    </message>
+    <message>
+        <source>Cannot connect to the node over SSH. Check the network and retry.</source>
+        <translation>Не удалось подключиться к узлу по SSH. Проверьте сеть и повторите.</translation>
+    </message>
+    <message>
+        <source>The node refused the SSH login. Check the saved logins and retry.</source>
+        <translation>Узел отказал в SSH-входе. Проверьте сохранённые логины и повторите.</translation>
+    </message>
+    <message>
+        <source>The node's SSH host key changed. Connect manually and check the server before retrying.</source>
+        <translation>SSH-ключ хоста узла изменился. Подключитесь вручную и проверьте сервер, прежде чем повторять.</translation>
+    </message>
+    <message>
+        <source>The new SSH port does not answer from your provider. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation>Новый SSH-порт не отвечает от вашего провайдера. Перенос отменён; цепочка продолжает работать на текущем порту.</translation>
+    </message>
+    <message>
+        <source>A different host key answers on the new port. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation>На новом порту отвечает другой ключ хоста. Перенос отменён; цепочка продолжает работать на текущем порту.</translation>
+    </message>
+    <message>
+        <source>The login was refused on the new port. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation>Вход был отклонён на новом порту. Перенос отменён; цепочка продолжает работать на текущем порту.</translation>
+    </message>
+    <message>
+        <source>The saved SSH key cannot be decrypted for the new port. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation>Сохранённый SSH-ключ не удаётся расшифровать для нового порта. Перенос отменён; цепочка продолжает работать на текущем порту.</translation>
+    </message>
+    <message>
+        <source>The reviewed node identity does not match the new port. The move was cancelled.</source>
+        <translation>Проверенный идентификатор узла не совпадает с новым портом. Перенос отменён.</translation>
+    </message>
+    <message>
+        <source>Cannot save the new SSH port on this device. Retry; the retry is safe.</source>
+        <translation>Не удалось сохранить новый SSH-порт на этом устройстве. Повторите — повтор безопасен.</translation>
+    </message>
+    <message>
+        <source>Cannot record the finished port move. Retry; the retry is safe.</source>
+        <translation>Не удалось записать завершённый перенос порта. Повторите — повтор безопасен.</translation>
+    </message>
+    <message>
+        <source>The port move failed on the server; the previous port still works. Retry later.</source>
+        <translation>Перенос порта не удался на сервере; прежний порт продолжает работать. Повторите позже.</translation>
     </message>
 </context>
 <context>

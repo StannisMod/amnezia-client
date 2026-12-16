@@ -31,7 +31,8 @@ QString twoHopPublicDiagnostic(const QByteArray &raw)
     static const QRegularExpression safe(QStringLiteral(
         "\\Atwo_hop_(?:image_job|exit_identity_job|exit_material_job|entry_material|"
         "host_job|private_import|transfer|transfer_recovery|worker_bootstrap|exit_service|"
-        "entry_listener|exit_runtime|gateway_runtime|docker_command|systemd_command|preflight)"
+        "entry_listener|exit_runtime|gateway_runtime|docker_command|systemd_command|preflight|"
+        "ssh_port_job)"
         "_failed(?::[a-z0-9_]{1,64})?\\z"));
     const auto lines = QString::fromUtf8(raw).split(
         QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts);
