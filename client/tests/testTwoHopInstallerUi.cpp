@@ -861,6 +861,104 @@ private slots:
         settings.clearSettings();
     }
 
+    // Measured 2026-12-16: "!busy" visibility on the Change-SSH-logins
+    // button blinked it at every inter-step gap of the automatic install
+    // (busy drops for the ~1.5s advance-timer window between steps), which
+    // read as a button flipping between "Cancel installation" and
+    // "Change SSH logins". The button must stay hidden for the whole
+    // automatic run, and remain reachable when the wizard is idle (the
+    // broken-logins escape hatch).
+    void changeLoginsButtonDoesNotBlinkDuringAutomaticRun()
+    {
+        SecureQSettings settings("TwoHopBlink-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        engine.addImportPath("qrc:/ui/qml/Modules");
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        auto controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController, nullptr);
+        engine.rootContext()->setContextProperty("TwoHopInstallController", controller.get());
+        QQmlComponent connectionComponent(&engine);
+        // isConnected=true on purpose: the wizard's 1.5s advance timer must
+        // never start a real controller operation from inside this test -
+        // the assertions below are synchronous binding evaluations, and a
+        // stray operation flipping busy would make them pass or fail on
+        // timing instead of on the visibility rule under test.
+        connectionComponent.setData("import QtQml\nQtObject { property bool isConnected: true;"
+                                    " property bool isConnectionInProgress: false }", QUrl());
+        QScopedPointer<QObject> connection(connectionComponent.create());
+        QVERIFY2(connection, qPrintable(connectionComponent.errorString()));
+        engine.rootContext()->setContextProperty("ConnectionController", connection.data());
+
+        // A mid-install pair: history acks preflight+prepare-exit leave the
+        // operation pending at prepare-entry (revision 3), the state the
+        // advance timer walks through with automatic=true.
+        const QString pair = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto review = [](const QString &host, const QString &fingerprint) {
+            return QJsonObject {{"address", host}, {"algorithm", "ssh-ed25519"},
+                {"fingerprint", fingerprint}, {"hostName", host}, {"port", 22}, {"userName", "root"}};
+        };
+        const QJsonObject topology {{"dnsPath", "exit"}, {"entryProtocol", "amnezia-awg2"},
+            {"entryServerId", pair + "-entry"}, {"exitProtocol", "amnezia-awg2"},
+            {"exitServerId", pair + "-exit"}, {"failClosed", true}, {"id", pair},
+            {"ipv6Policy", "block"}, {"version", 1}};
+        const auto ack = [](const char *step, int revision) {
+            return QJsonObject {{"receiptDigest", QString(64, QChar('1'))},
+                {"requestDigest", QString(64, QChar('2'))},
+                {"revision", QString::number(revision)}, {"step", step}};
+        };
+        const QJsonArray history {ack("preflight", 1), ack("prepare-exit", 2)};
+        const QJsonObject journal {
+            {"entryReview", review("127.0.0.11", "SHA256:" + QString(43, QChar('A')))},
+            {"exitReview", review("127.0.0.12", "SHA256:" + QString(43, QChar('B')))},
+            {"history", history},
+            {"operation", QJsonObject {{"id", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                {"pending", true}, {"revision", QString::number(3)}, {"step", "prepare-entry"},
+                {"topology", topology}, {"version", 1}}},
+            {"version", 1}};
+        const auto credential = [](const QString &host) {
+            return QJsonObject {{"hostName", host}, {"port", 22},
+                {"secretData", "test-secret"}, {"userName", "root"}};
+        };
+        settings.setValue("Conf/twoHopDeployment/" + pair,
+            QJsonDocument(journal).toJson(QJsonDocument::Compact));
+        settings.setValue("Conf/twoHopCredentials/" + pair,
+            QJsonDocument(QJsonObject {{"version", 1}, {"entry", credential("127.0.0.11")},
+                {"exit", credential("127.0.0.12")}}).toJson(QJsonDocument::Compact));
+        QVERIFY(settings.sync());
+
+        QVERIFY(controller->selectPair(pair));
+        QCOMPARE(controller->phase(), QString("prepare-entry"));
+        QVERIFY(controller->hasCredentials());
+
+        QQmlComponent component(&engine, QUrl("qrc:/ui/qml/Pages2/PageSetupWizardTwoHop.qml"));
+        QScopedPointer<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        QVERIFY(page->property("hasPair").toBool());
+        auto *changeLogins = page->findChild<QObject *>("twoHopChangeLoginsButton");
+        QVERIFY(changeLogins);
+        // Idle wizard (post-restart): the escape hatch is reachable.
+        QVERIFY(!page->property("automatic").toBool());
+        QVERIFY(changeLogins->property("visible").toBool());
+        // The automatic run (Install pressed): the button must stay hidden
+        // for the whole run. This is exactly the inter-step-gap state
+        // (busy=false); declarative bindings re-evaluate synchronously, so
+        // the assertions are timing-independent, and the isConnected stub
+        // keeps the advance timer from ever starting a real operation.
+        page->setProperty("automatic", true);
+        QVERIFY(!controller->busy());
+        QVERIFY(!changeLogins->property("visible").toBool());
+        // The advance timer window passes with nothing runnable: no
+        // operation is started and the button stays hidden throughout.
+        QTest::qWait(1700);
+        QVERIFY(!controller->busy());
+        QVERIFY(!changeLogins->property("visible").toBool());
+        // Back to idle: reachable again.
+        page->setProperty("automatic", false);
+        QVERIFY(changeLogins->property("visible").toBool());
+        QVERIFY(!controller->busy());
+        settings.clearSettings();
+    }
+
     // Pages reachable from the pair flows must load with the full context
     // even in the empty state; structural QML errors here abort production.
     void shareAndManagementPagesLoad()

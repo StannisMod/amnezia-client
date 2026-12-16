@@ -392,9 +392,25 @@ PageType {
                 // be re-enterable without leaving the page. Hidden, not
                 // disabled, while an operation runs: a disabled button that
                 // cannot apply in the current state reads as a dead control.
+                // Measured 2026-12-16: "!busy" alone blinked the button at
+                // every inter-step gap of the automatic run (busy drops for
+                // the ~1.5s advance-timer window), making the column read as
+                // a button flipping between "Cancel installation" and this.
+                // The in-flight signal is the automatic chain itself: hide
+                // for its whole duration, show again on the error pause (the
+                // classic broken-logins case) and in terminal states.
                 visible: root.hasPair && TwoHopInstallController.hasCredentials
                          && !TwoHopInstallController.busy
+                         // Never during an active installation or removal:
+                         // swapping logins mid-chain is undefined behavior
+                         // (already-acked steps ran under the reviewed
+                         // identity; the chain would continue under another).
+                         // The only in-flight exits are Retry and Cancel.
+                         // automatic stays true after completion, so the
+                         // terminal clause keeps the escape hatch there.
+                         && (!root.automatic || root.terminal)
                 enabled: !TwoHopInstallController.busy
+                objectName: "twoHopChangeLoginsButton"
                 text: qsTr("Change SSH logins")
                 onClicked: {
                     TwoHopInstallController.clearCredentials()

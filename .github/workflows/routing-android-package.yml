@@ -105,6 +105,10 @@ jobs:
       - run: |
           pip install conan==2.28.0
           conan profile detect --force
+      - name: Install the committed debug keystore as the runner debug key
+        run: |
+          mkdir -p "$HOME/.android"
+          cp deploy/keystores/debug.keystore "$HOME/.android/debug.keystore"
       - name: Build debug-signed APK with existing script
         id: build
         shell: bash
@@ -113,11 +117,16 @@ jobs:
           CMAKE_BUILD_TYPE: Debug
           ABI: ${{ matrix.abi }}
           ANDROID_NDK_VERSION: '27.0.12077973'
-          # Sign with the committed debug keystore so APKs from different runs
-          # share one signature and update-over-install keeps working (a fresh
-          # runner-generated debug key would break every update).
+          # Debug builds sign through the Gradle debug config: ~/.android/debug.keystore,
+          # alias androiddebugkey, password android. A fresh runner auto-generates a
+          # NEW key on every run, which made every APK from this lane "incompatible"
+          # with the previous one and forced a full uninstall before each update
+          # (measured 2026-12-16: the debug.9 and debug.10 APK certificates differ,
+          # both CN=Android Debug). The step above installs the committed keystore -
+          # built exactly to the debug config triple - so every APK shares one
+          # signature and update-over-install keeps working.
           QT_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/deploy/keystores/debug.keystore
-          QT_ANDROID_KEYSTORE_ALIAS: amnezia_debug
+          QT_ANDROID_KEYSTORE_ALIAS: androiddebugkey
           QT_ANDROID_KEYSTORE_STORE_PASS: android
           QT_ANDROID_KEYSTORE_KEY_PASS: android
         run: |
