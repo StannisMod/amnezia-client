@@ -1,0 +1,44 @@
+name: TCP probe
+
+# Incident diagnostics: measures TCP reachability of a host:port from a
+# non-Russian vantage point (GitHub-hosted runner). During the 2026-12-16
+# exit-host blackout the same probe was dead from two Russian networks while
+# ICMP worked; this workflow separates "blocked from Russia only" (TSPU /
+# transit filtering) from "unreachable everywhere" (host or provider edge).
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: 'Host or IP to probe'
+        required: true
+      ports:
+        description: 'Comma-separated TCP ports'
+        required: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe
+        env:
+          PROBE_HOST: ${{ inputs.host }}
+          PROBE_PORTS: ${{ inputs.ports }}
+        run: |
+          echo "vantage: $(curl -s --max-time 10 https://api.github.com/meta | true)"
+          echo "runner region: ${RUNNER_NAME:-unknown}"
+          for port in $(echo "$PROBE_PORTS" | tr ',' ' '); do
+            if timeout 10 bash -c "exec 3<>/dev/tcp/$PROBE_HOST/$port" 2>/dev/null; then
+              echo "port $port: OPEN from runner"
+            else
+              echo "port $port: DEAD from runner"
+            fi
+          done
+      - name: Control probe (known-good host)
+        run: |
+          if timeout 10 bash -c "exec 3<>/dev/tcp/1.1.1.1/22" 2>/dev/null; then
+            echo "control 1.1.1.1:22: OPEN (runner outbound TCP works)"
+          elif timeout 10 bash -c "exec 3<>/dev/tcp/1.1.1.1/443" 2>/dev/null; then
+            echo "control 1.1.1.1:443: OPEN (runner outbound TCP works; port 22 blocked on runner)"
+          else
+            echo "control 1.1.1.1: DEAD (runner outbound TCP broken - probe inconclusive)"
+          fi
