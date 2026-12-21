@@ -188,8 +188,14 @@ private slots:
                 controller->refreshDiagnostic();
                 QElapsedTimer wait;
                 wait.start();
-                while (controller->busy() && wait.elapsed() < 45000) QTest::qWait(50);
-                if (!controller->busy() && controller->diagnostic() == "ready") return true;
+                // The diagnostic is a read-only observation and runs under
+                // its own diagnosticPending flag, never busy: waiting on
+                // busy() burned all four attempts in under a second while
+                // the observation was still in flight (measured 2026-12-21:
+                // the assert printed "ready" after the loop had given up).
+                while (controller->diagnosticPending() && wait.elapsed() < 45000)
+                    QTest::qWait(50);
+                if (!controller->diagnosticPending() && controller->diagnostic() == "ready") return true;
                 QTest::qWait(250);
             }
             return false;
