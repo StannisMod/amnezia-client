@@ -142,7 +142,17 @@ int closeDescriptor(int fd)
 int duplicateDescriptor(int fd)
 {
 #ifdef Q_OS_WINDOWS
-    return ::dup(fd);
+    // A Winsock SOCKET is not a CRT descriptor, so there is no dup(): the
+    // documented in-process duplicate is WSADuplicateSocket + WSASocket.
+    // Like dup(), the copy is an independent handle - closing either side
+    // leaves the pair open until both are closed, which is the ownership
+    // contract transportOverFd relies on when libssh frees its session.
+    WSAPROTOCOL_INFOW info {};
+    if (WSADuplicateSocketW(fd, GetCurrentProcessId(), &info) != 0) return -1;
+    const SOCKET duplicated = WSASocketW(FROM_PROTOCOL_INFO, FROM_PROTOCOL_INFO,
+                                         FROM_PROTOCOL_INFO, &info, 0,
+                                         WSA_FLAG_OVERLAPPED);
+    return duplicated == INVALID_SOCKET ? -1 : int(duplicated);
 #else
     return ::dup(fd);
 #endif
