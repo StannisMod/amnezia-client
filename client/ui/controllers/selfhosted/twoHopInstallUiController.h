@@ -165,6 +165,10 @@ private:
     void savePairCredentials();
     bool restorePairCredentials(const QString &pair);
     bool restorePairCredentialsProbe(const QString &pair) const;
+    // Fixed-category connect failures mapped to actionable Russian text.
+    // Exit-side wording always names the entry as the connecting party:
+    // since the via-entry change, the client itself never dials the exit.
+    QString reviewedConnectErrorText(const QString &category, bool exitNode) const;
     void publishAdminRecoveryIfNeeded();
     // Auto-trigger of the saved port-move plan: only pending nodes, never a
     // failed one (a failure retries through the explicit management action).

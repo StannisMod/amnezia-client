@@ -307,8 +307,11 @@ print(json.dumps({"version":1,"machineDigest":hashlib.sha256(identity.encode()).
 }
 
 std::unique_ptr<TwoHopReviewedSessions> TwoHopReviewedSessions::open(
-    const TwoHopDeploymentJournal &journal, const ServerCredentials &entry, const ServerCredentials &exit)
+    const TwoHopDeploymentJournal &journal, const ServerCredentials &entry, const ServerCredentials &exit,
+    QString *exitFailureCategory, bool *failureIsEntrySide)
 {
+    if (exitFailureCategory) exitFailureCategory->clear();
+    if (failureIsEntrySide) *failureIsEntrySide = false;
     const auto entryPin = journal.reviewedIdentity(false, entry);
     const auto exitPin = journal.reviewedIdentity(true, exit);
     // Validate both before authenticating either. Credentials remain caller-owned
@@ -316,24 +319,33 @@ std::unique_ptr<TwoHopReviewedSessions> TwoHopReviewedSessions::open(
     if (!entry.isValid() || !exit.isValid() || entry.port > 65535 || exit.port > 65535
         || !entryPin.valid() || !exitPin.valid()) {
         qWarning("Two-hop reviewed sessions failed at credential-or-pin-validation");
+        if (exitFailureCategory) *exitFailureCategory = QStringLiteral("invalid_approved_identity");
         return {};
     }
     auto sessions = std::unique_ptr<TwoHopReviewedSessions>(new TwoHopReviewedSessions);
     const auto category = [](const QString &error) {
         const QStringList known {"invalid_approved_identity", "connection_failed", "host_key_changed",
-                                 "private_key_needs_decryption", "authentication_failed"};
+                                 "private_key_needs_decryption", "authentication_failed",
+                                 "entry_not_connected", "entry_forwarding_denied"};
         return known.contains(error) ? error : QStringLiteral("unknown_failure");
     };
     const auto entryError = sessions->m_entry.connect(entry, entryPin);
     if (!entryError.isEmpty()) {
         qWarning("Two-hop reviewed sessions failed at entry-connect");
         qWarning().noquote() << "Two-hop reviewed SSH category:" << category(entryError);
+        if (exitFailureCategory) *exitFailureCategory = category(entryError);
+        if (failureIsEntrySide) *failureIsEntrySide = true;
         return {};
     }
-    const auto exitError = sessions->m_exit.connect(exit, exitPin);
+    // The exit session rides a forwarding channel of the reviewed entry
+    // session: nothing from this client ever reaches the exit node
+    // directly. Its host key is still verified end to end, so the entry
+    // relays bytes it cannot read or forge.
+    const auto exitError = sessions->m_exit.connect(exit, exitPin, &sessions->m_entry);
     if (!exitError.isEmpty()) {
-        qWarning("Two-hop reviewed sessions failed at exit-connect");
+        qWarning("Two-hop reviewed sessions failed at exit-connect-via-entry");
         qWarning().noquote() << "Two-hop reviewed SSH category:" << category(exitError);
+        if (exitFailureCategory) *exitFailureCategory = category(exitError);
         return {};
     }
     return sessions;

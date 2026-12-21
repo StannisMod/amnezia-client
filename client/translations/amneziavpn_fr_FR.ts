@@ -7620,6 +7620,42 @@ Step: %2</source>
         <source>Forget the saved chain</source>
         <translation>Oublier la chaîne enregistrée</translation>
     </message>
+    <message>
+        <source>The two-hop chain is installed. Connect to the entry server to use it.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot clear the saved chain records right now (an action is running). Retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Move SSH off port 22 after setup (recommended)</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Enter a valid new SSH port (1024–65535), or uncheck the port move.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Search these servers for an existing chain and attach to it</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This device has an unfinished saved chain for these servers. Continue it, or forget it to start over.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Forget the saved chain and start over</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Change SSH logins</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Finish the chain removal</source>
+        <translation type="unfinished" />
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -7650,6 +7686,14 @@ Step: %2</source>
     <message>
         <source>VPN port</source>
         <translation>Port VPN</translation>
+    </message>
+    <message>
+        <source>New SSH port (after setup)</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>SSH moves to this port once the chain is installed, so scanners on port 22 stop mattering.</source>
+        <translation type="unfinished" />
     </message>
 </context>
 <context>
@@ -7769,6 +7813,282 @@ Sortie : %3
     <message>
         <source>DNS toggle failed (code %1)</source>
         <translation>Échec du basculement DNS (code %1)</translation>
+    </message>
+    <message>
+        <source>An unfinished saved chain for these same two servers already exists on this device. Use Resume to continue it, or forget it to start over.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot identify the SSH host key of the entry node %1: the host is unreachable or its key changed.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node %1 could not reach the exit node %2 to identify its SSH key: the exit node is offline, unreachable from the entry node, or its SSH port is wrong.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Removing from the exit node</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Removing from the intermediate node</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Finishing the removal</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Uploading worker files: %1/%2</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The SSH port move needs a completed chain with saved logins on this device.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The SSH port move is available only for a completed chain.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Both nodes already use a non-standard SSH port; there is nothing to move.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot save the SSH port move plan for this chain. Retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The session to the entry node is no longer open, so the exit node cannot be managed through it. Retry the action.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node refuses TCP forwarding (AllowTcpForwarding), so the exit node cannot be managed through it. Enable forwarding in the entry node's sshd_config and retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The exit node's SSH host key changed. Check the server manually through the entry node before retrying.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node's SSH host key changed. Connect manually and check the server before retrying.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The exit node refused the SSH login sent through the entry node. Check the saved login and retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node refused the SSH login. Check the login and retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The saved SSH key cannot be decrypted. Re-enter the login details.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The saved node identity no longer matches the entered server. Re-enter the SSH host and port of both nodes exactly as they were set up.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node could not reach the exit node over SSH. Check that the exit node is online and reachable from the entry node, then retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot connect to the entry node over SSH. Check the network and retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot connect to the node over SSH. Check the network and retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The node refused the SSH login. Check the saved logins and retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The node's SSH host key changed. Connect manually and check the server before retrying.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node, which carries all management of the exit node, cannot be reached over SSH. Check the entry node and retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node connection dropped while the exit node's new port was being verified. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node refused TCP forwarding while the exit node's new port was being verified. The move was cancelled; the chain keeps working on the current port. Enable AllowTcpForwarding on the entry node.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The new SSH port does not answer from your provider. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>A different host key answers on the new port. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The login was refused on the new port. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The saved SSH key cannot be decrypted for the new port. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The reviewed node identity does not match the new port. The move was cancelled.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot save the new SSH port on this device. Retry; the retry is safe.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot record the finished port move. Retry; the retry is safe.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The port move failed on the server; the previous port still works. Retry later.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>An action is still running. Wait for it to finish, then retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>A chain is already selected on this device. Finish or remove it before attaching another.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The intermediate node form is incomplete: enter the SSH host and the password or private key.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The exit node form is incomplete: enter the SSH host and the password or private key.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No two-hop chain was found on the intermediate server. Nothing is attached. Use Install to deploy a new chain, or Resume to continue a saved installation.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>More than one two-hop chain exists on the intermediate server. Import an admin share file to choose the exact chain.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot identify the SSH host key of %1: the host is unreachable or its key changed.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node cannot reach the exit node %1 to identify its SSH key: the exit node is offline, unreachable from the entry node, or its SSH port is wrong. Also check that the entry node allows TCP forwarding (AllowTcpForwarding).</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot open an SSH session to the intermediate server (%1). Check that the login and the password or key are correct.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot list the saved chains on the intermediate server %1: SSH failed. Retry, or check the server manually.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The saved chain record on the intermediate server could not be read or restored (damaged record or incompatible version). If another device was removing this chain, finish that removal on it — this cleans the servers.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>DNS change is unavailable: the chain is not selected or another operation is in progress.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>DNS change is unavailable: this device lacks the chain state. Reopen this page or finish the chain removal first.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot delete this chain's saved profile from the server list. Remove the server entry manually.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot identify the SSH host key of the entry node: the host is unreachable or its key changed.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The entry node could not reach the exit node to identify its SSH key: the exit node is offline, unreachable from the entry node, or its SSH port is wrong.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No usable saved chain record exists on this device for pair %1. Use Install to deploy again or attach to an existing chain.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The saved installation settings for this chain are damaged on this device. The servers keep their state; remove the chain and install it again to rebuild the local record.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>exit</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>intermediate</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The %1 node must be reached at %2 port %3 as user %4 — the saved chain was reviewed with that endpoint. Enter it in the matching node's form.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The saved replacement plan is damaged. Remove the old chain (stop button) and queue the replacement again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot save the stop request for the saved replacement. Retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>This chain is already removed. Use Install to deploy a new one, or Forget to clear its saved record from this device.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Enter both nodes' SSH logins to finish deleting this chain's leftover files from the servers.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The removal is already running; it will finish on its own.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>An action is still running. The stop request will be applied when it returns; retry then.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No usable saved chain record exists on this device, so there is nothing to stop.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The saved chain record refused the stop request (it is already removing or removed). If the chain is gone from the servers, use the local forget action.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The saved chain record for this pair is damaged on this device. Use the local forget action to remove it, then install again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Cannot select the saved chain right now. Retry.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The stored SSH logins for this chain are damaged or no longer match the saved endpoints. Enter both SSH logins below and use Resume.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The intermediate node keeps the user list pending. Check the node and retry from the users list.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The issued profile no longer matches the current membership. Refresh the users and export the profile again.</source>
+        <translation type="unfinished" />
     </message>
 </context>
 <context>

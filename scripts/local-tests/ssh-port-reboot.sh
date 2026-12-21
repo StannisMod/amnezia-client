@@ -23,23 +23,22 @@ NAME=ssh-socket-repro
 IMAGE=ssh-repro-matrix:24.04
 trap 'docker rm -f $NAME >/dev/null 2>&1 || true' EXIT
 
-banner() { python3 -c "
-import socket
-port = int('$1')
-s = socket.socket(); s.settimeout(5)
-try:
-    s.connect(('127.0.0.1', port)); b = s.recv(32)
-    ok = b.startswith(b'SSH-')
-    print('v4', port, 'banner' if ok else 'NOT-SSH: %r' % b[:20])
-    raise SystemExit(0 if ok else 1)
-except SystemExit:
-    raise
-except Exception as e:
-    print('v4', port, type(e).__name__); raise SystemExit(1)
-finally:
-    try: s.close()
-    except Exception: pass
-"; }
+banner() { docker exec $NAME python3 -c "
+import socket, sys, time
+port = int('$1'); deadline = time.time() + 45
+while time.time() < deadline:
+    s = socket.socket(); s.settimeout(4)
+    try:
+        s.connect(('127.0.0.1', port))
+        if s.recv(32).startswith(b'SSH-'):
+            print('v4 %d serving ssh' % port); sys.exit(0)
+    except Exception:
+        pass
+    finally:
+        try: s.close()
+        except Exception: pass
+    time.sleep(2)
+print('v4 %d never served ssh' % port); sys.exit(1)"; }
 
 step() { echo; echo "##### $* #####"; }
 
@@ -97,11 +96,21 @@ run finalize "$OUT"
 docker restart $NAME >/dev/null; sleep 16
 banner 41963
 docker exec $NAME python3 -c "
-import socket
-s = socket.socket(); s.settimeout(4)
-try: s.connect(('127.0.0.1', 22)); raise SystemExit(1)
-except ConnectionRefusedError: print('finalize: old port refused as intended')
-finally: s.close()"
+import socket, time
+deadline = time.time() + 20
+while time.time() < deadline:
+    s = socket.socket(); s.settimeout(4)
+    try:
+        s.connect(('127.0.0.1', 22)); raise SystemExit(1)
+    except ConnectionRefusedError:
+        print('finalize: old port refused as intended'); raise SystemExit(0)
+    except Exception:
+        pass
+    finally:
+        try: s.close()
+        except Exception: pass
+    time.sleep(2)
+raise SystemExit(1)"
 
 step "3. stolen reviewed port falls back to the stock port"
 docker exec $NAME sh -c 'cat > /etc/systemd/system/port-thief.service <<EOF

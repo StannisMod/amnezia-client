@@ -48,11 +48,25 @@ public:
     PinnedSshSession(const PinnedSshSession &) = delete;
     PinnedSshSession &operator=(const PinnedSshSession &) = delete;
     static SshIdentity discover(const QString &host, int port);
-    QString connect(const ServerCredentials &credentials, const SshIdentity &approved);
+    // Exit-node identity fetched through an already-authenticated reviewed
+    // entry session: the entry opens a forwarding channel to host:port and
+    // the SSH exchange runs end to end inside it, so the fingerprint is
+    // pinned with exactly the direct-discover guarantees while nothing from
+    // this client ever reaches the exit node directly. A hostname is
+    // resolved locally (the exit never sees a resolution request) and the
+    // literal address is pinned, keeping the no-DNS-cutover rule.
+    static SshIdentity discoverViaJump(PinnedSshSession &entry, const QString &host, int port);
+    // viaEntry: open this session as a channel through the reviewed entry
+    // session instead of a direct socket. All worker traffic - staging,
+    // exec, SFTP - then rides the entry tunnel; the entry sees only
+    // encrypted inner-SSH bytes and cannot impersonate the exit without
+    // its private host key.
+    QString connect(const ServerCredentials &credentials, const SshIdentity &approved,
+                    PinnedSshSession *viaEntry = nullptr);
     SshCommandResult execute(const QString &command, int timeoutMs = 120000, qsizetype outputLimit = 65536,
                              const std::atomic_bool *cancel = nullptr);
     QString download(const QString &remoteFile, QIODevice &destination, qint64 expectedBytes,
-                     const QByteArray &expectedSha256, const std::atomic_bool *cancel = nullptr);
+                      const QByteArray &expectedSha256, const std::atomic_bool *cancel = nullptr);
     QString upload(QIODevice &source, const QString &remoteFile, qint64 expectedBytes,
                     const std::atomic_bool *cancel = nullptr);
     // Reuse this reviewed SSH connection without changing migration behavior.
@@ -61,7 +75,13 @@ public:
     QString downloadPrivate(const QString &remoteFile, qint64 expectedBytes,
                             const QByteArray &expectedSha256, QByteArray &payload);
 private:
+    struct JumpState;
     struct State;
+    // Opens the entry's forwarding channel plus the local pair and starts
+    // the pump. Static: discovery calls it before any exit session exists.
+    // Returns {} with a fixed failure category on refusal.
+    static std::unique_ptr<JumpState> openJump(PinnedSshSession &entry, const QString &destination,
+                                               int port, QString *failureCategory);
     std::unique_ptr<State> m_state;
 };
 }

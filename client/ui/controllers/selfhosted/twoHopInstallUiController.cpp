@@ -178,16 +178,42 @@ bool TwoHopInstallUiController::installWithCredentials(const QJsonObject &entryC
                                     entrySshPortTarget, exitSshPortTarget] {
         // Trust on first use: identities are pinned here and verified on every
         // subsequent connection; the user never reviews fingerprints manually.
+        // Nothing from this client ever dials the exit node: its identity is
+        // discovered through an authenticated session to the entry node, and
+        // its credentials are only ever sent inside that tunnel after the
+        // pinned key has matched end to end.
+        QString installRefusal;
         const auto first = PinnedSshSession::discover(entry.hostName, entry.port);
-        const auto second = PinnedSshSession::discover(exit.hostName, exit.port);
+        SshIdentity second;
+        if (!first.valid()) {
+            installRefusal = tr("Cannot identify the SSH host key of the entry node %1: "
+                                "the host is unreachable or its key changed.").arg(entry.hostName);
+        } else {
+            PinnedSshSession entrySession;
+            const auto entryError = entrySession.connect(entry, first);
+            if (!entryError.isEmpty()) {
+                installRefusal = reviewedConnectErrorText(entryError, false);
+            } else {
+                second = PinnedSshSession::discoverViaJump(entrySession, exit.hostName, exit.port);
+                if (!second.valid()) {
+                    if (second.error == QLatin1String("entry_forwarding_denied"))
+                        installRefusal = reviewedConnectErrorText(second.error, true);
+                    else
+                        installRefusal = tr("The entry node %1 could not reach the exit node %2 to "
+                                            "identify its SSH key: the exit node is offline, "
+                                            "unreachable from the entry node, or its SSH port is "
+                                            "wrong.").arg(entry.hostName, exit.hostName);
+                }
+            }
+        }
         if (m_stopping->load()) return;
-        QMetaObject::invokeMethod(this, [this, first, second, entryProtocol, exitProtocol,
+        QMetaObject::invokeMethod(this, [this, first, second, installRefusal, entryProtocol, exitProtocol,
                                          entryPort, exitPort, wan, entryOpenVpnTransport, exitOpenVpnTransport,
                                          entryHeaderProtection, exitHeaderProtection, exitResolvers,
                                          entrySshPortTarget, exitSshPortTarget] {
             m_busy = false;
-            if (!first.valid() || !second.valid()) {
-                finish(tr("Cannot discover both SSH identities."));
+            if (!installRefusal.isEmpty()) {
+                finish(installRefusal);
                 return;
             }
             m_entryPin = first;
@@ -377,8 +403,30 @@ void TwoHopInstallUiController::applySshPortMoveIfNeeded(bool retryFailed)
                 break;
             const auto &creds = exitNode ? exitCreds : entryCreds;
             const auto &pin = exitNode ? exitPin : entryPin;
-            auto session = std::make_unique<PinnedSshSession>();
-            auto openError = session->connect(creds, pin);
+            std::unique_ptr<PinnedSshSession> session;
+            QString openError;
+            if (exitNode) {
+                // The exit node's management session and its target
+                // verification ride the entry node's forwarding channel:
+                // nothing from this client ever dials the exit node
+                // directly. Reuse this pass's entry session when the entry
+                // node itself moved, otherwise open a carrier first.
+                if (!sessions[0]) {
+                    sessions[0] = std::make_unique<PinnedSshSession>();
+                    const auto carrierError = sessions[0]->connect(entryCreds, entryPin);
+                    if (!carrierError.isEmpty()) {
+                        sessions[0].reset();
+                        node.state = QStringLiteral("failed");
+                        node.failure = TwoHopSshPortMove::connectFailureToken(carrierError);
+                        continue;
+                    }
+                }
+                session = std::make_unique<PinnedSshSession>();
+                openError = session->connect(creds, pin, sessions[0].get());
+            } else {
+                session = std::make_unique<PinnedSshSession>();
+                openError = session->connect(creds, pin);
+            }
             if (!openError.isEmpty() && openError == QLatin1String("connection_failed")
                 && node.from != creds.port) {
                 // Heal a half-finished move: the stored port may point at the
@@ -387,7 +435,10 @@ void TwoHopInstallUiController::applySshPortMoveIfNeeded(bool retryFailed)
                 // make the stored port follow the port that actually answers.
                 auto alternate = creds;
                 alternate.port = node.from;
-                if (session->connect(alternate, pin).isEmpty()) {
+                const auto retryError = exitNode
+                    ? session->connect(alternate, pin, sessions[0].get())
+                    : session->connect(alternate, pin);
+                if (retryError.isEmpty()) {
                     openError.clear();
                     persistSshPortRole(pair, exitNode, node.from);
                 }
@@ -404,7 +455,8 @@ void TwoHopInstallUiController::applySshPortMoveIfNeeded(bool retryFailed)
                     auto target = creds;
                     target.port = port;
                     PinnedSshSession probe;
-                    return probe.connect(target, pin);
+                    return exitNode ? probe.connect(target, pin, sessions[0].get())
+                                    : probe.connect(target, pin);
                 });
             sessions[exitNode ? 1 : 0] = std::move(session);
             if (failure.isEmpty()) {
@@ -503,6 +555,40 @@ QVariantMap TwoHopInstallUiController::sshPortMoveStatus() const
     return status;
 }
 
+QString TwoHopInstallUiController::reviewedConnectErrorText(const QString &category, bool exitNode) const
+{
+    // Fixed categories only - never remote text, never libssh strings. The
+    // exit node is always managed through the entry node's tunnel, so its
+    // wording names the entry as the connecting party.
+    if (category == QLatin1String("entry_not_connected"))
+        return tr("The session to the entry node is no longer open, so the exit node cannot be "
+                  "managed through it. Retry the action.");
+    if (category == QLatin1String("entry_forwarding_denied"))
+        return tr("The entry node refuses TCP forwarding (AllowTcpForwarding), so the exit node "
+                  "cannot be managed through it. Enable forwarding in the entry node's sshd_config "
+                  "and retry.");
+    if (category == QLatin1String("host_key_changed"))
+        return exitNode
+            ? tr("The exit node's SSH host key changed. Check the server manually through the "
+                 "entry node before retrying.")
+            : tr("The entry node's SSH host key changed. Connect manually and check the server "
+                 "before retrying.");
+    if (category == QLatin1String("authentication_failed"))
+        return exitNode
+            ? tr("The exit node refused the SSH login sent through the entry node. Check the saved "
+                 "login and retry.")
+            : tr("The entry node refused the SSH login. Check the login and retry.");
+    if (category == QLatin1String("private_key_needs_decryption"))
+        return tr("The saved SSH key cannot be decrypted. Re-enter the login details.");
+    if (category == QLatin1String("invalid_approved_identity"))
+        return tr("The saved node identity no longer matches the entered server. Re-enter the SSH "
+                  "host and port of both nodes exactly as they were set up.");
+    if (exitNode)
+        return tr("The entry node could not reach the exit node over SSH. Check that the exit node "
+                  "is online and reachable from the entry node, then retry.");
+    return tr("Cannot connect to the entry node over SSH. Check the network and retry.");
+}
+
 QString TwoHopInstallUiController::sshPortMoveErrorText(const QString &token) const
 {
     // Fixed tokens only - never remote text, never libssh strings.
@@ -512,6 +598,22 @@ QString TwoHopInstallUiController::sshPortMoveErrorText(const QString &token) co
         return tr("The node refused the SSH login. Check the saved logins and retry.");
     if (token == QLatin1String("connect-host-key"))
         return tr("The node's SSH host key changed. Connect manually and check the server before retrying.");
+    // Jump-only tokens: the exit node's management session and target
+    // verification ride the entry node's forwarding channel.
+    if (token == QLatin1String("connect-entry"))
+        return tr("The entry node, which carries all management of the exit node, cannot be reached "
+                  "over SSH. Check the entry node and retry.");
+    if (token == QLatin1String("connect-forwarding"))
+        return tr("The entry node refuses TCP forwarding (AllowTcpForwarding), so the exit node "
+                  "cannot be managed through it. Enable forwarding in the entry node's sshd_config "
+                  "and retry.");
+    if (token == QLatin1String("target-entry"))
+        return tr("The entry node connection dropped while the exit node's new port was being "
+                  "verified. The move was cancelled; the chain keeps working on the current port.");
+    if (token == QLatin1String("target-forwarding"))
+        return tr("The entry node refused TCP forwarding while the exit node's new port was being "
+                  "verified. The move was cancelled; the chain keeps working on the current port. "
+                  "Enable AllowTcpForwarding on the entry node.");
     if (token == QLatin1String("target-unreachable"))
         return tr("The new SSH port does not answer from your provider. The move was cancelled; "
                   "the chain keeps working on the current port.");
@@ -570,8 +672,9 @@ QString TwoHopInstallUiController::attachInternal(const QJsonObject &entryCreden
     const auto knownEntry = m_entryPin, knownExit = m_exitPin;
     m_pool.start(QRunnable::create([this, entry = *entry, exit = *exit, knownEntry, knownExit] {
         // Auto-discover both identities (TOFU); no manual fingerprint step.
+        // The exit identity is discovered through the authenticated entry
+        // session: nothing from this client ever dials the exit node.
         const auto entryPin = knownEntry.valid() ? knownEntry : PinnedSshSession::discover(entry.hostName, entry.port);
-        const auto exitPin = knownExit.valid() ? knownExit : PinnedSshSession::discover(exit.hostName, exit.port);
         PinnedSshSession session;
         ErrorCode error = ErrorCode::SshInternalError;
         QByteArray record;
@@ -581,12 +684,10 @@ QString TwoHopInstallUiController::attachInternal(const QJsonObject &entryCreden
         // are unreachable, or the record itself is unusable.
         QString cause = QStringLiteral("recovery");
         QString detail;
+        SshIdentity exitPin;
         if (!entryPin.valid()) {
             cause = QStringLiteral("discover");
             detail = entry.hostName;
-        } else if (!exitPin.valid()) {
-            cause = QStringLiteral("discover");
-            detail = exit.hostName;
         } else {
             const auto connectError = session.connect(entry, entryPin);
             if (!connectError.isEmpty()) {
@@ -594,7 +695,16 @@ QString TwoHopInstallUiController::attachInternal(const QJsonObject &entryCreden
                     cause = QStringLiteral("connect");
                     detail = entry.hostName + ": " + connectError;
                 }
+            } else if (knownExit.valid()) {
+                exitPin = knownExit;
             } else if (!m_stopping->load()) {
+                exitPin = PinnedSshSession::discoverViaJump(session, exit.hostName, exit.port);
+                if (!exitPin.valid()) {
+                    cause = QStringLiteral("discover-exit");
+                    detail = exit.hostName;
+                }
+            }
+            if (cause == QLatin1String("recovery") && exitPin.valid() && !m_stopping->load()) {
             TwoHopPinnedTransport transport(session);
             // The pair id is discovered from the single owned state directory.
             QByteArray listing;
@@ -640,6 +750,11 @@ QString TwoHopInstallUiController::attachInternal(const QJsonObject &entryCreden
                 else if (cause == QLatin1String("discover"))
                     refusal = tr("Cannot identify the SSH host key of %1: the host is unreachable "
                                  "or its key changed.").arg(detail);
+                else if (cause == QLatin1String("discover-exit"))
+                    refusal = tr("The entry node cannot reach the exit node %1 to identify its SSH "
+                                 "key: the exit node is offline, unreachable from the entry node, "
+                                 "or its SSH port is wrong. Also check that the entry node allows "
+                                 "TCP forwarding (AllowTcpForwarding).").arg(detail);
                 else if (cause == QLatin1String("connect"))
                     refusal = tr("Cannot open an SSH session to the intermediate server (%1). "
                                  "Check that the login and the password or key are correct.").arg(detail);
@@ -895,21 +1010,34 @@ bool TwoHopInstallUiController::toggleDns(bool enable)
     const auto exitPin = journal->reviewedIdentity(true, m_exit);
     m_pool.start(QRunnable::create([this, pair = m_pairId, entry = m_entry, exit = m_exit, entryPin, exitPin,
                                     preparedEntry = *entryPlan, preparedExit = *exitPlan, enable] {
+        // The exit session rides the entry node's forwarding channel: nothing
+        // from this client ever dials the exit node directly.
         PinnedSshSession entrySession, exitSession;
         amnezia::ErrorCode error = amnezia::ErrorCode::SshInternalError;
-        if (exitSession.connect(exit, exitPin).isEmpty()
-            && entrySession.connect(entry, entryPin).isEmpty()
-            && !m_stopping->load()) {
-            TwoHopPinnedTransport entryTransport(entrySession), exitTransport(exitSession);
-            const auto result = amnezia::TwoHopSshWorker::setPairDnsPersisted(
-                enable, pair, preparedEntry, preparedExit, *m_settings, entryTransport, exitTransport);
-            error = result.error;
-            if (error == amnezia::ErrorCode::NoError)
-                m_importer->applyTwoHopDnsToSavedDevice(pair, enable);
+        QString connectCategory;
+        bool exitSide = false;
+        const auto entryError = entrySession.connect(entry, entryPin);
+        if (!entryError.isEmpty()) {
+            connectCategory = entryError;
+        } else {
+            const auto exitError = exitSession.connect(exit, exitPin, &entrySession);
+            if (!exitError.isEmpty()) {
+                connectCategory = exitError;
+                exitSide = true;
+            } else if (!m_stopping->load()) {
+                TwoHopPinnedTransport entryTransport(entrySession), exitTransport(exitSession);
+                const auto result = amnezia::TwoHopSshWorker::setPairDnsPersisted(
+                    enable, pair, preparedEntry, preparedExit, *m_settings, entryTransport, exitTransport);
+                error = result.error;
+                if (error == amnezia::ErrorCode::NoError)
+                    m_importer->applyTwoHopDnsToSavedDevice(pair, enable);
+            }
         }
-        const QString message = error == amnezia::ErrorCode::NoError
-            ? QString() : tr("DNS toggle failed (code %1)")
-                .arg(static_cast<int>(error));
+        const QString message = !connectCategory.isEmpty()
+            ? reviewedConnectErrorText(connectCategory, exitSide)
+            : error == amnezia::ErrorCode::NoError
+                ? QString() : tr("DNS toggle failed (code %1)")
+                    .arg(static_cast<int>(error));
         if (!m_stopping->load())
             QMetaObject::invokeMethod(this, [this, pair, enable, error, message] {
                 if (pair == m_pairId) {
@@ -1043,14 +1171,36 @@ void TwoHopInstallUiController::discover(const QJsonObject &entryCredentials, co
     m_busy = true;
     emit changed();
     m_pool.start(QRunnable::create([this, entry = *entry, exit = *exit] {
+        // The exit identity rides an authenticated entry session: nothing
+        // from this client ever dials the exit node directly.
         const auto first = PinnedSshSession::discover(entry.hostName, entry.port);
-        const auto second = PinnedSshSession::discover(exit.hostName, exit.port);
+        SshIdentity second;
+        QString refusal;
+        if (!first.valid()) {
+            refusal = tr("Cannot identify the SSH host key of the entry node: "
+                         "the host is unreachable or its key changed.");
+        } else {
+            PinnedSshSession entrySession;
+            const auto entryError = entrySession.connect(entry, first);
+            if (!entryError.isEmpty()) {
+                refusal = reviewedConnectErrorText(entryError, false);
+            } else {
+                second = PinnedSshSession::discoverViaJump(entrySession, exit.hostName, exit.port);
+                if (!second.valid()) {
+                    refusal = second.error == QLatin1String("entry_forwarding_denied")
+                        ? reviewedConnectErrorText(second.error, true)
+                        : tr("The entry node could not reach the exit node to identify its SSH "
+                             "key: the exit node is offline, unreachable from the entry node, or "
+                             "its SSH port is wrong.");
+                }
+            }
+        }
         if (m_stopping->load())
             return;
-        QMetaObject::invokeMethod(this, [this, first, second] {
+        QMetaObject::invokeMethod(this, [this, first, second, refusal] {
             m_entryPin = first;
             m_exitPin = second;
-            finish(first.valid() && second.valid() ? QString() : tr("Cannot discover both SSH identities."));
+            finish(first.valid() && second.valid() ? QString() : refusal);
         }, Qt::QueuedConnection);
     }));
 }
@@ -1275,10 +1425,18 @@ void TwoHopInstallUiController::advance()
     m_pool.start(QRunnable::create([this, pair = m_pairId, entry = m_entry, exit = m_exit, retryPrerequisites] {
         auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
         const auto inputs = journal ? TwoHopDeploymentCoordinator::loadInputs(*journal, *m_settings) : std::nullopt;
-        auto sessions = journal && inputs ? TwoHopReviewedSessions::open(*journal, entry, exit) : nullptr;
+        QString connectCategory;
+        bool entrySideFailure = false;
+        auto sessions = journal && inputs
+            ? TwoHopReviewedSessions::open(*journal, entry, exit, &connectCategory, &entrySideFailure)
+            : nullptr;
+        const bool sessionsOpen = bool(sessions);
         if (!journal) qWarning("Two-hop advance failed at local-journal");
         else if (!inputs) qWarning("Two-hop advance failed at immutable-inputs");
-        else if (!sessions) qWarning("Two-hop advance failed at reviewed-sessions");
+        else if (!sessions) {
+            qWarning("Two-hop advance failed at reviewed-sessions");
+            qWarning().noquote() << "Two-hop reviewed SSH category:" << connectCategory;
+        }
         // Live staged-upload progress, marshalled to the GUI thread. The
         // counters reset for every step attempt; a step without uploads
         // simply reports no progress instead of a frozen fraction.
@@ -1331,14 +1489,32 @@ void TwoHopInstallUiController::advance()
             }
         }
         if (!m_stopping->load())
-            QMetaObject::invokeMethod(this, [this, result, wasInstalling = journal && !journal->interruptedOperation(),
+            QMetaObject::invokeMethod(this, [this, result, sessionsOpen, connectCategory, entrySideFailure,
+                hadRecord = bool(journal), hadInputs = bool(inputs),
+                wasInstalling = journal && !journal->interruptedOperation(),
                 wasComplete = journal && journal->operation().step == TwoHopOperation::Step::Complete] {
                 const auto current = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
                 const bool removing = wasInstalling && current && current->interruptedOperation()
                     && (current->operation().step == TwoHopOperation::Step::RemoveEntry
                         || current->operation().step == TwoHopOperation::Step::RemoveExit);
-                finish(result.error == ErrorCode::NoError || removing ? QString()
-                    : twoHopStepError(current, result));
+                if (result.error == ErrorCode::NoError)
+                    finish(QString());
+                else if (hadRecord && hadInputs && !sessionsOpen) {
+                    // The reviewed sessions never opened: name the node and
+                    // the fixed SSH category instead of a bare step failure.
+                    // Mid-removal this was previously swallowed whole (a
+                    // reinstalled exit node left Stop silently doing nothing)
+                    // and the local Forget escape must be named.
+                    auto refusal = reviewedConnectErrorText(connectCategory, !entrySideFailure);
+                    if (removing)
+                        refusal += "\n" + tr("You can also forget this chain on this device and start over: "
+                                             "use the Forget action on the installation page.");
+                    finish(refusal);
+                }
+                else if (removing)
+                    finish(QString());
+                else
+                    finish(twoHopStepError(current, result));
                 // The pair just became (or already is) complete: make sure the
                 // public admin-recovery record exists on the entry host, and
                 // run the saved SSH port-move plan (pending nodes only; a

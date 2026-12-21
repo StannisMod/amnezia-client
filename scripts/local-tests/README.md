@@ -136,6 +136,27 @@ reviewed host keys before password auth, both authentication methods and direct
 rollback preserving the signed revision floor.
 # Reuse public two-hop fixtures
 
+## Reviewed SSH transport
+
+`bash scripts/local-tests/two-hop-jump-ssh.sh` runs `jumpTransportThroughEntry`
+from the built `test_two_hop_ssh_worker` binary against one disposable
+container with two sshd instances: the systemd service on port 22 is the entry
+node and a manually spawned second sshd on port 2222 is the exit node. It
+measures the exit-via-entry mechanics end to end: identity discovery,
+authentication, exec and SFTP ride the entry's forwarding channel (the client
+never dials the exit directly), a forged exit pin is rejected before any exit
+credentials are sent, the exit session survives the entry `PinnedSshSession`
+object's destruction, interleaved entry/exit operations serialize, a closed
+target port fails cleanly, and the entry sshd's death cascades as a bounded
+failure instead of a hang.
+
+`bash scripts/local-tests/ssh-port-reboot.sh` measures the ssh-port reboot
+persistence matrix on a privileged systemd container: dual-family listener
+overrides survive reboot on the reviewed port, a stolen or corrupt listener
+falls back to the stock port, a masked socket model is unmasked and enforced,
+and rollback leaves no trace. Run it after any change to
+`client/server_scripts/two_hop/ssh_port_job.py`.
+
 ## Pending cancellation
 
 `bash scripts/local-tests/two-hop-pending-rollback.sh` runs the opt-in

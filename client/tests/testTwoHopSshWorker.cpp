@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QBuffer>
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -1565,6 +1566,142 @@ private slots:
         const auto check = session.executeBoundedPublic("docker buildx version");
         QVERIFY2(check.succeeded(), qPrintable(check.error));
         QVERIFY(check.output.contains("buildx"));
+    }
+
+    void jumpTransportThroughEntry()
+    {
+        // A disposable two-sshd fixture in one container: the entry sshd is
+        // the systemd service (AMNEZIA_TWO_HOP_JUMP_ENTRY_PORT) and the exit
+        // sshd a manually spawned second instance
+        // (AMNEZIA_TWO_HOP_JUMP_EXIT_PORT), both reached at 127.0.0.1 with
+        // the root password AMNEZIA_TWO_HOP_JUMP_PASSWORD. Everything the
+        // client does to the exit node - identity discovery, authentication,
+        // exec, SFTP - must ride the entry's forwarding channel, and the
+        // entry's death must cascade as a bounded failure, never a hang.
+        const auto entryPortText = qEnvironmentVariable("AMNEZIA_TWO_HOP_JUMP_ENTRY_PORT");
+        if (entryPortText.isEmpty())
+            QSKIP("Explicit disposable two-sshd jump fixture required");
+        bool entryPortValid = false, exitPortValid = false;
+        const auto entryPort = entryPortText.toInt(&entryPortValid);
+        const auto exitPort = qEnvironmentVariable("AMNEZIA_TWO_HOP_JUMP_EXIT_PORT").toInt(&exitPortValid);
+        const auto closedPort = qEnvironmentVariable("AMNEZIA_TWO_HOP_JUMP_CLOSED_PORT").toInt();
+        const auto password = qEnvironmentVariable("AMNEZIA_TWO_HOP_JUMP_PASSWORD");
+        QVERIFY(entryPortValid && exitPortValid && entryPort > 0 && exitPort > 0
+            && entryPort != exitPort && closedPort > 0 && closedPort != entryPort
+            && closedPort != exitPort && !password.isEmpty());
+        const ServerCredentials entryCredentials {"127.0.0.1", "root", password, entryPort};
+        const ServerCredentials exitCredentials {"127.0.0.1", "root", password, exitPort};
+
+        // End-to-end anchor: the exit's real key read directly once by the
+        // fixture driver must be exactly what the jump discovery pins - the
+        // entry relays the exchange but cannot forge the exit's host key.
+        const auto directExit = PinnedSshSession::discover("127.0.0.1", exitPort);
+        QVERIFY2(directExit.valid(), qPrintable(directExit.error));
+        const auto entryPin = PinnedSshSession::discover("127.0.0.1", entryPort);
+        QVERIFY2(entryPin.valid(), qPrintable(entryPin.error));
+
+        // 1. A closed port through the jump fails cleanly and leaves the
+        //    entry session usable.
+        {
+            PinnedSshSession entry;
+            QVERIFY(entry.connect(entryCredentials, entryPin).isEmpty());
+            const auto closed = PinnedSshSession::discoverViaJump(entry, "127.0.0.1", closedPort);
+            QVERIFY(!closed.valid());
+            const auto probe = entry.execute("printf still-alive");
+            QVERIFY2(probe.succeeded() && probe.output == "still-alive", qPrintable(probe.error));
+        }
+
+        // 2. Jump discovery pins the exit end to end; a forged pin is
+        //    rejected before any exit credentials are sent; the real pin
+        //    authenticates and executes inside the tunnel. The exit session
+        //    then outlives the entry PinnedSshSession object (shared
+        //    entry-side ownership) and keeps working.
+        PinnedSshSession exitSession;
+        SshIdentity exitPin;
+        {
+            PinnedSshSession entry;
+            QVERIFY(entry.connect(entryCredentials, entryPin).isEmpty());
+            exitPin = PinnedSshSession::discoverViaJump(entry, "127.0.0.1", exitPort);
+            QVERIFY2(exitPin.valid(), qPrintable(exitPin.error));
+            QCOMPARE(exitPin.address, QStringLiteral("127.0.0.1"));
+            QCOMPARE(exitPin.fingerprint, directExit.fingerprint);
+            QCOMPARE(exitPin.algorithm, directExit.algorithm);
+            auto forged = exitPin;
+            forged.fingerprint = QStringLiteral("SHA256:forged");
+            QCOMPARE(exitSession.connect(exitCredentials, forged, &entry), QStringLiteral("host_key_changed"));
+            const auto probe = entry.execute("printf entry-after-mismatch");
+            QVERIFY2(probe.succeeded() && probe.output == "entry-after-mismatch", qPrintable(probe.error));
+            const auto connectError = exitSession.connect(exitCredentials, exitPin, &entry);
+            QVERIFY2(connectError.isEmpty(), qPrintable(connectError));
+            const auto command = exitSession.execute("printf via-jump; exit 9");
+            QVERIFY2(command.error.isEmpty(), qPrintable(command.error));
+            QCOMPARE(command.exitCode, 9);
+            QCOMPARE(command.output, QByteArray("via-jump"));
+        }
+        // The entry object is gone; the shared entry side keeps the tunnel
+        // alive, so the exit session still executes.
+        {
+            const auto outlived = exitSession.execute("printf outlived-entry");
+            QVERIFY2(outlived.succeeded() && outlived.output == "outlived-entry", qPrintable(outlived.error));
+        }
+
+        // 3. Interleaved operations serialize on one entry session without
+        //    deadlocking, and SFTP transfers ride the tunnel.
+        {
+            PinnedSshSession entry;
+            QVERIFY(entry.connect(entryCredentials, entryPin).isEmpty());
+            const auto secondPin = PinnedSshSession::discoverViaJump(entry, "127.0.0.1", exitPort);
+            QVERIFY(secondPin.valid());
+            PinnedSshSession second;
+            QVERIFY(second.connect(exitCredentials, secondPin, &entry).isEmpty());
+            for (int round = 0; round < 3; ++round) {
+                const auto a = entry.execute("printf e");
+                const auto b = second.execute("printf x");
+                QVERIFY2(a.succeeded() && a.output == "e", qPrintable(a.error));
+                QVERIFY2(b.succeeded() && b.output == "x", qPrintable(b.error));
+            }
+            QByteArray payload(200000, 'J');
+            payload.replace(7, 4, "jump");
+            const auto remote = QStringLiteral("/tmp/jump-e2e-")
+                + QUuid::createUuid().toString(QUuid::Id128);
+            {
+                QBuffer source(&payload);
+                source.open(QIODevice::ReadOnly);
+                QVERIFY(second.upload(source, remote, payload.size()).isEmpty());
+            }
+            QByteArray fetched;
+            {
+                QBuffer destination(&fetched);
+                destination.open(QIODevice::WriteOnly);
+                const auto digest = QCryptographicHash::hash(payload, QCryptographicHash::Sha256);
+                QVERIFY(second.download(remote, destination, payload.size(), digest).isEmpty());
+            }
+            QCOMPARE(fetched, payload);
+            second.execute("rm -f -- '" + remote + "'");
+        }
+
+        // 4. Entry death cascades: kill the entry connection's sshd worker
+        //    (stopping ssh.service alone does not drop the tunnel - Ubuntu's
+        //    ssh.service uses KillMode=process and leaves per-connection
+        //    workers running, measured 2026-12-21). The exit sshd stays up;
+        //    the exit session must fail bounded, never hang or silently
+        //    succeed.
+        {
+            // The kill runs on the exit node through the tunnel itself and
+            // targets only the server side of the port-22 connection that
+            // carries the tunnel; the exit's own worker (sport 2222) is not
+            // matched.
+            const auto kill = exitSession.execute(
+                "for pid in $(ss -tnp state established '( sport = :22 )' "
+                "| grep -o 'pid=[0-9][0-9]*' | cut -d= -f2 | sort -u); do kill -9 $pid; done",
+                15000);
+            Q_UNUSED(kill);
+            QElapsedTimer bounded;
+            bounded.start();
+            const auto dead = exitSession.execute("printf must-not-run", 10000);
+            QVERIFY(!dead.error.isEmpty());
+            QVERIFY(bounded.elapsed() < 15000);
+        }
     }
 
     void prerequisiteJobPersistsSourceAndInspectsBoundDetachedUnit()

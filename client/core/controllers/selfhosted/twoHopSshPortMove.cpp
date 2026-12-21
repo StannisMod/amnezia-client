@@ -106,8 +106,14 @@ QString TwoHopSshPortMove::verifyFailureToken(const QString &connectCategory)
         return QStringLiteral("target-key-decryption");
     if (connectCategory == QLatin1String("invalid_approved_identity"))
         return QStringLiteral("target-identity");
+    // Jump-only categories: the target verification of an exit node rides
+    // the entry node's forwarding channel.
+    if (connectCategory == QLatin1String("entry_not_connected"))
+        return QStringLiteral("target-entry");
+    if (connectCategory == QLatin1String("entry_forwarding_denied"))
+        return QStringLiteral("target-forwarding");
     // connection_failed and unknown_failure both mean the reviewed target
-    // port did not answer from the client's vantage point.
+    // port did not answer from the verifying vantage point.
     return QStringLiteral("target-unreachable");
 }
 
@@ -120,6 +126,12 @@ QString TwoHopSshPortMove::connectFailureToken(const QString &connectCategory)
     if (connectCategory == QLatin1String("authentication_failed")
         || connectCategory == QLatin1String("private_key_needs_decryption"))
         return QStringLiteral("connect-auth");
+    // Jump-only categories: the exit node's management session rides the
+    // entry node, so these name the entry or its forwarding policy.
+    if (connectCategory == QLatin1String("entry_not_connected"))
+        return QStringLiteral("connect-entry");
+    if (connectCategory == QLatin1String("entry_forwarding_denied"))
+        return QStringLiteral("connect-forwarding");
     return QStringLiteral("connect");
 }
 
@@ -251,10 +263,12 @@ QString TwoHopSshPortMove::runNode(const TwoHopSshPortPlan &plan, bool exitNode,
     if (!dual || !dual->value("complete").toBool())
         return phaseFailed(QStringLiteral("worker"));
 
-    // 2. verify the target from the client's own vantage point - the same
-    // pinned host key, a real TCP+auth exchange on the new port - while both
-    // ports still listen. A port that cannot answer from here must never
-    // become the only port.
+    // 2. verify the target with a real SSH exchange on the new port - the
+    // same pinned host key end to end - while both ports still listen. The
+    // entry node is verified from this client directly; the exit node is
+    // verified through the entry node's forwarding channel, so nothing from
+    // this client ever dials the exit directly. A port that cannot answer
+    // from its verifying vantage point must never become the only port.
     const auto verifyError = verifyTarget(node.to);
     if (!verifyError.isEmpty())
         return phaseFailed(verifyFailureToken(verifyError));

@@ -8998,6 +8998,78 @@ Exit: %3
         <source>The port move failed on the server; the previous port still works. Retry later.</source>
         <translation>Перенос порта не удался на сервере; прежний порт продолжает работать. Повторите позже.</translation>
     </message>
+    <message>
+        <source>Cannot identify the SSH host key of the entry node %1: the host is unreachable or its key changed.</source>
+        <translation>Не удалось определить ключ SSH входного узла %1: узел недоступен или его ключ изменился.</translation>
+    </message>
+    <message>
+        <source>The entry node %1 could not reach the exit node %2 to identify its SSH key: the exit node is offline, unreachable from the entry node, or its SSH port is wrong.</source>
+        <translation>Входной узел %1 не смог подключиться к выходному узлу %2, чтобы определить его ключ SSH: выходной узел выключен, недоступен со входного узла или у него указан неверный SSH-порт.</translation>
+    </message>
+    <message>
+        <source>The session to the entry node is no longer open, so the exit node cannot be managed through it. Retry the action.</source>
+        <translation>Сессия с входным узлом закрыта, поэтому управлять выходным узлом через неё нельзя. Повторите действие.</translation>
+    </message>
+    <message>
+        <source>The entry node refuses TCP forwarding (AllowTcpForwarding), so the exit node cannot be managed through it. Enable forwarding in the entry node's sshd_config and retry.</source>
+        <translation>Входной узел запрещает TCP-форвардинг (AllowTcpForwarding), поэтому управлять выходным узлом через него нельзя. Включите форвардинг в sshd_config входного узла и повторите.</translation>
+    </message>
+    <message>
+        <source>The exit node's SSH host key changed. Check the server manually through the entry node before retrying.</source>
+        <translation>Ключ SSH выходного узла изменился. Перед повтором проверьте сервер вручную через входной узел.</translation>
+    </message>
+    <message>
+        <source>The entry node's SSH host key changed. Connect manually and check the server before retrying.</source>
+        <translation>Ключ SSH входного узла изменился. Перед повтором подключитесь к серверу вручную и проверьте его.</translation>
+    </message>
+    <message>
+        <source>The exit node refused the SSH login sent through the entry node. Check the saved login and retry.</source>
+        <translation>Выходной узел отклонил SSH-логин, отправленный через входной узел. Проверьте сохранённый логин и повторите.</translation>
+    </message>
+    <message>
+        <source>The entry node refused the SSH login. Check the login and retry.</source>
+        <translation>Входной узел отклонил SSH-логин. Проверьте логин и повторите.</translation>
+    </message>
+    <message>
+        <source>The saved SSH key cannot be decrypted. Re-enter the login details.</source>
+        <translation>Сохранённый SSH-ключ не удаётся расшифровать. Введите данные для входа заново.</translation>
+    </message>
+    <message>
+        <source>The saved node identity no longer matches the entered server. Re-enter the SSH host and port of both nodes exactly as they were set up.</source>
+        <translation>Сохранённая личность узла больше не соответствует введённому серверу. Введите SSH-хост и порт обоих узлов в точности как при настройке.</translation>
+    </message>
+    <message>
+        <source>The entry node could not reach the exit node over SSH. Check that the exit node is online and reachable from the entry node, then retry.</source>
+        <translation>Входной узел не смог подключиться к выходному по SSH. Проверьте, что выходной узел включён и доступен со входного, затем повторите.</translation>
+    </message>
+    <message>
+        <source>Cannot connect to the entry node over SSH. Check the network and retry.</source>
+        <translation>Не удалось подключиться ко входному узлу по SSH. Проверьте сеть и повторите.</translation>
+    </message>
+    <message>
+        <source>The entry node, which carries all management of the exit node, cannot be reached over SSH. Check the entry node and retry.</source>
+        <translation>Входной узел, через который идёт всё управление выходным, недоступен по SSH. Проверьте входной узел и повторите.</translation>
+    </message>
+    <message>
+        <source>The entry node connection dropped while the exit node's new port was being verified. The move was cancelled; the chain keeps working on the current port.</source>
+        <translation>Соединение с входным узлом оборвалось во время проверки нового порта выходного. Перенос отменён; цепочка продолжает работать на текущем порту.</translation>
+    </message>
+    <message>
+        <source>The entry node refused TCP forwarding while the exit node's new port was being verified. The move was cancelled; the chain keeps working on the current port. Enable AllowTcpForwarding on the entry node.</source>
+        <translation>Входной узел запретил TCP-форвардинг при проверке нового порта выходного. Перенос отменён; цепочка продолжает работать на текущем порту. Включите AllowTcpForwarding на входном узле.</translation>
+    </message>
+    <message>
+        <source>The entry node cannot reach the exit node %1 to identify its SSH key: the exit node is offline, unreachable from the entry node, or its SSH port is wrong. Also check that the entry node allows TCP forwarding (AllowTcpForwarding).</source>
+        <translation>Входной узел не может подключиться к выходному узлу %1, чтобы определить его ключ SSH: выходной узел выключен, недоступен со входного узла или у него неверный SSH-порт. Также проверьте, что на входном узле разрешён TCP-форвардинг (AllowTcpForwarding).</translation>
+    </message>
+    <message>
+        <source>Cannot identify the SSH host key of the entry node: the host is unreachable or its key changed.</source>
+        <translation>Не удалось определить ключ SSH входного узла: узел недоступен или его ключ изменился.</translation>
+    </message>
+    <message>
+        <source>The entry node could not reach the exit node to identify its SSH key: the exit node is offline, unreachable from the entry node, or its SSH port is wrong.</source>
+        <translation>Входной узел не смог подключиться к выходному, чтобы определить его ключ SSH: выходной узел выключен, недоступен со входного или у него неверный SSH-порт.</translation>
+    </message>
 </context>
 <context>
     <name>PageSettingsServerServices</name>

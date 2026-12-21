@@ -15,11 +15,15 @@ class TwoHopReviewedSessions
 {
 public:
     static std::unique_ptr<TwoHopReviewedSessions> open(const TwoHopDeploymentJournal &journal,
-        const ServerCredentials &entry, const ServerCredentials &exit);
+        const ServerCredentials &entry, const ServerCredentials &exit,
+        QString *exitFailureCategory = nullptr, bool *failureIsEntrySide = nullptr);
     TwoHopPinnedTransport &entry() { return m_entryTransport; }
     TwoHopPinnedTransport &exit() { return m_exitTransport; }
 private:
     TwoHopReviewedSessions() : m_entryTransport(m_entry), m_exitTransport(m_exit) {}
+    // Declaration order is the teardown order: the exit session (and its
+    // jump through the entry) destructs first, while m_entry still owns a
+    // live reviewed session for the channel to close against.
     PinnedSshSession m_entry;
     PinnedSshSession m_exit;
     TwoHopPinnedTransport m_entryTransport;
