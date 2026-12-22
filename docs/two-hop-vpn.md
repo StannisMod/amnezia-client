@@ -460,6 +460,14 @@ below include fixture-dependent skips; they are not full product acceptance.
   with `bash scripts/local-tests/two-hop-installer-ssh.sh`. It is opt-in and
   skipped by default CTest. Full protocol/platform/Internet/reboot acceptance
   remains incomplete.
+- Foreign-chain replace: `AMNEZIA_TWO_HOP_INSTALL_FOREIGN_REPLACE=1` plants a
+  stale pair directory, leftover systemd unit and docker volume on the entry
+  host before the install. The wizard must refuse the preflight naming the
+  deployed chain, arm the replace action with the server-enumerated target
+  list, tear the leftovers down through the pinned systemd teardown unit and
+  finish the fresh install; the fixture then verifies from outside the client
+  that nothing foreign survived. Reproduce with
+  `AMNEZIA_TWO_HOP_INSTALL_FOREIGN_REPLACE=1 bash scripts/local-tests/two-hop-installer-ssh.sh`.
 - Gateway admin-health destination must match the selected exit's health
   address/admin port; mismatches are rejected before remote effects. Native
   defaults now use `10.202.0.1:18080` consistently.

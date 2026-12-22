@@ -340,11 +340,19 @@ PageType {
                             // (measured 2026-12-15 as a permanent UI freeze
                             // on software-rendered systems).
                             visible: progressStages.visible
+                            // A failed stage is a red bar, not a second copy
+                            // of the error text: the page's bottom
+                            // notification is the single error surface
+                            // (measured 2026-12-22: the error showed twice -
+                            // under the stage and at the bottom).
+                            barColor: modelData.state === "failed"
+                                      ? AmneziaStyle.color.statusDestructive
+                                      : AmneziaStyle.color.accentLight
                             // Determinate while worker files upload (live
                             // fraction from the staging transfer); indeterminate
                             // for an active step without measurable progress.
                             indeterminate: modelData.state === "active" && modelData.progress === undefined
-                            value: modelData.state === "done" ? 1
+                            value: modelData.state === "done" || modelData.state === "failed" ? 1
                                   : (modelData.progress !== undefined ? modelData.progress : 0)
                         }
                         Label {
@@ -354,7 +362,9 @@ PageType {
                             opacity: 0.7
                             color: modelData.state === "failed" ? AmneziaStyle.color.statusDestructive
                                                                : AmneziaStyle.color.textTertiary
-                            text: modelData.state === "failed" ? qsTr("Failed: %1").arg(TwoHopInstallController.error)
+                            // The non-error detail line only: failures speak
+                            // through the red bar and the bottom notification.
+                            text: modelData.state === "failed" ? qsTr("Failed")
                                                                : modelData.detail
                         }
                     }
@@ -481,6 +491,33 @@ PageType {
                 onClicked: {
                     root.automatic = true
                     TwoHopInstallController.advance()
+                }
+            }
+            ButtonType {
+                Layout.fillWidth: true
+                Layout.margins: 16
+                objectName: "twoHopReplaceForeignButton"
+                // The genuine replace path for the foreign-pair refusal: the
+                // servers reported the exact old-chain ids, this action
+                // removes them and continues the installation. Shown only
+                // when that list exists - a destructive button must never
+                // appear without measured targets (measured 2026-12-22: the
+                // only offered "cancel" removed nothing foreign and the
+                // install looped on the same refusal forever).
+                visible: root.hasPair && !root.terminal
+                         && TwoHopInstallController.foreignPairCount > 0
+                         && TwoHopInstallController.error.length > 0
+                enabled: !TwoHopInstallController.busy
+                         && !ConnectionController.isConnected && !ConnectionController.isConnectionInProgress
+                text: qsTr("Remove the old chain and install the new one")
+                onClicked: {
+                    const refusal = TwoHopInstallController.replaceForeignChain()
+                    if (refusal.length > 0) {
+                        root.localError = refusal
+                    } else {
+                        root.localError = ""
+                        root.automatic = true
+                    }
                 }
             }
             ButtonType {

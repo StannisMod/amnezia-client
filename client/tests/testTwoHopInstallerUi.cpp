@@ -178,6 +178,23 @@ private slots:
             }
             controller->advance();
             QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 90000);
+            if (qEnvironmentVariableIntValue("AMNEZIA_TWO_HOP_INSTALL_FOREIGN_REPLACE") == 1
+                && controller->phase() == "preflight" && !controller->error().isEmpty()) {
+                // The planted stale chain is exactly what the entry host
+                // holds: the refusal must name it, arm the replace action
+                // with the enumerated list, and accept it (measured
+                // 2026-12-22: the old flow offered only a pair-scoped
+                // cancel and looped on this refusal forever).
+                QVERIFY2(controller->error().contains("already deployed"),
+                         qPrintable(controller->phase() + ": " + controller->error()));
+                QVERIFY(controller->error().contains("two_hop_preflight_failed:foreign_pair"));
+                QCOMPARE(controller->foreignPairCount(), 1);
+                const auto refusal = controller->replaceForeignChain();
+                QVERIFY2(refusal.isEmpty(), qPrintable(refusal));
+                qInfo("PASS: foreign-pair refusal named the chain and accepted the replace action");
+                QTRY_VERIFY_WITH_TIMEOUT(!controller->busy(), 90000);
+                continue;
+            }
             QVERIFY2(controller->error().isEmpty(),
                      qPrintable(controller->phase() + ": " + controller->error()));
             QTest::qWait(1000);

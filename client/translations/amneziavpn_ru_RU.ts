@@ -8620,6 +8620,14 @@ Step: %2</source>
         <source>Cannot start the SSH port move now. Retry.</source>
         <translation>Не удалось запустить перенос SSH-порта. Повторите.</translation>
     </message>
+    <message>
+        <source>Failed</source>
+        <translation>Ошибка</translation>
+    </message>
+    <message>
+        <source>Remove the old chain and install the new one</source>
+        <translation>Удалить старую цепочку и установить новую</translation>
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -8847,8 +8855,8 @@ Exit: %3
         <translation>Цепочка удалена, но не удалось удалить её остатки с серверов. Повторите попытку, чтобы завершить очистку.</translation>
     </message>
     <message>
-        <source>Another two-hop chain is already deployed on these servers. Remove it, or attach to it, before installing a new one.</source>
-        <translation>На этих серверах уже развёрнута другая двухузловая цепочка. Удалите её или привяжитесь к ней, прежде чем ставить новую.</translation>
+        <source>Another two-hop chain is already deployed on these servers. Remove the old chain and install the new one, or attach to the existing chain instead: both actions are offered below.</source>
+        <translation>На этих серверах уже развёрнута другая двухузловая цепочка. Удалите старую цепочку и установите новую или привяжитесь к существующей: оба действия предложены ниже.</translation>
     </message>
     <message>
         <source>Enter both nodes' SSH logins to finish deleting this chain's leftover files from the servers.</source>
@@ -9069,6 +9077,18 @@ Exit: %3
     <message>
         <source>The entry node could not reach the exit node to identify its SSH key: the exit node is offline, unreachable from the entry node, or its SSH port is wrong.</source>
         <translation>Входной узел не смог подключиться к выходному, чтобы определить его ключ SSH: выходной узел выключен, недоступен со входного или у него неверный SSH-порт.</translation>
+    </message>
+    <message>
+        <source>Uploading cleanup files: %1/%2</source>
+        <translation>Загрузка файлов очистки: %1/%2</translation>
+    </message>
+    <message>
+        <source>No saved list of the chains found on these servers. Retry the installation step first.</source>
+        <translation>Нет сохранённого списка цепочек на этих серверах. Сначала повторите этап установки.</translation>
+    </message>
+    <message>
+        <source>The replace action applies only while the installation is paused at the server check. Use Retry current step instead.</source>
+        <translation>Замена доступна, только пока установка остановлена на проверке серверов. Используйте кнопку «Повторить текущий этап».</translation>
     </message>
 </context>
 <context>

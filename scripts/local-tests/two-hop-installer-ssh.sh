@@ -73,6 +73,19 @@ case "$cancel_after_preflight" in 0) ;; 1)
     test "${AMNEZIA_TWO_HOP_INSTALL_TRAFFIC:-0}" == 0
     test "${AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE:-0}" == 1
     ;; *) exit 2 ;; esac
+# Foreign-chain replace: a stale pair directory, unit and docker volume are
+# planted on the entry host before the install; the wizard must refuse the
+# preflight naming the chain, accept the replace action, tear the leftovers
+# down and finish the fresh install (measured user scenario 2026-12-22: the
+# old flow offered only a pair-scoped cancel and looped on the refusal).
+foreign_replace=${AMNEZIA_TWO_HOP_INSTALL_FOREIGN_REPLACE:-0}
+foreign_id=11111111-2222-3333-4444-555555555555
+case "$foreign_replace" in 0) ;; 1)
+    test "${AMNEZIA_TWO_HOP_INSTALL_APP:-0}" == 0
+    test "${AMNEZIA_TWO_HOP_INSTALL_TRAFFIC:-0}" == 0
+    test "${AMNEZIA_TWO_HOP_INSTALL_LIFECYCLE:-0}" == 0
+    test "${AMNEZIA_TWO_HOP_INSTALL_CANCEL_AFTER_PREFLIGHT:-0}" == 0
+    ;; *) exit 2 ;; esac
 case "$users_flow" in 0|1|2|3) ;; *) exit 2 ;; esac
 for scenario in "$large_flow" "$service_crash"; do
     case "$scenario" in
@@ -415,6 +428,20 @@ if [[ "$app_device" == 1 ]]; then
 fi
 local command=("$test_binary" installsPairThroughReviewedSsh)
 if [[ "$app_device" == 1 ]]; then command=(); fi
+if [[ "$foreign_replace" == 1 ]]; then
+    # Plant exactly what a stale foreign chain leaves on a node: its pair
+    # directory with state, a leftover systemd unit and a docker volume.
+    # The state root gets the real install's 0700 mode: the worker bundle
+    # bootstrap enforces it, and the fixture must not plant a mode bug.
+    docker exec "${hosts[0]}" sh -ec '
+        install -d -m 700 /opt/amnezia/two-hop
+        install -d -m 700 /opt/amnezia/two-hop/'"$foreign_id"'/state
+        printf x > /opt/amnezia/two-hop/'"$foreign_id"'/owner.json
+        printf "[Unit]\nDescription=stale foreign chain unit\n" > /etc/systemd/system/amnezia-two-hop-'"$foreign_id"'-entry.service
+        systemctl daemon-reload
+        docker volume create amnezia-two-hop-'"$foreign_id"'-entry-data >/dev/null
+    '
+fi
 docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2 --memory 4g --memory-swap 4g \
     --tmpfs /run/two-hop-fixture:mode=0700 \
     -e QT_QPA_PLATFORM=offscreen -e LANG=C.UTF-8 -e QTEST_FUNCTION_TIMEOUT=2700000 \
@@ -437,6 +464,7 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     -e AMNEZIA_TWO_HOP_INSTALL_LARGE_FLOW="$large_flow" \
     -e AMNEZIA_TWO_HOP_INSTALL_SERVICE_CRASH="$service_crash" \
     -e AMNEZIA_TWO_HOP_INSTALL_CANCEL_AFTER_PREFLIGHT="$cancel_after_preflight" \
+    -e AMNEZIA_TWO_HOP_INSTALL_FOREIGN_REPLACE="$foreign_replace" \
     -e AMNEZIA_TWO_HOP_INSTALL_ENTRY_HEADER_PROTECTION="$entry_protection" \
     -e AMNEZIA_TWO_HOP_INSTALL_EXIT_HEADER_PROTECTION="$exit_protection" \
     -e AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD="${AMNEZIA_TWO_HOP_INSTALL_PROCESS_RELOAD:-0}" \
@@ -445,6 +473,17 @@ docker run --rm "${mode[@]}" --name "$client_name" --network "$network" --cpus 2
     -e AMNEZIA_TWO_HOP_INSTALL_PROCESS_CRASH="${AMNEZIA_TWO_HOP_INSTALL_PROCESS_CRASH:-0}" \
     --mount "type=volume,source=$volume,target=/work" \
     "$client_image" "${command[@]}"
+if [[ "$foreign_replace" == 1 ]]; then
+    # The stale chain's directory, unit and docker volume must be gone after
+    # the replace action: the teardown receipt only completes on a verified
+    # clean node, and this double-checks it from outside the client.
+    docker exec "${hosts[0]}" sh -ec '
+        test ! -e /opt/amnezia/two-hop/'"$foreign_id"'
+        test ! -e /etc/systemd/system/amnezia-two-hop-'"$foreign_id"'-entry.service
+        test -z "$(docker volume ls -q --filter name=amnezia-two-hop-'"$foreign_id"'-entry-data)"
+    ' || { echo "FAIL: foreign chain leftovers survived the replace action"; return 1; }
+    echo "PASS: foreign chain leftovers removed from the entry host by the replace action"
+fi
 if [[ "$app_device" == 1 ]]; then
     if [[ "$split_flow" == 1 ]]; then
         docker network connect "$dns_network" "$client_name"

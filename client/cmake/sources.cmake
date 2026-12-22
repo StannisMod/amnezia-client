@@ -138,6 +138,7 @@ set(SOURCES ${SOURCES}
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopDeploymentJournal.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopDeploymentCoordinator.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopPrerequisites.cpp
+    ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopForeignTeardown.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopSshPortMove.cpp
     ${CLIENT_ROOT_DIR}/ui/controllers/selfhosted/twoHopInstallUiController.cpp
     ${CLIENT_ROOT_DIR}/core/controllers/selfhosted/twoHopWorkerBundle.cpp

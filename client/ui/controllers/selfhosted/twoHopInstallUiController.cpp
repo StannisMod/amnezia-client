@@ -297,7 +297,13 @@ QVariantList TwoHopInstallUiController::installProgress() const
         QVariantMap stage {{"title", titles[i]}, {"state", state}};
         if (i == active && !done && !failed && m_progressTotal > 0) {
             stage.insert("progress", qreal(m_progressDone) / qreal(m_progressTotal));
-            detail = tr("Uploading worker files: %1/%2").arg(m_progressDone).arg(m_progressTotal);
+            // The live upload counter serves both directions: install stages
+            // upload worker files, removal stages upload the cleanup worker
+            // (measured 2026-12-22: a removal showed "Uploading worker
+            // files" and read as a second installation).
+            detail = removing
+                ? tr("Uploading cleanup files: %1/%2").arg(m_progressDone).arg(m_progressTotal)
+                : tr("Uploading worker files: %1/%2").arg(m_progressDone).arg(m_progressTotal);
         }
         stage.insert("detail", i == active ? detail : QString());
         stages.append(stage);
@@ -1360,7 +1366,8 @@ QString twoHopStepError(const std::optional<TwoHopDeploymentJournal> &journal,
                            "from the servers failed. Retry to finish the cleanup.");
     if (result.diagnostic == QStringLiteral("two_hop_preflight_failed:foreign_pair"))
         error += "\n" + tr("Another two-hop chain is already deployed on these servers. "
-                           "Remove it, or attach to it, before installing a new one.");
+                           "Remove the old chain and install the new one, or attach to the existing "
+                           "chain instead: both actions are offered below.");
     // A stuck install must never trap the user: the local escape hatch is
     // always named (measured 2026-12-15: a dead-ended step left no visible
     // way out of the wizard).
@@ -1422,7 +1429,9 @@ void TwoHopInstallUiController::advance()
     m_busy = true;
     m_error.clear();
     emit changed();
-    m_pool.start(QRunnable::create([this, pair = m_pairId, entry = m_entry, exit = m_exit, retryPrerequisites] {
+    m_pool.start(QRunnable::create([this, pair = m_pairId, entry = m_entry, exit = m_exit, retryPrerequisites,
+        foreignEntry = m_replaceArmed ? m_foreignEntry : QStringList(),
+        foreignExit = m_replaceArmed ? m_foreignExit : QStringList()] {
         auto journal = TwoHopDeploymentJournal::load(pair, *m_settings);
         const auto inputs = journal ? TwoHopDeploymentCoordinator::loadInputs(*journal, *m_settings) : std::nullopt;
         QString connectCategory;
@@ -1456,7 +1465,7 @@ void TwoHopInstallUiController::advance()
         if (sessions && !m_stopping->load()) {
             if (journal->operation().step != TwoHopOperation::Step::Activate) {
                 result = TwoHopDeploymentCoordinator::advance(*journal, *inputs, *m_settings, *sessions, *m_importer,
-                    retryPrerequisites, progress);
+                    retryPrerequisites, progress, foreignEntry, foreignExit);
             } else {
                 const auto health = TwoHopDeploymentCoordinator::preparedExitHealth(*journal, *m_settings);
                 if (health) {
@@ -1494,6 +1503,34 @@ void TwoHopInstallUiController::advance()
                 wasInstalling = journal && !journal->interruptedOperation(),
                 wasComplete = journal && journal->operation().step == TwoHopOperation::Step::Complete] {
                 const auto current = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+                // The foreign-pair refusal carries the exact per-node target
+                // lists the servers themselves enumerated: the replace
+                // action is armed from them. Any other outcome disarms it -
+                // a stale list must never offer a destructive button.
+                if (result.diagnostic == QStringLiteral("two_hop_preflight_failed:foreign_pair")) {
+                    const auto toList = [](const QJsonValue &value) {
+                        QStringList ids;
+                        const auto array = value.toArray();
+                        if (array.isEmpty() || array.size() > 8) return QStringList();
+                        for (const auto &entry : array) {
+                            const auto id = entry.toString();
+                            if (id.size() != 36 || QUuid::fromString(id).toString(QUuid::WithoutBraces) != id)
+                                return QStringList();
+                            ids.append(id);
+                        }
+                        return ids;
+                    };
+                    m_foreignEntry = toList(result.receipt.value("foreignEntry"));
+                    m_foreignExit = toList(result.receipt.value("foreignExit"));
+                } else if (!(result.error == ErrorCode::NoError && !result.complete)) {
+                    // A pending step (teardown or prerequisites activating)
+                    // keeps the armed lists: the next advance must keep
+                    // polling the same durable teardown, not drop the
+                    // targets and hit the refusal a second time. Any
+                    // definitive outcome disarms a stale list.
+                    m_foreignEntry.clear();
+                    m_foreignExit.clear();
+                }
                 const bool removing = wasInstalling && current && current->interruptedOperation()
                     && (current->operation().step == TwoHopOperation::Step::RemoveEntry
                         || current->operation().step == TwoHopOperation::Step::RemoveExit);
@@ -1521,6 +1558,13 @@ void TwoHopInstallUiController::advance()
                 // failure retries through the management action).
                 publishAdminRecoveryIfNeeded();
                 applySshPortMoveIfNeeded();
+                // The preflight was acknowledged (or the pair left the
+                // server-check step any other way): the replace arming has
+                // served its purpose and must not leak destructive targets
+                // into later retries. Pending windows keep it: the durable
+                // teardown is still being polled.
+                if (current && current->operation().step != TwoHopOperation::Step::Preflight)
+                    m_replaceArmed = false;
                 // Mirror the standard installer: completion is announced
                 // (notification + exit), never a silent progress screen.
                 if (!wasComplete && current && current->operation().step == TwoHopOperation::Step::Complete)
@@ -1535,6 +1579,26 @@ QString TwoHopInstallUiController::requestRemoval()
     if (!refusal.isEmpty())
         qInfo().noquote() << "Two-hop removal request refused:" << refusal;
     return refusal;
+}
+
+QString TwoHopInstallUiController::replaceForeignChain()
+{
+    if (m_busy)
+        return tr("An action is still running. Wait for it to finish, then retry.");
+    if (m_foreignEntry.isEmpty() && m_foreignExit.isEmpty())
+        return tr("No saved list of the chains found on these servers. Retry the installation step first.");
+    const auto journal = TwoHopDeploymentJournal::load(m_pairId, *m_settings);
+    if (!journal || journal->operation().step != TwoHopOperation::Step::Preflight)
+        return tr("The replace action applies only while the installation is paused at the server check. "
+                  "Use Retry current step instead.");
+    // The foreign-pair error is still set, so this advance retries with the
+    // teardown enabled: the coordinator tears exactly the listed chains off
+    // both nodes, then re-runs the preflight and the install continues.
+    // Arming is what separates this from a plain Retry: only this explicit
+    // action ever passes destructive targets to the coordinator.
+    m_replaceArmed = true;
+    advance();
+    return QString();
 }
 
 QString TwoHopInstallUiController::requestRemovalInternal()

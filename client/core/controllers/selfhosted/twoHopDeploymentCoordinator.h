@@ -54,10 +54,15 @@ public:
     // Production single-step dispatcher; caller schedules retries, never builds
     // concurrently. Only the reviewed pair owner supplies management transports.
     // The optional progress sink receives live staged-upload progress
-    // (files complete, files total) for the install UI.
+    // (files complete, files total) for the install UI. The replace target
+    // lists carry the foreign pair ids each node reported at the refused
+    // preflight: when non-empty the advance first tears those foreign chains
+    // down (the wizard's explicit "remove the old chain and install a new
+    // one" action) and then re-runs the normal preflight.
     static TwoHopWorkerResult advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,
         SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer,
-        bool retryPrerequisites = false, const TwoHopProgressFn &progress = {});
+        bool retryPrerequisites = false, const TwoHopProgressFn &progress = {},
+        const QStringList &replaceEntryTargets = {}, const QStringList &replaceExitTargets = {});
     static TwoHopWorkerResult preflight(TwoHopDeploymentJournal &journal,
         SecureQSettings &settings, TwoHopSshTransport &entry, TwoHopSshTransport &exit);
     static std::optional<TwoHopHealthEndpoint> preparedExitHealth(

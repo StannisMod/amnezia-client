@@ -11,6 +11,10 @@ ProgressBar {
     // Custom contentItem replaces the style's own indeterminate animation,
     // so drive the sweep here: a third-width chunk travels across the track.
     property real sweepPosition: 0
+    // The fill color: the default accent everywhere, statusDestructive for
+    // a failed stage (the error text itself lives in the page's bottom
+    // notification - never duplicated under the bar).
+    property color barColor: AmneziaStyle.color.accentLight
     NumberAnimation on sweepPosition {
         from: 0
         to: 1
@@ -38,7 +42,7 @@ ProgressBar {
             height: parent.height
 
             radius: 2
-            color: AmneziaStyle.color.accentLight
+            color: root.barColor
         }
     }
 }

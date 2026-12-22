@@ -7653,6 +7653,14 @@ Step: %2</source>
         <source>Finish the chain removal</source>
         <translation type="unfinished" />
     </message>
+    <message>
+        <source>Failed</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Remove the old chain and install the new one</source>
+        <translation type="unfinished" />
+    </message>
 </context>
 <context>
     <name>TwoHopHostFields</name>
@@ -8085,6 +8093,22 @@ Exit: %3
     </message>
     <message>
         <source>The issued profile no longer matches the current membership. Refresh the users and export the profile again.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>Uploading cleanup files: %1/%2</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>You can also forget this chain on this device and start over: use the Forget action on the installation page.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>No saved list of the chains found on these servers. Retry the installation step first.</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <source>The replace action applies only while the installation is paused at the server check. Use Retry current step instead.</source>
         <translation type="unfinished" />
     </message>
 </context>

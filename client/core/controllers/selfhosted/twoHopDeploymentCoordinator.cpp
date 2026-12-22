@@ -1,9 +1,11 @@
 #include "twoHopDeploymentCoordinator.h"
+#include "twoHopForeignTeardown.h"
 
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QUuid>
 #include <QRegularExpression>
 #include <QHostAddress>
 #include "secureQSettings.h"
@@ -56,7 +58,8 @@ bool TwoHopDeploymentCoordinator::retireRemovedPrivateState(const TwoHopDeployme
     // deployment history and ordinary saved server profiles are not these
     // transient private transfer/mutation caches.
     for (const auto &group : {"twoHopUserActions", "twoHopUserProfiles", "twoHopUserPending",
-                             "twoHopUserExportPending", "twoHopStagedTransfers", "twoHopStagedUserActions"})
+                             "twoHopUserExportPending", "twoHopStagedTransfers", "twoHopStagedUserActions",
+                             "twoHopForeignReplace"})
         settings.remove("Conf/" + QString::fromLatin1(group) + "/" + operation.topology.id);
     return settings.sync();
 }
@@ -186,7 +189,7 @@ std::optional<TwoHopDeploymentCoordinator::Inputs> TwoHopDeploymentCoordinator::
 
 TwoHopWorkerResult TwoHopDeploymentCoordinator::advance(TwoHopDeploymentJournal &journal, const Inputs &inputs,
     SecureQSettings &settings, TwoHopReviewedSessions &sessions, ImportController &importer, bool retryPrerequisites,
-    const TwoHopProgressFn &progress)
+    const TwoHopProgressFn &progress, const QStringList &replaceEntryTargets, const QStringList &replaceExitTargets)
 {
     const auto saved = loadInputs(journal, settings);
     if (!saved || saved->toJson() != inputs.toJson())
@@ -195,6 +198,17 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::advance(TwoHopDeploymentJournal 
     case TwoHopOperation::Step::Preflight: {
         if (!journal.operation().pending && !journal.begin(settings))
             return {ErrorCode::SshInternalError, false, {}};
+        // The explicit replace action runs before anything else: the foreign
+        // chain is exactly the blocker the user asked to remove, and the
+        // teardown is idempotent (its receipt only completes on a verified
+        // clean node), so a plain retry with empty targets skips it.
+        for (const auto &role : {QStringLiteral("entry"), QStringLiteral("exit")}) {
+            const auto teardown = TwoHopForeignTeardown::ensure(journal.operation(), role,
+                role == "entry" ? replaceEntryTargets : replaceExitTargets, settings,
+                role == "entry" ? sessions.entry() : sessions.exit(), retryPrerequisites);
+            if (teardown.error != ErrorCode::NoError || !teardown.complete)
+                return teardown;
+        }
         for (const auto &role : {QStringLiteral("entry"), QStringLiteral("exit")}) {
             const auto result = TwoHopPrerequisites::ensure(journal.operation(), role, settings,
                 role == "entry" ? sessions.entry() : sessions.exit(), retryPrerequisites);
@@ -249,7 +263,11 @@ TwoHopWorkerResult TwoHopDeploymentCoordinator::preflight(TwoHopDeploymentJourna
     // The foreign-pair refusal is synchronous and token'd: a second install
     // over a live chain can never bind its ports (measured 2026-12-14: the
     // exit container restart-looped on "port is already allocated" and the
-    // wizard spun on "node service" forever).
+    // wizard spun on "node service" forever). The refusal also prints a
+    // fixed-shape report with the exact foreign pair ids this node holds, so
+    // the wizard can offer a genuine "remove the old chain" action instead
+    // of a dead end (measured 2026-12-22: the only offered removal was
+    // pair-scoped and never touched the foreign chain).
     const QByteArray script = R"PY(import hashlib,json,os,pathlib,platform,shutil,stat,subprocess,sys,uuid
 assert os.geteuid()==0 and platform.system()=="Linux" and platform.machine()=="x86_64"
 identity=pathlib.Path("/etc/machine-id").read_text().strip()
@@ -264,10 +282,23 @@ def pairid(name):
     except ValueError:
         return False
 base=pathlib.Path("/opt/amnezia/two-hop")
-foreign=[p.name for p in (base.iterdir() if base.is_dir() else []) if pairid(p.name)]
-listed=subprocess.run(["docker","container","ls","-aq","--filter","label=org.amnezia.two-hop.pair"],
-    stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10)
-if foreign or listed.returncode!=0 or listed.stdout.strip():
+foreign={p.name for p in (base.iterdir() if base.is_dir() else []) if pairid(p.name)}
+listed=subprocess.run(["docker","container","ls","-aq","--filter","label=org.amnezia.two-hop.pair",
+    "--format","{{.Labels}}"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10)
+if listed.returncode!=0:
+    sys.stderr.write("two_hop_preflight_failed:foreign_pair\n");sys.exit(1)
+for line in listed.stdout.decode().splitlines():
+    if not line:
+        continue
+    labeled=False
+    for item in line.split(","):
+        prefix="org.amnezia.two-hop.pair="
+        if item.startswith(prefix) and pairid(item[len(prefix):]):
+            foreign.add(item[len(prefix):]);labeled=True
+    if not labeled:
+        sys.stderr.write("two_hop_preflight_failed:foreign_pair\n");sys.exit(1)
+if foreign:
+    print(json.dumps({"version":1,"foreign":sorted(foreign)[:8]},sort_keys=True,separators=(",",":")))
     sys.stderr.write("two_hop_preflight_failed:foreign_pair\n");sys.exit(1)
 for command in (["docker","info"],["docker","buildx","version"]):
     subprocess.run(command,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
@@ -277,12 +308,45 @@ print(json.dumps({"version":1,"machineDigest":hashlib.sha256(identity.encode()).
     const QString command = "sudo -n python3 -I -c 'import base64;exec(base64.b64decode(\""
         + QString::fromLatin1(encoded) + "\"))'";
     static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    // The refusal report: exactly {"version":1,"foreign":[uuid...]} printed
+    // by the probe before its token'd exit. Every id must round-trip as a
+    // strict UUID, so the list can only carry identities this very node
+    // enumerated - never free-form server text.
+    const auto foreignReport = [](const QByteArray &output) {
+        QJsonArray result;
+        if (output.size() > 1024) return result;
+        const auto document = QJsonDocument::fromJson(output);
+        if (!document.isObject()) return result;
+        const auto object = document.object();
+        if (object.keys() != QStringList({"foreign", "version"})
+            || !object.value("version").isDouble() || object.value("version").toDouble() != 1)
+            return result;
+        const auto foreign = object.value("foreign").toArray();
+        if (foreign.isEmpty() || foreign.size() > 8) return result;
+        for (const auto &value : foreign) {
+            const auto id = value.toString();
+            if (id.size() != 36 || QUuid::fromString(id).toString(QUuid::WithoutBraces) != id)
+                return QJsonArray();
+            result.append(id);
+        }
+        return result;
+    };
     QJsonObject reports;
+    QJsonArray foreignEntry, foreignExit;
     for (const auto &role : {QStringLiteral("entry"), QStringLiteral("exit")}) {
         QByteArray output, diagnostics;
         const auto error = (role == "entry" ? entry : exit).runPublicCommand(command, output, diagnostics);
-        if (error != ErrorCode::NoError)
+        if (error != ErrorCode::NoError) {
+            // A foreign-pair refusal exits 1 but still printed the fixed
+            // report on stdout: accept it and keep probing the other node,
+            // so the replace action gets the complete per-node target list.
+            const auto reported = foreignReport(output);
+            if (!reported.isEmpty()) {
+                if (role == "entry") foreignEntry = reported; else foreignExit = reported;
+                continue;
+            }
             return {error, false, {}, TwoHopSshWorker::publicDiagnosticToken(diagnostics)};
+        }
         if (output.size() > 1024)
             return failed();
         const auto report = QJsonDocument::fromJson(output).object();
@@ -293,6 +357,10 @@ print(json.dumps({"version":1,"machineDigest":hashlib.sha256(identity.encode()).
             return failed();
         reports.insert(role, report);
     }
+    if (!foreignEntry.isEmpty() || !foreignExit.isEmpty())
+        return {ErrorCode::SshInternalError, false,
+            {{"version", 1}, {"foreignEntry", foreignEntry}, {"foreignExit", foreignExit}},
+            QStringLiteral("two_hop_preflight_failed:foreign_pair")};
     if (reports.value("entry").toObject().value("machineDigest")
         == reports.value("exit").toObject().value("machineDigest"))
         return failed();

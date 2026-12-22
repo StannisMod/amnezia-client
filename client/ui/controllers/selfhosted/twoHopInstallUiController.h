@@ -53,6 +53,10 @@ class TwoHopInstallUiController : public QObject
     // Three visible installation stages (exit node, intermediate node, verify)
     // with per-stage state and a live detail line for the progress UI.
     Q_PROPERTY(QVariantList installProgress READ installProgress NOTIFY changed)
+    // How many foreign chain ids the servers reported at the refused
+    // preflight. Non-zero together with an error means the wizard offers
+    // the genuine "remove the old chain and install a new one" action.
+    Q_PROPERTY(int foreignPairCount READ foreignPairCount NOTIFY changed)
     // Post-completion SSH listener port move (see TwoHopSshPortMove). The
     // wizard plans it with the install; the management page shows status and
     // retries. Running never blocks chain use - a failure is honest, fixed
@@ -74,6 +78,7 @@ public:
     bool hasCredentials() const { return m_entry.isValid() && m_exit.isValid() && m_entryPin.valid() && m_exitPin.valid(); }
     QVariantList users() const { return m_users.value("users").toArray().toVariantList(); }
     QVariantList installProgress() const;
+    int foreignPairCount() const { return m_foreignEntry.size() + m_foreignExit.size(); }
     bool usersPending() const;
     bool userExportPending() const;
     // A removed pair whose server-side leftover files are not yet deleted:
@@ -115,6 +120,11 @@ public:
     // host-based: crossed nodes are swapped automatically, not rejected.
     Q_INVOKABLE QString recover(const QString &pairId, const QJsonObject &entryCredentials, const QJsonObject &exitCredentials);
     Q_INVOKABLE void advance();
+    // The wizard's "remove the old chain and install a new one" action for
+    // the foreign-pair preflight refusal: tears down the foreign chains the
+    // servers themselves enumerated, then continues the installation. Empty
+    // string = accepted; otherwise the exact translated refusal.
+    Q_INVOKABLE QString replaceForeignChain();
     // Persist the stop/cancel request. Empty string = saved; otherwise the
     // exact translated refusal (busy worker, journal already removing).
     Q_INVOKABLE QString requestRemoval();
@@ -250,6 +260,14 @@ private:
     // updated via queued invocations from the advance worker).
     int m_progressDone = 0;
     int m_progressTotal = 0;
+    // Foreign pair ids each node reported at the refused preflight (strict
+    // UUIDs, re-parsed from the latest failure receipt). They gate the
+    // visible replace button, and the coordinator receives them only while
+    // the user actually chose the replace action: a plain Retry must stay
+    // non-destructive. The teardown is idempotent per request binding, so
+    // an armed replace keeps re-sending the same targets on every advance.
+    QStringList m_foreignEntry, m_foreignExit;
+    bool m_replaceArmed = false;
     bool m_usersRefreshPending = false;
     QJsonObject m_users;
     // Retry state for a parked users operation; attempts are consecutive

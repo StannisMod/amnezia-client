@@ -33,6 +33,7 @@
         <file>dns/run_container.sh</file>
         <file>install_docker.sh</file>
         <file>two_hop_prerequisites.sh</file>
+        <file>two_hop_foreign_teardown.sh</file>
         <file>install_conntrack.sh</file>
         <file>ipsec/configure_container.sh</file>
         <file>ipsec/Dockerfile</file>
