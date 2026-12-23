@@ -1,7 +1,5 @@
 package org.amnezia.vpn.protocol.wireguard
 
-import android.util.Base64
-import org.amnezia.vpn.protocol.BadConfigException
 import org.amnezia.vpn.protocol.ProtocolConfig
 import org.amnezia.vpn.util.net.InetEndpoint
 
@@ -87,18 +85,23 @@ open class WireguardConfig protected constructor(
     open fun appendDeviceLine(sb: StringBuilder) = with(sb) {
         appendLine("private_key=$privateKeyHex")
         if (useProtocolExtension) {
-            validateProtocolExtensionParameters()
-            appendLine("jc=$jc")
-            appendLine("jmin=$jmin")
-            appendLine("jmax=$jmax")
-            appendLine("s1=$s1")
-            appendLine("s2=$s2")
+            // amneziawg-go v3 treats every obfuscation parameter as optional:
+            // the UAPI parser has a dedicated case per key and NewDevice
+            // defaults the header ranges to the standard WireGuard message
+            // types. AWG3 header-protection profiles (amnezia-awg2) carry no
+            // H1-H4 at all, so parameters are only emitted when present.
+            // Emitting "h1=null" would be rejected by the Go parser.
+            jc?.let { appendLine("jc=$it") }
+            jmin?.let { appendLine("jmin=$it") }
+            jmax?.let { appendLine("jmax=$it") }
+            s1?.let { appendLine("s1=$it") }
+            s2?.let { appendLine("s2=$it") }
             s3?.let { appendLine("s3=$it") }
             s4?.let { appendLine("s4=$it") }
-            appendLine("h1=$h1")
-            appendLine("h2=$h2")
-            appendLine("h3=$h3")
-            appendLine("h4=$h4")
+            h1?.let { appendLine("h1=$it") }
+            h2?.let { appendLine("h2=$it") }
+            h3?.let { appendLine("h3=$it") }
+            h4?.let { appendLine("h4=$it") }
             i1?.let { appendLine("i1=$it") }
             i2?.let { appendLine("i2=$it") }
             i3?.let { appendLine("i3=$it") }
@@ -114,18 +117,6 @@ open class WireguardConfig protected constructor(
         maxHandshakeAttempts?.takeIf { it.isNotEmpty() }?.let { appendLine("max_handshake_attempts=$it") }
         randomTrailers?.takeIf { it.isNotEmpty() }?.let { appendLine("random_trailers=${it.toUapiBool()}") }
         disableCookies?.takeIf { it.isNotEmpty() }?.let { appendLine("disable_cookies=${it.toUapiBool()}") }
-    }
-
-    private fun validateProtocolExtensionParameters() {
-        if (jc == null) throw BadConfigException("Parameter jc is undefined")
-        if (jmin == null) throw BadConfigException("Parameter jmin is undefined")
-        if (jmax == null) throw BadConfigException("Parameter jmax is undefined")
-        if (s1 == null) throw BadConfigException("Parameter s1 is undefined")
-        if (s2 == null) throw BadConfigException("Parameter s2 is undefined")
-        if (h1 == null) throw BadConfigException("Parameter h1 is undefined")
-        if (h2 == null) throw BadConfigException("Parameter h2 is undefined")
-        if (h3 == null) throw BadConfigException("Parameter h3 is undefined")
-        if (h4 == null) throw BadConfigException("Parameter h4 is undefined")
     }
 
     open fun appendPeerLine(sb: StringBuilder) = with(sb) {
@@ -233,7 +224,9 @@ open class WireguardConfig protected constructor(
 }
 
 @OptIn(ExperimentalStdlibApi::class)
-internal fun String.base64ToHex(): String = Base64.decode(this, Base64.DEFAULT).toHexString()
+/** java.util.Base64 (API 26+, minSdk 28) keeps this JVM-unit-testable and
+ *  accepts the same standard-alphabet key material as android.util.Base64. */
+internal fun String.base64ToHex(): String = java.util.Base64.getMimeDecoder().decode(this).toHexString()
 
 /** Converts awg-quick on/off (and 0/1/true/false) to UAPI 1/0 for amneziawg-go ParseBool. */
 internal fun String.toUapiBool(): String = when (trim().lowercase()) {

@@ -1909,6 +1909,53 @@ private slots:
         QVERIFY(!awg.isEmpty());
         QCOMPARE(awg.value("defaultContainer").toString(), QString("amnezia-awg2"));
         QCOMPARE(awg.value("containers").toArray().first().toObject().value("container").toString(), QString("amnezia-awg2"));
+        // AWG 3.1 pair material (header-protection policy): Jc/Jmin/Jmax plus
+        // S1-S4 padding and HeaderProtectionKey, and no H1-H4 — the same
+        // parameter set the Android Awg parser must accept (see
+        // client/android/awg/src/test/.../AwgConfigRoundTripTest.kt; the fix
+        // for "VPN config format error: Parameter h1 is undefined").
+        const QString privKey31 = QStringLiteral("ERERERERERERERERERERERERERERERERERERERERERE=");
+        const QString pubKey31 = QStringLiteral("IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=");
+        const QString psk31 = QStringLiteral("MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM=");
+        const QString hpk31 = QStringLiteral("REREREREREREREREREREREREREREREREREREREREREQ=");
+        const QString native31 = QStringLiteral("[Interface]\nPrivateKey = ") + privKey31
+            + QStringLiteral("\nAddress = 10.201.0.9/32\nMTU = 1280\nHeaderProtectionKey = ")
+            + hpk31 + QStringLiteral("\nJc = 4\nJmax = 70\nJmin = 40\nS1 = 160\nS2 = 104\nS3 = 76\nS4 = 44\n")
+            + QStringLiteral("[Peer]\nPublicKey = ") + pubKey31 + QStringLiteral("\nPresharedKey = ")
+            + psk31 + QStringLiteral("\nAllowedIPs = 0.0.0.0/0\nEndpoint = 192.0.2.2:51820\nPersistentKeepalive = 15\n");
+        snapshot.insert("nativeProfile", native31);
+        const auto awg31 = compose();
+        QVERIFY(!awg31.isEmpty());
+        QCOMPARE(awg31.value("defaultContainer").toString(), QString("amnezia-awg2"));
+        const auto awg31Container = awg31.value("containers").toArray().first().toObject();
+        QCOMPARE(awg31Container.value("container").toString(), QString("amnezia-awg2"));
+        const auto awg31Last = QJsonDocument::fromJson(
+            awg31Container.value("awg").toObject().value("last_config").toString().toUtf8()).object();
+        QCOMPARE(awg31Last.value("config").toString(), native31);
+        QCOMPARE(awg31Last.value("client_priv_key").toString(), privKey31);
+        QCOMPARE(awg31Last.value("client_ip").toString(), QStringLiteral("10.201.0.9/32"));
+        QCOMPARE(awg31Last.value("server_pub_key").toString(), pubKey31);
+        QCOMPARE(awg31Last.value("psk_key").toString(), psk31);
+        QCOMPARE(awg31Last.value("hostName").toString(), QStringLiteral("192.0.2.2"));
+        QCOMPARE(awg31Last.value("port").toInt(), 51820);
+        QCOMPARE(awg31Last.value("mtu").toString(), QStringLiteral("1280"));
+        QCOMPARE(awg31Last.value("persistent_keep_alive").toString(), QStringLiteral("15"));
+        QCOMPARE(awg31Last.value("Jc").toString(), QStringLiteral("4"));
+        QCOMPARE(awg31Last.value("Jmin").toString(), QStringLiteral("40"));
+        QCOMPARE(awg31Last.value("Jmax").toString(), QStringLiteral("70"));
+        QCOMPARE(awg31Last.value("S1").toString(), QStringLiteral("160"));
+        QCOMPARE(awg31Last.value("S2").toString(), QStringLiteral("104"));
+        QCOMPARE(awg31Last.value("S3").toString(), QStringLiteral("76"));
+        QCOMPARE(awg31Last.value("S4").toString(), QStringLiteral("44"));
+        QCOMPARE(awg31Last.value("HeaderProtectionKey").toString(), hpk31);
+        QCOMPARE(awg31Last.value("allowed_ips").toArray(), QJsonArray {QStringLiteral("0.0.0.0/0")});
+        // H1-H4 are absent in AWG 3.1 material and must not be synthesized:
+        // the amnezia-wg v3.1 UAPI parser treats them as optional and defaults
+        // the header ranges to the standard WireGuard message types.
+        QVERIFY(!awg31Last.contains("H1"));
+        QVERIFY(!awg31Last.contains("H2"));
+        QVERIFY(!awg31Last.contains("H3"));
+        QVERIFY(!awg31Last.contains("H4"));
         topology.entryProtocol = DockerContainer::OpenVpn;
         snapshot.insert("protocol", "amnezia-openvpn");
         snapshot.insert("nativeProfile", "client\nproto tcp4-client\nremote 192.0.2.2 1194\n"

@@ -9,6 +9,12 @@ kotlin {
 
 android {
     namespace = "org.amnezia.vpn.protocol.awg"
+
+    testOptions {
+        // ProtocolConfig.processRoutes and Log are android-framework calls;
+        // with default-value stubs the config round-trip is JVM-testable.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -16,4 +22,9 @@ dependencies {
     compileOnly(project(":protocolApi"))
     implementation(project(":wireguard"))
     implementation(libs.kotlinx.coroutines)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    // compileOnly production deps are absent from the unit-test runtime.
+    testImplementation(project(":utils"))
+    testImplementation(project(":protocolApi"))
 }
