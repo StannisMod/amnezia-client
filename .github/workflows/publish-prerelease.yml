@@ -78,11 +78,32 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # Content-identical commits: the runtime-image bot pushes [skip ci]
+          # pin commits, and edits to this publish workflow itself change no
+          # shipped binary. Every other difference must match the tagged
+          # commit exactly, otherwise a stale build would be released under
+          # a fresh tag (measured 2026-12-24: debug.17 shipped debug.16
+          # binaries because the newest completed deploy run was accepted
+          # without comparing its SHA to the tag).
+          ahead_only() { # base head: head strictly ahead of base, pin/workflow-only
+            local status other
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2" --jq .status 2>/dev/null || echo diverged)
+            [ "$status" = ahead ] || return 1
+            other=$(gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2" --jq '[.files[].filename] | map(select(. != "client/server_scripts/two_hop/prebuilt-images.json" and . != ".github/workflows/publish-prerelease.yml")) | length' 2>/dev/null || echo 1)
+            [ "$other" = 0 ]
+          }
+          same_content() { # candidate sha vs the tagged commit
+            [ "$1" = "$GITHUB_SHA" ] && return 0
+            ahead_only "$GITHUB_SHA" "$1" && return 0
+            ahead_only "$1" "$GITHUB_SHA" && return 0
+            return 1
+          }
           deploy=""
           for id in $(gh run list --branch "$BRANCH" --workflow "Deploy workflow" --limit 15 --json databaseId -q '.[].databaseId'); do
             ok=$(gh run view "$id" --json jobs -q '[.jobs[] | select(.name == "Build-Linux-Ubuntu" or .name == "Build-Windows")] | if length == 2 and all(.conclusion == "success") then "yes" else "no" end')
             if [ "$ok" = yes ]; then
               sha=$(gh run view "$id" --json headSha -q .headSha)
+              same_content "$sha" || { echo "skipping deploy run $id ($sha): differs from the tagged commit"; continue; }
               deploy="$id $sha"; break
             fi
           done
@@ -93,15 +114,10 @@ jobs:
           gh run list --branch "$BRANCH" --workflow "Routed Android emulator client package" --status success --limit 15 --json databaseId,headSha -q '.[] | "\(.databaseId) \(.headSha)"' \
           | while read -r id sha; do
               if [ "$sha" = "${deploy##* }" ]; then echo "$id" > /tmp/apk-run-id; break; fi
-              # The runtime-image bot pushes [skip ci] pin commits between the
-              # source push and the APK dispatch; those builds are content-
-              # identical to the source. Accept an APK run that is strictly
-              # ahead of the deploy SHA with only the pin file changed.
-              status=$(gh api "repos/$GITHUB_REPOSITORY/compare/${deploy##* }...$sha" --jq .status 2>/dev/null || echo diverged)
-              if [ "$status" = "ahead" ]; then
-                other=$(gh api "repos/$GITHUB_REPOSITORY/compare/${deploy##* }...$sha" --jq '[.files[].filename] | map(select(. != "client/server_scripts/two_hop/prebuilt-images.json")) | length' 2>/dev/null || echo 1)
-                if [ "$other" = "0" ]; then echo "$id" > /tmp/apk-run-id; break; fi
-              fi
+              # Accept an APK run that is strictly ahead of the deploy SHA
+              # with only content-identical commits (runtime-image pins,
+              # publish-workflow edits) in between.
+              if ahead_only "${deploy##* }" "$sha"; then echo "$id" > /tmp/apk-run-id; break; fi
             done
           apk=$(cat /tmp/apk-run-id 2>/dev/null || true)
           [ -n "$apk" ] || { echo "no successful APK run on commit ${deploy##* }"; exit 1; }
