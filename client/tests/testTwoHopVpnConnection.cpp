@@ -46,8 +46,10 @@ public:
         m_vpnProtocol = protocol;
         createProtocolConnections();
         const bool valid = beginTwoHopCheck(configuration, DockerContainer::Xray);
-        if (valid)
+        if (valid) {
+            evaluateTwoHopProbeSupport();
             setConnectionState(Vpn::Connecting);
+        }
         return valid;
     }
 };
@@ -249,6 +251,39 @@ private slots:
         QCOMPARE(protocol->probes, 0);
         connection.disconnectFromVpn();
         protocol->acknowledgeStop();
+        QCoreApplication::processEvents();
+    }
+
+    void probelessTwoHopBackendPublishesTransportConnected()
+    {
+        // Android's service transport reports a working tunnel session but
+        // cannot echo the two-hop health probe. The documented skip
+        // behavior must publish the transport state; before this regressed
+        // into an endless Connecting spinner while the tunnel passed
+        // traffic, because the authenticated-reply gate swallowed the only
+        // Connected notification such a backend can ever send.
+        HealthTestConnection connection;
+        auto protocol = QSharedPointer<HealthTestProtocol>::create();
+        protocol->capable = false;
+        QSignalSpy errors(&connection, &VpnConnection::vpnProtocolError);
+        QVERIFY(connection.install(protocol, {{TwoHopHealthEndpoint::metadataKey, endpoint().toJson()}}));
+        protocol->start();
+        QCOMPARE(protocol->probes, 0);
+        QCOMPARE(connection.connectionState(), Vpn::Connected);
+        // No probe reply ever arrives and no verification timeout may fire:
+        // the probeless path owns no probe machinery at all.
+        QTest::qWait(200);
+        QCOMPARE(protocol->probes, 0);
+        QCOMPARE(errors.count(), 0);
+        QCOMPARE(connection.connectionState(), Vpn::Connected);
+        // Transport-level recovery keeps flowing on the probeless path.
+        protocol->setConnectionState(Vpn::Reconnecting);
+        QCOMPARE(connection.connectionState(), Vpn::Reconnecting);
+        protocol->setConnectionState(Vpn::Connected);
+        QCOMPARE(connection.connectionState(), Vpn::Connected);
+        connection.disconnectFromVpn();
+        protocol->acknowledgeStop();
+        QCOMPARE(connection.connectionState(), Vpn::Disconnected);
         QCoreApplication::processEvents();
     }
 

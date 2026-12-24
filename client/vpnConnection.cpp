@@ -454,14 +454,7 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
 
     createProtocolConnections();
 
-    if (m_twoHopRequired && !m_vpnProtocol->supportsTunnelHealthProbe()) {
-        // This backend (e.g. Android's packet-flow transport) cannot echo
-        // the health probe through its tunnel: connect without client-side
-        // verification instead of failing. The exit gateway still enforces
-        // readiness; the app only loses proof of the tunnel path here.
-        qInfo() << "Two-hop: tunnel health probe unsupported on this backend; verification skipped";
-        m_twoHopProbeSkipped = true;
-    }
+    evaluateTwoHopProbeSupport();
 
     if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
         setConnectionState(Vpn::ConnectionState::Error);
@@ -819,6 +812,18 @@ void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
             if (m_twoHopStopRequested || m_twoHopError != ErrorCode::NoError)
                 return;
             m_twoHopCheck.transportReady(m_twoHopClock.elapsed());
+            if (m_twoHopProbeSkipped) {
+                // Probe-unsupported backends (Android's service transport,
+                // the iOS packet flow) were promised verification-free
+                // connection: the transport session is up and the exit
+                // gateway still enforces chain readiness. Publishing that
+                // transport state here is the documented skip behavior;
+                // swallowing it stalls the UI in Connecting forever while
+                // the tunnel passes traffic.
+                m_connectionState = state;
+                emit connectionStateChanged(state);
+                return;
+            }
             advanceTwoHopCheck();
             return; // Only a fresh authenticated exit reply publishes Connected.
         }
@@ -864,6 +869,19 @@ bool VpnConnection::beginTwoHopCheck(const QJsonObject &configuration, DockerCon
     }
     m_twoHopTimer.start();
     return true;
+}
+
+void VpnConnection::evaluateTwoHopProbeSupport()
+{
+    m_twoHopProbeSkipped = false;
+    if (m_twoHopRequired && m_vpnProtocol && !m_vpnProtocol->supportsTunnelHealthProbe()) {
+        // This backend (e.g. Android's service transport) cannot echo the
+        // health probe through its tunnel: connect without client-side
+        // verification instead of failing. The exit gateway still enforces
+        // readiness; the app only loses proof of the tunnel path here.
+        qInfo() << "Two-hop: tunnel health probe unsupported on this backend; verification skipped";
+        m_twoHopProbeSkipped = true;
+    }
 }
 
 void VpnConnection::advanceTwoHopCheck()

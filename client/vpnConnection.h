@@ -78,6 +78,7 @@ protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
     bool beginTwoHopCheck(const QJsonObject &configuration, DockerContainer container);
     void createProtocolConnections();
+    void evaluateTwoHopProbeSupport();
 
 private:
     SecureServersRepository* m_serversRepository;
