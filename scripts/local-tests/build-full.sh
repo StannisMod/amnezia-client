@@ -50,7 +50,11 @@ docker run --rm --network host --cpus 2 --memory 4g --memory-swap 4g \
         git config --global --add safe.directory /work/src
         conan profile detect --force
         printf "\n[conf]\ntools.build:jobs=2\n" >> /work/conan/profiles/default
-        cmake -S /work/src -B /work/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMNEZIA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        # A persistent build volume keeps old CMakeCache entries alive across
+        # clean-room rebuilds: a stale AMNEZIAVPN_VERSION once mislabeled the
+        # whole package as 5.1.0.0 while the repository default was 5.2.0.0
+        # (measured 2026-01-01). Always pin the version the repo declares.
+        cmake -S /work/src -B /work/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMNEZIA_BUILD_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DAMNEZIAVPN_VERSION=$(grep -m1 "set(AMNEZIAVPN_VERSION" /work/src/CMakeLists.txt | grep -o "[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*")
         cmake --build /work/build -j 2
         ctest --test-dir /work/build/client/tests --output-on-failure --timeout 120
     '
