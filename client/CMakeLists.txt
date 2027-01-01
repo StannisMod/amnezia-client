@@ -300,6 +300,37 @@ install(SCRIPT ${QT_DEPLOY_SCRIPT}
     COMPONENT AmneziaVPN
 )
 
+if(LINUX AND NOT ANDROID)
+    # The official Qt binaries bake qpa.platforms=[xcb] into Gui's module
+    # metadata, so qt6_deploy_runtime_dependencies() only ever copies the
+    # xcb platform plugin - even when the qtwayland module is installed in
+    # the same Qt prefix. Without libqwayland the app falls back to XWayland
+    # on Wayland sessions, where the X11 Present/DRI3 path can wedge the
+    # render thread and, through the scene-graph sync, freeze the whole GUI
+    # (measured 2026-01-01: GUI thread in QQuickWindow sync, render thread
+    # in loader_dri3_swap_buffers_msc). Deploy the wayland platform plugin
+    # and its Qt-side closure next to the xcb plugin, mirroring the bundle's
+    # Qt-like bin/lib/plugins layout (plugin rpath $ORIGIN/../../lib).
+    if(QT6_INSTALL_PREFIX AND EXISTS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}/platforms/libqwayland.so")
+        install(DIRECTORY "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}/platforms/"
+                DESTINATION "plugins/platforms"
+                COMPONENT AmneziaVPN
+                FILES_MATCHING PATTERN "libqwayland*")
+        foreach(_wayland_plugin_type
+                wayland-graphics-integration-client
+                wayland-decoration-client
+                wayland-shell-integration)
+            install(DIRECTORY "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}/${_wayland_plugin_type}/"
+                    DESTINATION "plugins/${_wayland_plugin_type}"
+                    COMPONENT AmneziaVPN)
+        endforeach()
+        install(DIRECTORY "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_LIBS}/"
+                DESTINATION "lib"
+                COMPONENT AmneziaVPN
+                FILES_MATCHING PATTERN "libQt6Wayland*.so.6*")
+    endif()
+endif()
+
 if (APPLE AND NOT IOS AND NOT MACOS_NE)
     list(APPEND OVPN_SCRIPTS "${CMAKE_SOURCE_DIR}/deploy/data/macos/update-resolv-conf.sh")
     set_target_properties(${PROJECT} PROPERTIES
