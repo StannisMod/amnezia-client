@@ -79,17 +79,19 @@ jobs:
         run: |
           set -euo pipefail
           # Content-identical commits: the runtime-image bot pushes [skip ci]
-          # pin commits, and edits to this publish workflow itself change no
-          # shipped binary. Every other difference must match the tagged
-          # commit exactly, otherwise a stale build would be released under
-          # a fresh tag (measured 2026-12-24: debug.17 shipped debug.16
-          # binaries because the newest completed deploy run was accepted
-          # without comparing its SHA to the tag).
-          ahead_only() { # base head: head strictly ahead of base, pin/workflow-only
+          # pin commits, edits to this publish workflow itself, and release
+          # notes files change no shipped binary. Every other difference must
+          # match the tagged commit exactly, otherwise a stale build would be
+          # released under a fresh tag (measured 2026-12-24: debug.17 shipped
+          # debug.16 binaries because the newest completed deploy run was
+          # accepted without comparing its SHA to the tag; measured 2027-01-01:
+          # debug.18 failed with "missing notes in the tagged commit" because
+          # notes necessarily land after the builds they describe).
+          ahead_only() { # base head: head strictly ahead of base, pin/workflow/notes-only
             local status other
             status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2" --jq .status 2>/dev/null || echo diverged)
             [ "$status" = ahead ] || return 1
-            other=$(gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2" --jq '[.files[].filename] | map(select(. != "client/server_scripts/two_hop/prebuilt-images.json" and . != ".github/workflows/publish-prerelease.yml")) | length' 2>/dev/null || echo 1)
+            other=$(gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2" --jq '[.files[].filename] | map(select(. != "client/server_scripts/two_hop/prebuilt-images.json" and . != ".github/workflows/publish-prerelease.yml" and (. | startswith("deploy/release-notes/") | not))) | length' 2>/dev/null || echo 1)
             [ "$other" = 0 ]
           }
           same_content() { # candidate sha vs the tagged commit
@@ -116,7 +118,7 @@ jobs:
               if [ "$sha" = "${deploy##* }" ]; then echo "$id" > /tmp/apk-run-id; break; fi
               # Accept an APK run that is strictly ahead of the deploy SHA
               # with only content-identical commits (runtime-image pins,
-              # publish-workflow edits) in between.
+              # publish-workflow edits, release notes) in between.
               if ahead_only "${deploy##* }" "$sha"; then echo "$id" > /tmp/apk-run-id; break; fi
             done
           apk=$(cat /tmp/apk-run-id 2>/dev/null || true)
