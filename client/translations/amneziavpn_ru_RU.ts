@@ -8675,6 +8675,14 @@ Step: %2</source>
         <translation>Действие ещё выполняется. Дождитесь его завершения и повторите.</translation>
     </message>
     <message>
+        <source>Disconnect the VPN before attaching the pair.</source>
+        <translation>Отключите VPN перед присоединением пары.</translation>
+    </message>
+    <message>
+        <source>This share is not a two-hop administration share.</source>
+        <translation>Этот код не является кодом полного доступа two-hop.</translation>
+    </message>
+    <message>
         <source>The intermediate node form is incomplete: enter the SSH host and the password or private key.</source>
         <translation>Заполните поля промежуточного узла: укажите SSH-хост и пароль или приватный ключ.</translation>
     </message>

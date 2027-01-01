@@ -150,7 +150,9 @@ public:
     // Full-access share: both SSH logins of the pair in one importable config.
     // Only available while the pair is unlocked on this device.
     Q_INVOKABLE QJsonObject adminShareConfig() const;
-    Q_INVOKABLE bool importAdminShare(const QJsonObject &config);
+    // Empty string = accepted; otherwise the exact translated refusal reason
+    // (busy, already-selected pair, or the disconnected-VPN gate).
+    Q_INVOKABLE QString importAdminShare(const QJsonObject &config);
     // Pairs manageable from this device (journal + stored logins) that have no
     // device profile/server entry, e.g. after the server entry was deleted.
     Q_INVOKABLE QStringList orphanPairIds() const;

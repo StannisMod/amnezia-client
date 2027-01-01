@@ -194,6 +194,20 @@ ImportController::ImportResult ImportController::extractConfigFromData(const QSt
 
         config = ba;
         configType = checkConfigFormat(config);
+        // A two-hop admin share carries no server containers, so the strict
+        // Amnezia extraction below would reject it, while the QR path routes
+        // the same share to the pair attach flow. Keep pasted text and QR
+        // equivalent (measured 2026-01-01: pasting a valid admin share
+        // failed with ImportInvalidConfigError while scanning it worked).
+        if (configType == ConfigTypes::Invalid) {
+            const auto candidate = QJsonDocument::fromJson(config.toUtf8()).object();
+            if (candidate.value("type").toString() == QLatin1String("amnezia_two_hop_admin")) {
+                result.config = candidate;
+                result.configType = ConfigTypes::Amnezia;
+                rejectUnsupportedFormatVersion(result);
+                return result;
+            }
+        }
     }
 
     result.configType = configType;

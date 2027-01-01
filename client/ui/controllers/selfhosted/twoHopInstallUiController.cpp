@@ -643,12 +643,17 @@ QString TwoHopInstallUiController::sshPortMoveErrorText(const QString &token) co
     return tr("The port move failed on the server; the previous port still works. Retry later.");
 }
 
-bool TwoHopInstallUiController::importAdminShare(const QJsonObject &config)
+QString TwoHopInstallUiController::importAdminShare(const QJsonObject &config)
 {
     if (config.value("type").toString() != QLatin1String("amnezia_two_hop_admin")
         || config.value("version").toInt() != 1)
-        return false;
-    return attach(config.value("entry").toObject(), config.value("exit").toObject()).isEmpty();
+        return tr("This share is not a two-hop administration share.");
+    // Every synchronous refusal reason must reach the user verbatim: the
+    // share page previously collapsed them into one generic sentence, so a
+    // busy attach looked like a stuck two-hop operation (measured 2026-01-01
+    // on the phone: "finish or remove the current two-hop operation" while
+    // the real cause was an attach still retrying in the background).
+    return attach(config.value("entry").toObject(), config.value("exit").toObject());
 }
 
 QString TwoHopInstallUiController::attach(const QJsonObject &entryCredentials, const QJsonObject &exitCredentials)
@@ -670,6 +675,16 @@ QString TwoHopInstallUiController::attachInternal(const QJsonObject &entryCreden
         return tr("The intermediate node form is incomplete: enter the SSH host and the password or private key.");
     if (!exit)
         return tr("The exit node form is incomplete: enter the SSH host and the password or private key.");
+    // The attach's own SSH must leave this device directly. While a VPN is
+    // connected, Android routes the app's sockets into the tunnel, the
+    // discover budget burns inside the device's own tunnel and the user
+    // sees a misleading network failure while the entry server sees no
+    // traffic at all (measured 2026-01-01). Same reservation lifetime as
+    // the deployment advance: every refusal below this gate returns
+    // without it, failures release through finish(), success releases in
+    // the completion, and a settled attach leaves the VPN connectable again.
+    if (m_requireDisconnected && (!m_connections || !m_connections->reserveDeployment(this)))
+        return tr("Disconnect the VPN before attaching the pair.");
     m_entry = *entry;
     m_exit = *exit;
     m_busy = true;
@@ -778,6 +793,9 @@ QString TwoHopInstallUiController::attachInternal(const QJsonObject &entryCreden
                 finish(refusal);
                 return;
             }
+            // Success: the reservation only guarded the attach's own SSH
+            // phase (the failure path releases through finish()).
+            if (m_connections) m_connections->releaseDeployment(this);
             m_entryPin = entryPin;
             m_exitPin = exitPin;
             m_pairId = pair;

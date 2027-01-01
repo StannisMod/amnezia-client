@@ -30,10 +30,13 @@ PageType {
 
         function onTwoHopAdminShareReady(config) {
             PageController.showBusyIndicator(false)
-            if (TwoHopInstallController.importAdminShare(config)) {
+            // Empty string = accepted; any refusal reason must reach the user
+            // verbatim instead of a generic "operation is running" dead end.
+            const refusal = TwoHopInstallController.importAdminShare(config)
+            if (refusal === "") {
                 PageController.goToPage(PageEnum.PageChainManagement)
             } else {
-                PageController.showErrorMessage(qsTr("Cannot attach this pair. Finish or remove the current two-hop operation first."))
+                PageController.showErrorMessage(refusal)
             }
         }
 

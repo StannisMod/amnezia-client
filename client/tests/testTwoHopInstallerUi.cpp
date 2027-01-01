@@ -702,6 +702,93 @@ private slots:
         QCOMPARE(entry->property("headerProtection").toBool(), false);
         settings.clearSettings();
     }
+    // A full-access share must surface its exact refusal reason instead of
+    // a generic "operation is running" dead end (measured 2026-01-01 on the
+    // phone), and its attach must not run its own SSH through an active
+    // VPN: on Android the app's sockets are routed into its own tunnel and
+    // the entry server sees no traffic at all while the user watches a
+    // network failure. The gate mirrors the deployment advance: pre-gate
+    // refusals never leak the reservation, failures release via finish(),
+    // a settled attach releases in its completion.
+    void importAdminShareSurfacesRefusalsAndGatesOnConnectedVpn()
+    {
+        SecureQSettings settings("TwoHopRefusal-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        auto *deploymentConnections = core.findChild<ConnectionController *>();
+        QVERIFY(deploymentConnections);
+        auto controller = std::make_unique<TwoHopInstallUiController>(&settings, core.m_importCoreController,
+                                                                     nullptr, deploymentConnections);
+        const auto credential = [](const QString &host) {
+            return QJsonObject {{"hostName", host}, {"userName", "root"},
+                                {"secretData", "test-secret"}, {"port", 22}};
+        };
+        const auto share = [&](const QJsonObject &entry, const QJsonObject &exit) {
+            return QJsonObject {{"type", "amnezia_two_hop_admin"}, {"version", 1},
+                                {"entry", entry}, {"exit", exit}};
+        };
+
+        // A malformed share is rejected with its own reason, not a boolean.
+        const auto malformed = controller->importAdminShare(
+            QJsonObject {{"type", "amnezia"}, {"version", 1}});
+        QVERIFY(!malformed.isEmpty());
+        QVERIFY2(malformed.contains("two-hop administration share"), qPrintable(malformed));
+        QVERIFY(!controller->busy());
+
+        // A pre-gate refusal (incomplete credentials) must not leak the
+        // deployment reservation: another owner can still reserve.
+        const QJsonObject incomplete {{"hostName", "203.0.113.1"}, {"userName", "root"}, {"secretData", "x"}};
+        const auto incompleteRefusal = controller->importAdminShare(share(incomplete, credential("203.0.113.2")));
+        QVERIFY(!incompleteRefusal.isEmpty());
+        QVERIFY2(incompleteRefusal.contains("intermediate node form is incomplete"), qPrintable(incompleteRefusal));
+        QVERIFY(!controller->busy());
+        QObject preGateHolder;
+        QVERIFY(deploymentConnections->reserveDeployment(&preGateHolder));
+        deploymentConnections->releaseDeployment(&preGateHolder);
+
+        // While another owner holds the deployment reservation (as a
+        // connected VPN does), the attach gate must refuse instead of
+        // silently blackholing its own SSH inside the device's tunnel.
+        QObject holder;
+        QVERIFY(deploymentConnections->reserveDeployment(&holder));
+        const auto gated = controller->importAdminShare(share(credential("203.0.113.1"), credential("203.0.113.2")));
+        QVERIFY(!gated.isEmpty());
+        QVERIFY2(gated.contains("Disconnect the VPN"), qPrintable(gated));
+        QVERIFY(!controller->busy());
+        deploymentConnections->releaseDeployment(&holder);
+        settings.clearSettings();
+    }
+    // Pasting a full-access share as text must behave like scanning its QR:
+    // both arrive as the same vpn:// URL. Previously the paste path
+    // rejected a valid admin share with ImportInvalidConfigError (900)
+    // while the QR encoding of the same share imported fine
+    // (measured 2026-01-01 on the phone).
+    void pastedAdminShareTextImportsLikeQr()
+    {
+        SecureQSettings settings("TwoHopPaste-" + QUuid::createUuid().toString(), "test", nullptr, false);
+        QQmlApplicationEngine engine;
+        auto vpn = QSharedPointer<VpnConnection>::create(nullptr, nullptr);
+        TestCoreController core(vpn, &settings, &engine);
+        const auto credential = [](const QString &host) {
+            return QJsonObject {{"hostName", host}, {"userName", "root"},
+                                {"secretData", "test-secret"}, {"port", 22}};
+        };
+        // The exact wire format the desktop share page produces.
+        const QJsonObject wireShare {{"type", "amnezia_two_hop_admin"}, {"version", 1},
+            {"pairId", "05dad8e3-65a4-45fd-8db1-cf36911888ff"},
+            {"entry", credential("203.0.113.1")}, {"exit", credential("203.0.113.2")}};
+        const auto compressed = qCompress(QJsonDocument(wireShare).toJson(QJsonDocument::Compact), 8);
+        QString url = "vpn://";
+        url += QString::fromLatin1(compressed.toBase64(
+            QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+
+        const auto result = core.m_importCoreController->extractConfigFromData(url);
+        QCOMPARE(result.errorCode, ErrorCode::NoError);
+        QCOMPARE(result.config.value("type").toString(), QString("amnezia_two_hop_admin"));
+        QCOMPARE(result.config.value("entry").toObject().value("port").toInt(), 22);
+        settings.clearSettings();
+    }
     // A completed pair is read-only in management: no pseudo-editable
     // fields, no protocol selectors, no replacement flow (rebuilding means
     // Remove + fresh Install). The page shows the journal summary,
