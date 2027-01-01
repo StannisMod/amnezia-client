@@ -182,7 +182,12 @@ jobs:
         with:
           version: '6.10.1'
           arch: linux_gcc_64
-          modules: qtremoteobjects qt5compat qtshadertools qthttpserver qtwebsockets
+          # qtwayland: the Linux bundle must run natively on Wayland sessions.
+          # Without it the app falls back to XWayland, where the X11
+          # Present/DRI3 path can wedge the render thread and, through the
+          # scene-graph sync, freeze the whole GUI (measured 2026-01-01:
+          # xcb-only bundle + Wayland session + busy-indicator animation).
+          modules: qtremoteobjects qt5compat qtshadertools qthttpserver qtwebsockets qtwayland
           tools: tools_ifw
           dir: ${{ runner.temp }}
       - run: |
